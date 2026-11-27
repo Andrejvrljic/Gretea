@@ -1,0 +1,100 @@
+import * as THREE from 'three';
+import { VehiclePhysics, VEHICLE_SPECS } from './VehiclePhysics.js';
+import { buildProceduralCar, fitGltfCar, PAINTS } from './VehicleModels.js';
+import { rng } from '../core/utils.js';
+
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+
+/** Factory + registry of vehicles. */
+export class VehicleFactory {
+  constructor(engine, assets, physics) { this.engine = engine; this.assets = assets; this.physics = physics; this.gltf = {}; }
+  async load() {
+    const [sports, concept] = await Promise.all([this.assets.model('vehicles/sports.glb'), this.assets.model('vehicles/concept.glb')]);
+    this.gltf.sports = sports; this.gltf.concept = concept;
+  }
+  build(type, color) {
+    const spec = VEHICLE_SPECS[type];
+    if (type === 'sports') return fitGltfCar(this.gltf.sports, ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'], spec, this.engine, { color, paintMatch: /^Body_Color$/ });
+    if (type === 'concept') return fitGltfCar(this.gltf.concept, ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], spec, this.engine, { color, paintMatch: /^Paint 1/ });
+    return buildProceduralCar(type, color, this.engine);
+  }
+  create(type, pos, heading, { color, seed = 1 } = {}) {
+    const r = rng(seed);
+    const col = color ?? (type === 'taxi' ? 0xf2c21b : type === 'police' ? 0x0d0d10 : PAINTS[Math.floor(r() * PAINTS.length)]);
+    return new Vehicle(this, type, pos, heading, col);
+  }
+}
+
+export class Vehicle {
+  constructor(factory, type, pos, heading, color) {
+    this.factory = factory; this.type = type; this.color = color;
+    this.spec = VEHICLE_SPECS[type];
+    this.phys = new VehiclePhysics(factory.physics, this.spec, pos, heading);
+    this.phys.owner = this;
+    const model = factory.build(type, color);
+    this.model = model;
+    this.root = new THREE.Group(); this.root.name = 'vehicle-' + type;
+    // visual ground offset: model ground (y=0) sits ride-height below the physics origin
+    const s = this.spec;
+    this.rideOffset = -(s.wheelRadius + s.susp.rest * 0.62 - 0.05);
+    model.shell.position.y = this.rideOffset;
+    this.root.add(model.shell);
+    this.wheels = model.wheels;
+    this.wheels.forEach((w) => this.root.add(w));
+    factory.engine.scene.add(this.root);
+    this.lightsOn = false; this.siren = false; this.sirenT = 0;
+    this.driver = null; // 'player' | npc object
+    this.isTraffic = false;
+    this.damage = 0; this.smoke = 0;
+    this.prevPos = new THREE.Vector3(pos.x, pos.y, pos.z);
+    this.position = new THREE.Vector3(); this.quaternion = new THREE.Quaternion();
+    this.sync(1);
+  }
+
+  get body() { return this.phys.body; }
+  get speed() { return this.phys.speed; }
+  get forwardSpeed() { return this.phys.forwardSpeed; }
+
+  forward(out = new THREE.Vector3()) { return out.set(0, 0, 1).applyQuaternion(this.quaternion); }
+
+  /** Copy physics state to visuals. */
+  sync() {
+    const t = this.phys.body.translation(), r = this.phys.body.rotation();
+    this.position.set(t.x, t.y, t.z); this.quaternion.set(r.x, r.y, r.z, r.w);
+    this.root.position.copy(this.position); this.root.quaternion.copy(this.quaternion);
+    const c = this.phys.ctrl;
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i]; if (!w) continue;
+      const wp = this.phys.wheelPos[i];
+      const len = c.wheelSuspensionLength(i) ?? this.spec.susp.rest;
+      w.position.set(wp[0], wp[1] - len, wp[2]);
+      _e.set(c.wheelRotation(i) || 0, c.wheelSteering(i) || 0, 0, 'YXZ');
+      w.quaternion.setFromEuler(_e);
+    }
+  }
+
+  setInput(throttle, brake, steer, handbrake) {
+    const i = this.phys.input; i.throttle = throttle; i.brake = brake; i.steer = steer; i.handbrake = handbrake;
+  }
+
+  update(dt, night) {
+    const L = this.model.lights;
+    const braking = this.phys.input.brake > 0.1 && !this.phys.reverse;
+    const tailBase = this.lightsOn || night > 0.4 ? 1.4 : 0.35;
+    L.tail.color.setRGB(braking ? 9 : tailBase, braking ? 0.2 : tailBase * 0.05, braking ? 0.15 : tailBase * 0.04);
+    const head = this.lightsOn || night > 0.4;
+    L.head.color.setRGB(head ? 12 : 0.85, head ? 11.5 : 0.85, head ? 10 : 0.8);
+    L.reverse.color.setScalar(this.phys.reverse && this.phys.input.brake > 0.1 ? 6 : 0.3);
+    if (this.siren) {
+      this.sirenT += dt;
+      const ph = Math.floor(this.sirenT * 6) % 2;
+      L.sirenR.color.setRGB(ph ? 14 : 0.2, 0.1, 0.1); L.sirenB.color.setRGB(0.1, 0.2, ph ? 0.2 : 14);
+    } else { L.sirenR.color.setRGB(0.3, 0.02, 0.02); L.sirenB.color.setRGB(0.02, 0.05, 0.3); }
+  }
+
+  dispose() {
+    this.phys.dispose();
+    this.root.removeFromParent();
+    this.root.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+  }
+}

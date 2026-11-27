@@ -30,7 +30,7 @@ for (const [i, step] of script.entries()) {
     return JSON.stringify({ pos: [p.position.x, p.position.y, p.position.z].map((x) => +x.toFixed(1)), inCar: !!v, kmh: v ? +(v.forwardSpeed * 3.6).toFixed(0) : 0, gear: v?.phys.gear, hp: p.health, wanted: g.police.wanted, traffic: g.traffic.cars.length, peds: g.peds.count, calls: e.renderer.info.render.calls, money: g.state.money, mission: g.missions.active?.type || null });
   }, step);
   console.log(i, step.shot || '', out);
-  if (step.shot) await page.screenshot({ path: `${prefix}_${step.shot}.png` });
+  if (step.shot) await page.screenshot({ path: `${prefix}_${step.shot}.png`, timeout: 240000 });
 }
 console.log(logs.filter((l) => !/vite|GPU stall|Download the React/.test(l)).slice(-(+process.env.NLOG || 20)).join('\n'));
 await browser.close();

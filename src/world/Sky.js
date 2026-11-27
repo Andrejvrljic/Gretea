@@ -49,7 +49,7 @@ const SKY_FRAG = /* glsl */`
 uniform sampler2D texA, texB;
 uniform float blend, gainA, gainB, rotA, rotB, crop;
 uniform vec3 sunDir, sunColor, horizonColor, groundColor;
-uniform float sunDisk, time;
+uniform float sunDisk, time, overcast;
 varying vec3 vDir;
 #define PI 3.141592653589793
 vec3 srgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
@@ -70,6 +70,8 @@ void main() {
   vec3 a = sampleSky(texA, d, rotA, gainA);
   vec3 b = sampleSky(texB, d, rotB, gainB);
   vec3 col = mix(a, b, blend);
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(lum) * vec3(0.92, 0.96, 1.0) * 0.65, overcast);
   // below the horizon fade into haze/ground (the ocean and terrain cover most of it)
   float below = smoothstep(0.0, -0.12, d.y);
   col = mix(col, mix(horizonColor, groundColor, smoothstep(0.0, -0.5, d.y)), below);
@@ -85,7 +87,7 @@ void main() {
 
 const ENV_FRAG = /* glsl */`
 uniform sampler2D envA, envB;
-uniform float blend, gainA, gainB, rotA, rotB;
+uniform float blend, gainA, gainB, rotA, rotB, envClamp;
 uniform vec3 groundColor;
 varying vec2 vUv;
 #define PI 3.141592653589793
@@ -102,7 +104,9 @@ void main() {
   vec3 c = mix(sampleEnv(envA, d, rotA, gainA), sampleEnv(envB, d, rotB, gainB), blend);
   // replace the lower hemisphere with a ground bounce colour
   c = mix(c, groundColor, smoothstep(0.02, -0.15, d.y));
-  gl_FragColor = vec4(min(c, vec3(4000.0)), 1.0);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c *= min(1.0, envClamp / max(l, 1e-4)); // tame fireflies (stars) for glossy reflections
+  gl_FragColor = vec4(c, 1.0);
 }`;
 
 export class Sky {
@@ -120,7 +124,7 @@ export class Sky {
     this.fogSunColor = new THREE.Color(1, 0.9, 0.7);
     this.fogDensity = 0.0004;
     this.isMoon = false;
-    this._envTimer = 0; this._lastEnvKey = '';
+    this._envTimer = 0; this._lastEnvKey = ''; this.overcast = 0;
   }
 
   async load() {
@@ -133,6 +137,10 @@ export class Sky {
         this.assets.hdr(`sky/env_${k}.hdr`),
       ]);
       bg.wrapS = THREE.RepeatWrapping; bg.colorSpace = THREE.NoColorSpace; // decoded manually in shader
+      if (this.maxWidth && bg.image && bg.image.width > this.maxWidth) {
+        const c = document.createElement('canvas'); c.width = this.maxWidth; c.height = Math.round(bg.image.height * this.maxWidth / bg.image.width);
+        c.getContext('2d').drawImage(bg.image, 0, 0, c.width, c.height); bg.image = c; bg.needsUpdate = true;
+      }
       env.wrapS = THREE.RepeatWrapping; env.minFilter = THREE.LinearFilter; env.magFilter = THREE.LinearFilter; env.generateMipmaps = false;
       this.skyTex[k] = bg; this.envTex[k] = env;
     }));
@@ -159,7 +167,7 @@ export class Sky {
         texA: { value: null }, texB: { value: null }, blend: { value: 0 }, gainA: { value: 1 }, gainB: { value: 1 },
         rotA: { value: 0 }, rotB: { value: 0 }, crop: { value: 0.56 }, sunDir: { value: new THREE.Vector3() },
         sunColor: { value: new THREE.Color() }, sunDisk: { value: 1 }, horizonColor: { value: new THREE.Color() },
-        groundColor: { value: new THREE.Color() }, time: { value: 0 },
+        groundColor: { value: new THREE.Color() }, time: { value: 0 }, overcast: { value: 0 },
       },
       vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
     });
@@ -171,7 +179,7 @@ export class Sky {
     this.envRT = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType, depthBuffer: false });
     this.envRT.texture.mapping = THREE.EquirectangularReflectionMapping;
     this.envMat = new THREE.ShaderMaterial({
-      uniforms: { envA: { value: null }, envB: { value: null }, blend: { value: 0 }, gainA: { value: 1 }, gainB: { value: 1 }, rotA: { value: 0 }, rotB: { value: 0 }, groundColor: { value: new THREE.Color() } },
+      uniforms: { envClamp: { value: 1000 }, envA: { value: null }, envB: { value: null }, blend: { value: 0 }, gainA: { value: 1 }, gainB: { value: 1 }, rotA: { value: 0 }, rotB: { value: 0 }, groundColor: { value: new THREE.Color() } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: ENV_FRAG, depthTest: false, depthWrite: false,
     });
@@ -241,7 +249,8 @@ export class Sky {
     u.texA.value = this.skyTex[ka]; u.texB.value = this.skyTex[kb]; u.blend.value = f;
     u.gainA.value = A.bgGain; u.gainB.value = B.bgGain; u.rotA.value = rotA; u.rotB.value = rotB;
     u.sunDir.value.copy(this.sunDir); u.sunColor.value.copy(this.lightColor).multiplyScalar(this.isMoon ? 0.6 : 1);
-    u.sunDisk.value = this.isMoon ? 0.0 : clamp(sunI / 6, 0, 1.5);
+    u.sunDisk.value = (this.isMoon ? 0.0 : clamp(sunI / 6, 0, 1.5)) * (1 - this.overcast);
+    u.overcast.value = this.overcast;
     u.horizonColor.value.copy(this.fogColor);
     u.groundColor.value.copy(this.fogColor).multiplyScalar(0.35);
     if (camera) this.dome.position.copy(camera.position);
@@ -255,6 +264,8 @@ export class Sky {
       const eu = this.envMat.uniforms;
       eu.envA.value = this.envTex[ka]; eu.envB.value = this.envTex[kb]; eu.blend.value = f;
       eu.gainA.value = A.norm; eu.gainB.value = B.norm; eu.rotA.value = rotA; eu.rotB.value = rotB;
+      const clampOf = (k) => (k === 'night' ? 0.25 : k === 'dusk' || k === 'dawn' ? 6 : 1000);
+      eu.envClamp.value = Math.exp(Math.log(clampOf(ka)) * (1 - f) + Math.log(clampOf(kb)) * f);
       // ground bounce: sky ambient * typical urban albedo, plus a little sun
       eu.groundColor.value.copy(this.fogColor).multiplyScalar(0.22).add(new THREE.Color().copy(this.lightColor).multiplyScalar(this.lightIntensity * Math.max(this.sunDir.y, 0) * 0.035));
       const prevTarget = this.renderer.getRenderTarget();

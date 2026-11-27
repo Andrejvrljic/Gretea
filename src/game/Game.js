@@ -14,6 +14,8 @@ import { Missions } from '../gameplay/Missions.js';
 import { Audio } from '../audio/Audio.js';
 import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen } from '../ui/UI.js';
+import { TouchControls } from '../ui/Touch.js';
+import { Rain } from '../world/Weather.js';
 import { PAINTS } from '../entities/VehicleModels.js';
 import { culling } from '../world/Culling.js';
 import { atmosphere } from '../core/Atmosphere.js';
@@ -44,6 +46,8 @@ export class Game {
     const apiReady = this.api.connect();
     L.set(0.02, 'Lade HDR-Himmel …');
     this.sky = new Sky(this.engine.renderer, this.engine.scene, this.assets);
+    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    this.sky.maxWidth = mobile || this.settings.get('preset') === 'low' ? 2048 : 4096;
     await this.sky.load();
     this.sky.setHour(this.state.hour);
     L.set(base(1), 'Baue Port Solana …');
@@ -68,7 +72,10 @@ export class Game {
     this.hud = new HUD(this);
     this.missions = new Missions(this);
     this.menu = new Menu(this);
+    this.isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    if (this.isTouch) { this.touch = new TouchControls(this); this.touch.show(false); }
     this._setupLights();
+    this.rain = new Rain(this.engine.scene);
     this._setupPhysicsEvents();
     this._spawnParked();
     await apiReady;
@@ -163,6 +170,7 @@ export class Game {
   // ------------------------------------------------------------------ modes
   toMenu() {
     this.mode = 'menu';
+    this.touch?.show(false);
     this.hud.show(false);
     this.menu.showMain(!!this.savedGame);
     this.sky.setHour(18.4);
@@ -200,13 +208,14 @@ export class Game {
     this.hud.show(true);
     this.mode = 'playing';
     this.input.lock();
+    this.touch?.show(true);
     this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
     this.hud.notify('Cyan-Marker = Straßenrennen · Orange = Kurierjobs · <kbd>M</kbd> Karte', 7000);
     this.lastSave = performance.now();
   }
 
-  pause() { if (this.mode !== 'playing') return; this.mode = 'paused'; this.menu.showPause(true); this.input.unlock(); }
-  resume() { this.menu.showPause(false); this.mode = 'playing'; this.input.lock(); }
+  pause() { if (this.mode !== 'playing') return; this.mode = 'paused'; this.menu.showPause(true); this.input.unlock(); this.touch?.show(false); }
+  resume() { this.menu.showPause(false); this.mode = 'playing'; this.input.lock(); this.touch?.show(true); }
   quitToMenu() { this.save(false); this.menu.showPause(false); this.toMenu(); this.savedGame = this._saveData(); }
 
   _saveData() {
@@ -319,6 +328,9 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ loop
+  /** Debug / console helper: force weather. */
+  setRain(on) { this._raining = on; this._rainT = on ? 120 : 600; }
+
   update(dt) {
     const e = this.engine;
     dt = Math.min(dt, 1 / 20);
@@ -482,6 +494,16 @@ export class Game {
     if (this._rainT <= 0) { this._raining = !this._raining; this._rainT = this._raining ? 60 + this.r() * 80 : 300 + this.r() * 400; }
     const target = this._raining ? 1 : 0;
     atmosphere.globals.y = damp(atmosphere.globals.y, target, this._raining ? 0.08 : 0.02, dt);
+    // falling rain is visible a bit before the roads are soaked; overcast light while it pours
+    this._rainVis = damp(this._rainVis || 0, target, 0.3, dt);
+    const rv = this._rainVis;
+    this.sky.overcast = rv * 0.75;
+    const e = this.engine;
+    this.rain.update(dt, e.camera, rv, 0.3 + (1 - this.sky.nightFactor) * 0.7);
+    e.scene.fog.density *= 1 + rv * 2.2;
+    e.renderer.toneMappingExposure *= 1 - rv * 0.15;
+    e.csm.lights.forEach((l) => { l.intensity *= 1 - rv * 0.7; });
+    e.scene.environmentIntensity *= 1 - rv * 0.25;
   }
 
   blips() {

@@ -115,11 +115,11 @@ export class Engine {
       lightNear: 1,
       lightFar: 3000,
       lightMargin: 400,
-      shadowBias: -0.0004,
+      shadowBias: -0.0009,
       camera: this.camera,
     });
     this.csm.fade = true;
-    this.csm.lights.forEach((l, i) => { l.shadow.normalBias = [0.06, 0.25, 0.7][i] ?? 0.7; l.castShadow = s.get('shadows') > 0; });
+    this.csm.lights.forEach((l, i) => { l.shadow.normalBias = [0.14, 0.45, 1.1][i] ?? 1.1; l.castShadow = s.get('shadows') > 0; });
   }
 
   /** Must be called for every lit material BEFORE any custom onBeforeCompile patch is applied. */

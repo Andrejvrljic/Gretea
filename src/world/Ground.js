@@ -66,6 +66,15 @@ export function buildGround(layout, mats, engine) {
   side.rectUp(BEACH.promenadeEnd - 8, BAY.wallZ, BEACH.promenadeEnd, FAR, CURB_H, 3);
   colliders.push({ type: 'box', x: (P1 + BEACH.promenadeEnd) / 2, y: CURB_H / 2 - 2, z: (BAY.wallZ + FAR) / 2, hx: (BEACH.promenadeEnd - P1) / 2, hy: CURB_H / 2 + 2, hz: (FAR - BAY.wallZ) / 2 });
 
+  // --- outskirts streets (visual continuation of the grid)
+  for (let k = -6; k <= 15; k++) {
+    const p = CITY_MIN + k * 110;
+    if (p < -1750 || p > 1750) continue;
+    asphalt.rectUp(-1750, p - 6, P0 - 40, p + 6, 0.02, 4);            // west suburbs, E-W streets
+    if (p < P0 - 40) asphalt.rectUp(p - 6, BAY.wallZ, p + 6, 1750, 0.02, 4); // west suburbs, N-S streets
+    if (p > P0 && p < 600) asphalt.rectUp(p - 6, P1 + 40, p + 6, 1750, 0.02, 4); // south suburbs N-S
+    if (p > P1 + 40) asphalt.rectUp(P0, p - 6, 600, p + 6, 0.02, 4);    // south suburbs E-W
+  }
   // --- outskirts land (west and south of the city)
   grass.rectUp(-FAR, BAY.wallZ, P0, FAR, 0, 5);
   grass.rectUp(P0, P1, P1, FAR, 0, 5);

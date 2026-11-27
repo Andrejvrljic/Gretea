@@ -1,0 +1,108 @@
+import { N_ROADS, ROAD_HALF, CITY_MIN, CITY_MAX, BEACH, BAY, roadPos } from '../world/CityLayout.js';
+
+const WORLD = { x0: -760, x1: 900, z0: -900, z1: 760 };
+const RES = 2048;
+
+/** Pre-rendered city map with a rotating radar and a full-screen map. */
+export class Minimap {
+  constructor(container, layout, footprints) {
+    this.layout = layout;
+    this.base = document.createElement('canvas'); this.base.width = this.base.height = RES;
+    this._render(footprints);
+    this.canvas = document.createElement('canvas'); this.canvas.width = this.canvas.height = 320;
+    container.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext('2d');
+    this.blips = [];
+  }
+
+  w2m(x, z) { return [(x - WORLD.x0) / (WORLD.x1 - WORLD.x0) * RES, (z - WORLD.z0) / (WORLD.z1 - WORLD.z0) * RES]; }
+
+  _render(footprints) {
+    const g = this.base.getContext('2d');
+    const s = RES / (WORLD.x1 - WORLD.x0);
+    g.fillStyle = '#163345'; g.fillRect(0, 0, RES, RES); // water
+    // land
+    g.fillStyle = '#2c3b2a';
+    let [a, b] = this.w2m(-3000, BAY.wallZ); g.fillRect(0, b, this.w2m(BEACH.promenadeEnd, 0)[0], RES);
+    // beach
+    g.fillStyle = '#c9b48a'; [a, b] = this.w2m(BEACH.promenadeEnd, -1400); g.fillRect(a, 0, (680 - BEACH.promenadeEnd) * s, RES);
+    // city blocks
+    for (const bl of this.layout.blocks) {
+      const [x0, z0] = this.w2m(bl.x0, bl.z0), [x1, z1] = this.w2m(bl.x1, bl.z1);
+      g.fillStyle = bl.district === 'park' ? '#2f5a33' : bl.district === 'residential' ? '#3b4a3a' : '#4a4d55';
+      g.fillRect(x0, z0, x1 - x0, z1 - z0);
+    }
+    // roads
+    g.fillStyle = '#9aa3ad';
+    for (let i = 0; i < N_ROADS; i++) {
+      const p = roadPos(i);
+      let [x, z] = this.w2m(p - ROAD_HALF, CITY_MIN - ROAD_HALF); g.fillRect(x, z, ROAD_HALF * 2 * s, (CITY_MAX - CITY_MIN + ROAD_HALF * 2) * s);
+      [x, z] = this.w2m(CITY_MIN - ROAD_HALF, p - ROAD_HALF); g.fillRect(x, z, (CITY_MAX - CITY_MIN + ROAD_HALF * 2) * s, ROAD_HALF * 2 * s);
+    }
+    // buildings
+    g.fillStyle = 'rgba(28,30,38,0.9)';
+    for (const f of footprints) { const [x0, z0] = this.w2m(f.x0, f.z0), [x1, z1] = this.w2m(f.x1, f.z1); g.fillRect(x0, z0, x1 - x0, z1 - z0); }
+  }
+
+  /** Blip list: {x, z, color, size, shape:'dot'|'square'|'star', edge:true (clamp to edge)} */
+  setBlips(b) { this.blips = b; }
+
+  draw(px, pz, heading, camYaw, zoom = 1, gpsPath = null) {
+    const c = this.ctx, W = this.canvas.width;
+    const scale = 1.6 * zoom; // map px per screen px
+    c.save();
+    c.fillStyle = '#163345'; c.fillRect(0, 0, W, W);
+    c.translate(W / 2, W / 2);
+    c.rotate(camYaw + Math.PI); // map rotates with the camera ("up" = view direction)
+    const [mx, mz] = this.w2m(px, pz);
+    const span = W * scale;
+    c.drawImage(this.base, mx - span / 2, mz - span / 2, span, span, -W / 2, -W / 2, W, W);
+    const toScreen = (x, z) => { const [bx, bz] = this.w2m(x, z); return [(bx - mx) / scale, (bz - mz) / scale]; };
+    if (gpsPath && gpsPath.length > 1) {
+      c.strokeStyle = '#ff3d8b'; c.lineWidth = 5; c.lineJoin = 'round'; c.beginPath();
+      gpsPath.forEach(([x, z], i) => { const [sx, sz] = toScreen(x, z); if (i) c.lineTo(sx, sz); else c.moveTo(sx, sz); });
+      c.stroke();
+    }
+    c.restore();
+    // blips (unrotated shapes, rotated positions)
+    const cos = Math.cos(camYaw + Math.PI), sin = Math.sin(camYaw + Math.PI);
+    for (const b of this.blips) {
+      let [sx, sz] = toScreen(b.x, b.z);
+      let rx = sx * cos - sz * sin, rz = sx * sin + sz * cos;
+      const r = Math.hypot(rx, rz), lim = W / 2 - 12;
+      if (r > lim) { if (!b.edge) continue; rx *= lim / r; rz *= lim / r; }
+      c.fillStyle = b.color; c.strokeStyle = '#000'; c.lineWidth = 2;
+      const x = W / 2 + rx, y = W / 2 + rz, s = b.size || 7;
+      c.beginPath();
+      if (b.shape === 'square') c.rect(x - s, y - s, s * 2, s * 2); else c.arc(x, y, s, 0, Math.PI * 2);
+      c.fill(); c.stroke();
+      if (b.label) { c.fillStyle = '#fff'; c.font = 'bold 12px Inter, sans-serif'; c.textAlign = 'center'; c.fillText(b.label, x, y + 4); }
+    }
+    // player arrow
+    c.save(); c.translate(W / 2, W / 2); c.rotate(-(heading - camYaw));
+    c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -11); c.lineTo(8, 9); c.lineTo(0, 4); c.lineTo(-8, 9); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    // north marker
+    const R = W / 2 - 14, nx = W / 2 - Math.sin(camYaw) * R, ny = W / 2 + Math.cos(camYaw) * R;
+    c.fillStyle = '#ff3d8b'; c.font = 'bold 14px Inter, sans-serif'; c.textAlign = 'center'; c.fillText('N', nx, ny + 5);
+  }
+
+  /** Full map rendering into a target canvas. */
+  drawFull(target, px, pz, heading) {
+    const c = target.getContext('2d'); const W = target.width, H = target.height;
+    c.fillStyle = '#163345'; c.fillRect(0, 0, W, H);
+    const s = Math.min(W, H) / RES * 1.25;
+    const ox = (W - RES * s) / 2, oy = (H - RES * s) / 2;
+    c.drawImage(this.base, ox, oy, RES * s, RES * s);
+    const toS = (x, z) => { const [mx, mz] = this.w2m(x, z); return [ox + mx * s, oy + mz * s]; };
+    for (const b of this.blips) { const [x, y] = toS(b.x, b.z); c.fillStyle = b.color; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); if (b.shape === 'square') c.rect(x - 7, y - 7, 14, 14); else c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); if (b.name) { c.fillStyle = '#fff'; c.font = '600 13px Inter'; c.fillText(b.name, x + 11, y + 4); } }
+    const [x, y] = toS(px, pz);
+    c.save(); c.translate(x, y); c.rotate(Math.PI - heading); c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -13); c.lineTo(9, 10); c.lineTo(0, 5); c.lineTo(-9, 10); c.closePath(); c.fill(); c.stroke(); c.restore();
+    // district labels
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 15px Inter'; c.textAlign = 'center';
+    const lbl = (t, wx, wz) => { const [lx, ly] = toS(wx, wz); c.fillText(t, lx, ly); };
+    lbl('DOWNTOWN', 0, -380); lbl('OCEAN DRIVE', 560, 0); lbl('SOLANA BEACH', 640, 300); lbl('LITTLE PALMS', -250, 420); lbl('MIDTOWN', 150, 80); lbl('PORT DISTRICT', -440, -440); lbl('BAYSIDE', -100, -640);
+    c.textAlign = 'left';
+  }
+}

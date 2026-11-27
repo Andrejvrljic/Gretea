@@ -50,8 +50,8 @@ export function createBuildingMaterial(engine, textures) {
     vec3 glass = vBColor * (0.85 + 0.3 * rnd);
     base = mix(glass, vBColor * 0.35 + 0.05, max(frame, spandrel * 0.85));
     win = (1.0 - frame) * (1.0 - spandrel);
-    fRough = mix(0.5, 0.035 + rnd * 0.05, win); fMetal = mix(0.6, 0.92, win); fWall = 0.0;
-    vec3 interior = warm * (1.4 + 1.6 * rnd) * mix(1.0, 0.45, curtain * smoothstep(0.55, 0.95, fy));
+    fRough = mix(0.5, 0.035 + rnd * 0.05 + night * 0.12, win); fMetal = mix(0.6, 0.92, win); fWall = 0.0;
+    vec3 interior = warm * (0.9 + 1.1 * rnd) * mix(1.0, 0.45, curtain * smoothstep(0.55, 0.95, fy));
     fEmit = interior * lit * win * night;
   } else if (style < 1.5) { // plaster with punched windows
     base = plaster * vBColor * 1.15;
@@ -67,8 +67,8 @@ export function createBuildingMaterial(engine, textures) {
     vec3 glass = mix(vec3(0.06, 0.08, 0.1), vec3(0.16, 0.2, 0.22), rnd);
     base = mix(base, glass, inWin);
     win = inWin;
-    fRough = mix(0.88, 0.05, inWin); fMetal = mix(0.0, 0.7, inWin); fWall = 1.0 - inWin - inFrame;
-    vec3 interior = warm * (1.0 + 1.4 * rnd) * mix(1.0, 0.5, curtain * step(0.6, fy));
+    fRough = mix(0.88, 0.05 + night * 0.15, inWin); fMetal = mix(0.0, 0.7, inWin); fWall = 1.0 - inWin - inFrame;
+    vec3 interior = warm * (0.7 + 0.9 * rnd) * mix(1.0, 0.5, curtain * step(0.6, fy));
     fEmit = interior * lit * inWin * night * mix(1.0, 1.6, ground);
   } else if (style < 2.5) { // concrete with ribbon windows
     base = conc * vBColor;
@@ -90,8 +90,10 @@ export function createBuildingMaterial(engine, textures) {
     float w = max(inWin, upper);
     base = mix(base, vec3(0.05, 0.07, 0.09), w);
     win = w; fRough = mix(0.8, 0.04, w); fMetal = mix(0.0, 0.85, w); fWall = 1.0 - w;
-    vec3 shop = mix(vec3(1.0, 0.85, 0.65), vec3(0.75, 0.9, 1.0), step(0.5, bHash(vec3(ci, 0.0, seed)))) * 2.2;
-    fEmit = (shop * inWin * mix(0.02, 1.0, night) + warm * upper * lit * night * 1.4);
+    vec3 shop = mix(vec3(1.0, 0.85, 0.65), vec3(0.75, 0.9, 1.0), step(0.5, bHash(vec3(ci, 0.0, seed)))) * 1.1;
+    float shopOn = step(0.3, bHash(vec3(ci * 3.1, 7.0, seed)));
+    float shopGrad = mix(0.45, 1.0, smoothstep(0.1, 0.7, fy));
+    fEmit = (shop * inWin * mix(0.0, 0.42 * shopOn * shopGrad, night) + warm * upper * lit * night * 0.8);
   } else if (style < 5.5) { // plain wall
     base = plaster * vBColor * 1.1; fRough = 0.9; fWall = 1.0;
   } else { // industrial corrugated

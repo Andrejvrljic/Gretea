@@ -65,8 +65,8 @@ export function createStreetLights(layout, engine) {
   return {
     group, lights, colliders,
     setNight(f) {
-      lensMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.4 + f * 14);
-      poolMat.opacity = f * 0.55; pools.visible = f > 0.02;
+      lensMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.4 + f * 6);
+      poolMat.opacity = f * 0.32; pools.visible = f > 0.02;
     },
   };
 }

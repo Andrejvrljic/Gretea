@@ -17,13 +17,13 @@ const TIMELINE = [
 
 // Artistic calibration per sky: target ambient level, sun boost, exposure, fog density, light elevation override.
 const LOOK = {
-  night:   { amb: 0.03,  sun: 0.0, moon: 1, exposure: 2.4,  fog: 0.0004,  sunElev: null, lights: 1.0 },
+  night:   { amb: 0.035, sun: 0.0, moon: 1, exposure: 1.55,  fog: 0.0004,  sunElev: null, lights: 1.0 },
   dawn:    { amb: 0.16,  sun: 0.0, moon: 0, exposure: 1.35, fog: 0.0006,  sunElev: -2,   lights: 0.85 },
   sunrise: { amb: 0.3,   sun: 0.95, moon: 0, exposure: 0.95, fog: 0.00045, sunElev: 4.7, lights: 0.3 },
   morning: { amb: 0.5,   sun: 0.95, moon: 0, exposure: 0.72, fog: 0.0003, sunElev: 18,   lights: 0.0 },
   noon:    { amb: 0.62,  sun: 1.0,  moon: 0, exposure: 0.6,  fog: 0.00022, sunElev: 52,  lights: 0.0 },
   evening: { amb: 0.42,  sun: 1.0,  moon: 0, exposure: 0.78, fog: 0.0003, sunElev: 11,   lights: 0.08 },
-  dusk:    { amb: 0.14,  sun: 0.0,  moon: 0, exposure: 1.35, fog: 0.0005, sunElev: -3,   lights: 0.9 },
+  dusk:    { amb: 0.14,  sun: 0.0,  moon: 0, exposure: 1.2, fog: 0.0005, sunElev: -3,   lights: 0.9 },
 };
 
 /** Direct sun irradiance from elevation (simple atmospheric attenuation), in the scene's light units. */

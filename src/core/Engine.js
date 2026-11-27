@@ -213,7 +213,7 @@ export class Engine {
     atmosphere.sunColor.copy(sky.fogSunColor);
     atmosphere.globals.z = sky.nightFactor;
     this.grade.uniforms.nightTint.value = sky.nightFactor * 0.6;
-    this.bloom.strength = 0.22 + sky.nightFactor * 0.35;
+    this.bloom.strength = 0.2 + sky.nightFactor * 0.18;
   }
 
   render(dt) {

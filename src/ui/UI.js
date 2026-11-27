@@ -1,0 +1,264 @@
+import { Minimap } from './Minimap.js';
+import { formatMoney, formatTime } from '../core/utils.js';
+import { PRESETS } from '../core/Settings.js';
+import { CHARACTER_DEFS } from '../entities/Characters.js';
+
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const LOGO = `<div class="logo"><div class="l1">NEON COAST</div><div class="l2">Port Solana</div><div class="sub">Open World · Physics · Day &amp; Night</div></div>`;
+
+const TIPS = [
+  'Halte <kbd>Leertaste</kbd> für die Handbremse und lass das Heck in Kurven kommen.',
+  'Rote Ampeln sind nicht nur Deko: Die KI hält an, Fußgänger nutzen die Zebrastreifen.',
+  'Drücke <kbd>N</kbd> im Auto, um den Radiosender zu wechseln.',
+  'Fahre durch die Garage von <em>Pastel Paint &amp; Go</em>, um deinen Fahndungslevel loszuwerden.',
+  'Mit <kbd>V</kbd> wechselst du die Kameraperspektive, <kbd>X</kbd> schaut zurück.',
+  'Zum Sonnenuntergang über Ocean Drive wird Port Solana richtig schön.',
+  'Deine Bestzeiten landen in der Online-Bestenliste, sobald die Datenbank verbunden ist.',
+];
+
+export class LoadingScreen {
+  constructor() {
+    this.el = h(`<div id="loading"><div class="sun"></div>${LOGO}<div><div class="status">Lade Welt …</div><div class="bar"><i></i></div><div class="tip"></div></div></div>`);
+    document.body.appendChild(this.el);
+    this.el.querySelector('.tip').innerHTML = TIPS[Math.floor(Math.random() * TIPS.length)];
+  }
+  set(p, text) { this.el.querySelector('.bar i').style.width = Math.round(p * 100) + '%'; if (text) this.el.querySelector('.status').textContent = text; }
+  hide() { this.el.style.opacity = 0; setTimeout(() => this.el.remove(), 900); }
+}
+
+export class HUD {
+  constructor(game) {
+    this.game = game;
+    this.el = h(`<div id="hud" class="hidden">
+      <div class="notify"></div>
+      <div class="tr"><div class="money">$0</div><div class="clock">09:00</div><div class="stars"></div><div class="health"><i class="armor"><b style="width:0%"></b></i><i class="hp"><b style="width:100%"></b></i></div></div>
+      <div id="minimap"></div>
+      <div class="district"></div>
+      <div id="speedo" class="hidden"><div class="v">0</div><div class="u">KM/H</div><div class="g">N</div><div class="rpm"><b></b></div><div class="dmg"></div></div>
+      <div class="hint hidden"></div>
+      <div class="objective"></div>
+      <div class="timer hidden"></div>
+      <div class="big"></div>
+      <div class="radio"></div>
+      <div class="fps hidden"></div>
+    </div>`);
+    document.getElementById('ui-root').appendChild(this.el);
+    this.$ = (s) => this.el.querySelector(s);
+    this.minimap = new Minimap(this.$('#minimap'), game.city.layout, game.city.buildingData.footprints);
+    this._districtT = 0; this._lastDistrict = ''; this._radioT = 0; this._fpsAcc = 0; this._fpsN = 0;
+    this.bigMap = h('<div id="bigmap" class="hidden"><canvas></canvas><div class="legend"><b>Karte</b><br><span style="color:#ffb347">●</span> Missionen &nbsp;<span style="color:#3de0ff">●</span> Rennen<br><span style="color:#7cff9b">●</span> Geld &nbsp;<span style="color:#ff3d8b">●</span> Sammelobjekte<br><span style="color:#e33">●</span> Polizei &nbsp;<span style="color:#c7a2ff">■</span> Lackiererei<br><small>M / Tab schließen</small></div></div>');
+    document.getElementById('ui-root').appendChild(this.bigMap);
+  }
+  show(v) { this.el.classList.toggle('hidden', !v); }
+
+  notify(html, ms = 4500) {
+    const d = document.createElement('div'); d.innerHTML = html; this.$('.notify').appendChild(d);
+    setTimeout(() => d.remove(), ms);
+    while (this.$('.notify').children.length > 4) this.$('.notify').firstChild.remove();
+  }
+  hint(text) { const e = this.$('.hint'); if (text) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
+  objective(html) { this.$('.objective').innerHTML = html || ''; }
+  timer(text, label) { const e = this.$('.timer'); if (text == null) e.classList.add('hidden'); else { e.classList.remove('hidden'); e.innerHTML = `${label ? `<small>${label}</small>` : ''}${text}`; } }
+  big(text, cls = 'passed', sub = '', ms = 3500) {
+    const e = this.$('.big'); e.className = 'big ' + cls; e.innerHTML = text + (sub ? `<small>${sub}</small>` : '');
+    requestAnimationFrame(() => e.classList.add('show'));
+    clearTimeout(this._bigT); this._bigT = setTimeout(() => e.classList.remove('show'), ms);
+  }
+  radio(name) { const e = this.$('.radio'); e.textContent = name; e.classList.add('show'); clearTimeout(this._rT); this._rT = setTimeout(() => e.classList.remove('show'), 2600); }
+  flashDamage() { const f = this.game.engine.finish.uniforms; f.flash.value = 0.55; f.flashColor.value.setRGB(0.8, 0, 0); }
+
+  toggleMap(force) {
+    const open = force ?? this.bigMap.classList.contains('hidden');
+    this.bigMap.classList.toggle('hidden', !open);
+    if (open) { const c = this.bigMap.querySelector('canvas'); c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio; this._drawBig(); }
+    return open;
+  }
+  _drawBig() { const p = this.game.player; this.minimap.drawFull(this.bigMap.querySelector('canvas'), p.position.x, p.position.z, p.inVehicle ? Math.atan2(p.vehicle.forward().x, p.vehicle.forward().z) : p.heading); }
+
+  update(dt) {
+    const g = this.game, p = g.player, st = g.state;
+    this.$('.money').textContent = formatMoney(st.money);
+    const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
+    this.$('.clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const w = g.police.wanted;
+    this.$('.stars').innerHTML = [1, 2, 3, 4, 5].map((i) => `<span class="${i <= w ? 'on' : ''}">★</span>`).join('');
+    this.$('.hp b').style.width = Math.max(0, p.health) + '%';
+    this.$('.armor b').style.width = Math.max(0, p.armor) + '%';
+    // speedo
+    const sp = this.$('#speedo');
+    if (p.vehicle) {
+      const v = p.vehicle; sp.classList.remove('hidden');
+      this.$('#speedo .v').textContent = Math.round(Math.abs(v.forwardSpeed) * 3.6);
+      this.$('#speedo .g').textContent = v.phys.reverse ? 'R' : v.spec.electric ? 'D' : String(v.phys.gear);
+      this.$('#speedo .rpm b').style.width = Math.min(100, (v.phys.rpm / v.spec.redline) * 100) + '%';
+      this.$('#speedo .dmg').textContent = v.spec.name.toUpperCase() + ' · ' + Math.round(v.phys.health / 10) + '%';
+    } else sp.classList.add('hidden');
+    // district name
+    const d = g.city.layout.districtAt(p.position.x, p.position.z);
+    if (d !== this._lastDistrict) { this._lastDistrict = d; const e = this.$('.district'); e.textContent = d; e.classList.add('show'); clearTimeout(this._dT); this._dT = setTimeout(() => e.classList.remove('show'), 4000); }
+    // minimap
+    const heading = p.vehicle ? Math.atan2(p.vehicle.forward().x, p.vehicle.forward().z) : p.heading;
+    this.minimap.setBlips(g.blips());
+    this.minimap.draw(p.position.x, p.position.z, heading, g.cameraRig.yaw, p.vehicle ? 1 + Math.min(1.2, p.vehicle.speed / 30) : 0.8, g.missions?.gpsPath);
+    if (!this.bigMap.classList.contains('hidden')) this._drawBig();
+    // damage flash decay
+    const f = g.engine.finish.uniforms; f.flash.value = Math.max(0, f.flash.value - dt * 1.2);
+    // fps
+    if (g.settings.get('showFps')) {
+      this._fpsAcc += dt; this._fpsN++;
+      if (this._fpsAcc > 0.5) {
+        const i = g.engine.renderer.info;
+        this.$('.fps').textContent = `${Math.round(this._fpsN / this._fpsAcc)} FPS\n${i.render.calls} draws\n${(i.render.triangles / 1e6).toFixed(1)}M tris\nPeds ${g.peds.count} · Cars ${g.traffic.cars.length}`;
+        this._fpsAcc = 0; this._fpsN = 0;
+      }
+      this.$('.fps').classList.remove('hidden');
+    } else this.$('.fps').classList.add('hidden');
+  }
+}
+
+/** Start menu, pause menu and settings panels. */
+export class Menu {
+  constructor(game) {
+    this.game = game;
+    this.root = document.getElementById('ui-root');
+    this.el = h(`<div id="menu" class="interactive hidden"><div class="left">${LOGO}
+      <nav>
+        <button class="menu-btn" data-a="continue">Weiterspielen<small>Letzten Spielstand laden</small></button>
+        <button class="menu-btn" data-a="new">Neues Spiel<small>Starte in Port Solana</small></button>
+        <button class="menu-btn" data-a="character">Charakter<small>Wähle deine Spielfigur</small></button>
+        <button class="menu-btn" data-a="settings">Einstellungen<small>Grafik bis 4K, Audio, Steuerung</small></button>
+        <button class="menu-btn" data-a="leaderboard">Bestenliste<small>Online-Rennzeiten</small></button>
+        <button class="menu-btn" data-a="controls">Steuerung</button>
+        <button class="menu-btn" data-a="credits">Credits</button>
+      </nav>
+      <div class="footer"><span><span class="dot"></span><span class="net">Offline-Modus</span></span><span class="ver">v0.1</span></div>
+    </div></div>`);
+    this.root.appendChild(this.el);
+    this.panel = null;
+    this.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { game.audio.start(); game.audio.play('ui'); this.action(b.dataset.a); }));
+    this.pauseEl = h(`<div id="pause" class="interactive hidden"><div><div class="logo" style="margin-bottom:30px"><div class="l1" style="font-size:72px">PAUSE</div></div><nav style="display:flex;flex-direction:column;gap:6px">
+      <button class="menu-btn" data-p="resume">Fortsetzen</button>
+      <button class="menu-btn" data-p="map">Karte</button>
+      <button class="menu-btn" data-p="save">Spiel speichern</button>
+      <button class="menu-btn" data-p="settings">Einstellungen</button>
+      <button class="menu-btn" data-p="controls">Steuerung</button>
+      <button class="menu-btn" data-p="quit">Hauptmenü</button></nav></div></div>`);
+    this.root.appendChild(this.pauseEl);
+    this.pauseEl.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { game.audio.play('ui'); this.pauseAction(b.dataset.p); }));
+  }
+
+  showMain(hasSave) {
+    this.el.classList.remove('hidden');
+    this.el.querySelector('[data-a=continue]').toggleAttribute('disabled', !hasSave);
+    const online = this.game.api.online;
+    this.el.querySelector('.dot').classList.toggle('on', online);
+    this.el.querySelector('.net').textContent = online ? 'Online · Cloudflare D1 verbunden' : 'Offline-Modus (lokale Spielstände)';
+  }
+  hideMain() { this.el.classList.add('hidden'); this.closePanel(); }
+  showPause(v) { this.pauseEl.classList.toggle('hidden', !v); if (!v) this.closePanel(); }
+
+  action(a) {
+    const g = this.game;
+    if (a === 'new') return g.startGame(false);
+    if (a === 'continue') return g.startGame(true);
+    if (a === 'settings') return this.openSettings();
+    if (a === 'character') return this.openCharacter();
+    if (a === 'leaderboard') return this.openLeaderboard();
+    if (a === 'controls') return this.openControls();
+    if (a === 'credits') return this.openCredits();
+  }
+  pauseAction(a) {
+    const g = this.game;
+    if (a === 'resume') return g.resume();
+    if (a === 'map') { this.showPause(false); g.hud.toggleMap(true); g.mapOpen = true; return; }
+    if (a === 'save') return g.save(true);
+    if (a === 'settings') return this.openSettings();
+    if (a === 'controls') return this.openControls();
+    if (a === 'quit') return g.quitToMenu();
+  }
+
+  closePanel() { this.panel?.remove(); this.panel = null; }
+  _panel(html) {
+    this.closePanel();
+    this.panel = h(`<div class="panel interactive">${html}<div class="btn-row"><button class="btn ghost" data-close>Schließen</button></div></div>`);
+    this.root.appendChild(this.panel);
+    this.panel.querySelector('[data-close]').addEventListener('click', () => this.closePanel());
+    return this.panel;
+  }
+
+  openSettings() {
+    const s = this.game.settings;
+    const sel = (k, opts) => `<select data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(s.get(k)) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const rng = (k, min, max, step) => `<input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${s.get(k)}">`;
+    const chk = (k) => `<input type="checkbox" data-k="${k}" ${s.get(k) ? 'checked' : ''}>`;
+    const p = this._panel(`<h2>Einstellungen</h2>
+      <h3>Grafik</h3>
+      <div class="row"><label>Qualitätsstufe</label>${sel('preset', [['low', 'Niedrig'], ['medium', 'Mittel'], ['high', 'Hoch'], ['ultra', 'Ultra']])}</div>
+      <div class="row"><label>Auflösung</label>${sel('renderScale', [['0.5', '50 %'], ['0.75', '75 %'], ['1', '100 % (nativ)'], ['1.5', '150 % Supersampling'], ['uhd', '4K (3840×2160)']])}</div>
+      <div class="row"><label>Schattenqualität</label>${sel('shadowRes', [['1024', '1024'], ['2048', '2048'], ['4096', '4096 (Ultra)']])}</div>
+      <div class="row"><label>Ambient Occlusion (GTAO)</label>${chk('ao')}</div>
+      <div class="row"><label>Bloom</label>${chk('bloom')}</div>
+      <div class="row"><label>Sichtweite</label>${rng('viewDistance', 700, 3500, 100)}</div>
+      <div class="row"><label>Sichtfeld (FOV)</label>${rng('fov', 50, 90, 1)}</div>
+      <div class="row"><label>Fußgänger-Dichte</label>${rng('pedDensity', 0.2, 1.5, 0.1)}</div>
+      <div class="row"><label>Verkehrsdichte</label>${rng('trafficDensity', 0.2, 1.5, 0.1)}</div>
+      <div class="row"><label>FPS anzeigen</label>${chk('showFps')}</div>
+      <h3>Zeit</h3>
+      <div class="row"><label>Tageszeit-Geschwindigkeit</label>${sel('timeScale', [['0', 'Angehalten'], ['0.5', 'Langsam'], ['1', 'Normal (1 h = 2 min)'], ['4', 'Schnell']])}</div>
+      <h3>Audio</h3>
+      <div class="row"><label>Gesamt</label>${rng('masterVolume', 0, 1, 0.05)}</div>
+      <div class="row"><label>Musik / Radio</label>${rng('musicVolume', 0, 1, 0.05)}</div>
+      <div class="row"><label>Effekte</label>${rng('sfxVolume', 0, 1, 0.05)}</div>
+      <h3>Steuerung</h3>
+      <div class="row"><label>Mausempfindlichkeit</label>${rng('mouseSensitivity', 0.2, 3, 0.1)}</div>
+      <div class="row"><label>Y-Achse invertieren</label>${chk('invertY')}</div>
+      <p style="font-size:12px;color:var(--muted)">Dichte-Einstellungen gelten nach einem Neustart vollständig.</p>`);
+    p.querySelectorAll('[data-k]').forEach((el) => el.addEventListener('change', () => {
+      const k = el.dataset.k;
+      let v = el.type === 'checkbox' ? el.checked : el.value;
+      if (k === 'preset') { s.applyPreset(v); this.openSettings(); return; }
+      if (el.type === 'range' || ['shadowRes', 'timeScale'].includes(k)) v = Number(v);
+      if (k === 'renderScale' && v !== 'uhd') v = Number(v);
+      s.set(k, v);
+    }));
+  }
+
+  openCharacter() {
+    const s = this.game.settings;
+    const chars = Object.entries(CHARACTER_DEFS).filter(([k]) => k !== 'officer');
+    const p = this._panel(`<h2>Charakter</h2><div class="chars">${chars.map(([k, d]) => `<button class="char-card ${s.get('character') === k ? 'sel' : ''}" data-c="${k}"><b>${d.label}</b><span>${d.gender === 'f' ? 'Weiblich' : 'Männlich'} · ${d.height.toFixed(2)} m</span></button>`).join('')}</div>
+      <h3>Spielername</h3><div class="row"><label>Name (Bestenliste)</label><input type="text" maxlength="20" value="${(s.get('playerName') || '').replace(/"/g, '')}" data-name placeholder="Dein Name"></div>`);
+    p.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { s.set('character', b.dataset.c); p.querySelectorAll('.char-card').forEach((x) => x.classList.toggle('sel', x === b)); }));
+    p.querySelector('[data-name]').addEventListener('change', (e) => { s.set('playerName', e.target.value.trim()); this.game.api.register(e.target.value.trim()); });
+  }
+
+  async openLeaderboard() {
+    const races = this.game.missions?.races || [];
+    const p = this._panel(`<h2>Bestenliste</h2><div class="lbs">Lade …</div>`);
+    const parts = await Promise.all(races.map(async (r) => {
+      const e = await this.game.api.leaderboard(r.id);
+      return `<h3>${r.name}</h3><table class="lb">${e.length ? e.slice(0, 10).map((x, i) => `<tr><td>${i + 1}.</td><td>${String(x.name || '???').replace(/</g, '&lt;')}${x.local ? ' (lokal)' : ''}</td><td>${formatTime(x.timeMs)}</td></tr>`).join('') : '<tr><td>Noch keine Zeiten</td></tr>'}</table>`;
+    }));
+    const stats = await this.game.api.stats();
+    if (this.panel === p) p.querySelector('.lbs').innerHTML = parts.join('') + (stats ? `<h3>Server</h3><p style="font-size:13px;color:var(--muted)">${stats.players} Spieler · ${stats.races} Rennen gefahren</p>` : '');
+  }
+
+  openControls() {
+    this._panel(`<h2>Steuerung</h2><div class="keys">
+      <kbd>W A S D</kbd><span>Laufen / Fahren</span><kbd>Maus</kbd><span>Kamera</span><kbd>Shift</kbd><span>Sprinten</span><kbd>C / Alt</kbd><span>Gehen</span>
+      <kbd>Leertaste</kbd><span>Springen / Handbremse</span><kbd>F / Enter</kbd><span>Ein- / Aussteigen (Autos klauen)</span>
+      <kbd>H / Q</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
+      <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
+      <kbd>E</kbd><span>Mission starten (am Marker)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
+      <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);
+  }
+
+  openCredits() {
+    this._panel(`<h2>Credits</h2><div class="credits">
+      <p><b>NEON COAST</b> – ein Open-World-Prototyp im Browser, gebaut mit <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> und der Physik-Engine <a href="https://rapier.rs" target="_blank" rel="noopener">Rapier</a>. Eigene Welt, eigene Figurennamen – inspiriert vom Genre, keine Kopie eines bestehenden Spiels.</p>
+      <p><b>HDR-Himmel, PBR-Texturen &amp; Requisiten:</b> <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0) – u. a. kloofendal_48d_partly_cloudy, kloppenheim_02/06, qwantani, citrus_orchard, evening_road_01, asphalt_02, concrete_pavement, leafy_grass, aerial_beach_01, street_lamp_01, fire_hydrant, shrub_02.</p>
+      <p><b>Figuren &amp; Animationen:</b> Mixamo-Modelle (Michelle, Soldier, X Bot) und Ready-Player-Me-Avatare aus den Beispielen von three.js und Babylon.js.</p>
+      <p><b>Fahrzeuge:</b> Ferrari-458-Modell aus den three.js-Beispielen (Modell von vicent091036, CC-BY), Car Concept aus den Khronos glTF Sample Assets (CC-BY 4.0), restliche Fahrzeuge prozedural.</p>
+      <p><b>Wasser-Normalmap:</b> three.js-Beispiele. <b>Audio &amp; Musik:</b> komplett in Echtzeit synthetisiert.</p></div>`);
+  }
+}

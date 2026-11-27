@@ -77,6 +77,15 @@ export class Vehicle {
     const i = this.phys.input; i.throttle = throttle; i.brake = brake; i.steer = steer; i.handbrake = handbrake;
   }
 
+  /** Distance LOD: hide far vehicles, drop shadows at mid range. */
+  lod(camPos) {
+    const d = this.position.distanceTo(camPos);
+    const vis = d < 420;
+    if (this.root.visible !== vis) this.root.visible = vis;
+    const sh = d < 110;
+    if (this._sh !== sh) { this._sh = sh; this.root.traverse((o) => { if (o.isMesh) o.castShadow = sh; }); }
+  }
+
   update(dt, night) {
     const L = this.model.lights;
     const braking = this.phys.input.brake > 0.1 && !this.phys.reverse;

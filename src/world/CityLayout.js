@@ -59,7 +59,8 @@ export class CityLayout {
   }
 
   districtAt(x, z) {
-    if (x > CITY_EDGE) return 'Solana Beach';
+    if (x > CITY_EDGE + 25) return 'Solana Beach';
+    if (x > CITY_MAX - 2 && z > -CITY_EDGE && z < CITY_EDGE) return 'Ocean Drive';
     if (z < -CITY_EDGE) return 'Bayside';
     const b = this.blockAt(x, z);
     return b ? DISTRICT_NAMES[b.district] : 'Outskirts';

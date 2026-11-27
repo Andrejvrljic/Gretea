@@ -147,25 +147,28 @@ export class CharacterLibrary {
     return new THREE.AnimationClip(clip.name, clip.duration, out);
   }
 
-  /** Procedural seated pose (for driving) built from world-space bone rotations on top of the rest pose. */
+  /** Procedural seated pose (for driving): bones are rotated so they point in target world directions. */
   _sittingClip(tScene, tBones, tRest) {
-    const rot = {
-      LeftUpLeg: [-1.45, 0, 0.06], RightUpLeg: [-1.45, 0, -0.06], LeftLeg: [1.35, 0, 0], RightLeg: [1.35, 0, 0],
-      LeftArm: [0, 0, 1.05], RightArm: [0, 0, -1.05], LeftForeArm: [-0.9, 0, 0], RightForeArm: [-0.9, 0, 0],
+    const target = {
+      LeftUpLeg: [0.12, -0.05, 1], RightUpLeg: [-0.12, -0.05, 1], LeftLeg: [0.02, -1, 0.35], RightLeg: [-0.02, -1, 0.35],
+      LeftArm: [0.25, -0.55, 0.8], RightArm: [-0.25, -0.55, 0.8], LeftForeArm: [-0.25, 0.15, 1], RightForeArm: [0.25, 0.15, 1],
     };
+    const sp = this.src.rest.p;
+    const childOf = { LeftUpLeg: 'LeftLeg', RightUpLeg: 'RightLeg', LeftLeg: 'LeftFoot', RightLeg: 'RightFoot', LeftArm: 'LeftForeArm', RightArm: 'RightForeArm', LeftForeArm: 'LeftHand', RightForeArm: 'RightHand' };
     const tracks = [];
     const order = [];
     tScene.traverse((o) => { const k = boneKey(o.name); if (tBones.get(k) === o) order.push(k); });
     const worldQ = new Map();
     for (const k of order) {
       const tb = tBones.get(k);
-      let wq = tRest.aligned.get(k).clone();
-      const r = rot[k];
-      // apply world-space offset relative to parent's delta (propagate parent's delta)
       const parent = tb.parent; const pk = parent ? boneKey(parent.name) : null;
       const parentDelta = pk && worldQ.has(pk) ? worldQ.get(pk).clone().multiply(tRest.aligned.get(pk).clone().invert()) : new THREE.Quaternion();
-      wq = parentDelta.multiply(wq);
-      if (r) wq = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'XYZ')).multiply(wq);
+      let wq = parentDelta.clone().multiply(tRest.aligned.get(k));
+      if (target[k] && sp.get(k) && sp.get(childOf[k])) {
+        const restDir = sp.get(childOf[k]).clone().sub(sp.get(k)).normalize().applyQuaternion(parentDelta);
+        const want = new THREE.Vector3(...target[k]).normalize();
+        wq = new THREE.Quaternion().setFromUnitVectors(restDir, want).multiply(wq);
+      }
       worldQ.set(k, wq);
       const pq = pk && worldQ.has(pk) && tBones.get(pk) === parent ? worldQ.get(pk) : (parent ? parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion());
       const lq = pq.clone().invert().multiply(wq);

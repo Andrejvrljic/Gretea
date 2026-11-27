@@ -1,0 +1,225 @@
+import { clamp, rng } from '../core/utils.js';
+
+/** Fully synthesized audio: engines, tyres, wind, horn, siren, footsteps, impacts, ambience and a radio. */
+export class Audio {
+  constructor(settings) {
+    this.settings = settings; this.ctx = null; this.ready = false;
+  }
+
+  /** Must be called from a user gesture. */
+  start() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const ctx = this.ctx = new AC();
+    this.master = ctx.createGain(); this.master.connect(ctx.destination);
+    this.sfx = ctx.createGain(); this.sfx.connect(this.master);
+    this.music = ctx.createGain(); this.music.connect(this.master);
+    this.comp = ctx.createDynamicsCompressor(); this.comp.threshold.value = -14; this.comp.ratio.value = 4;
+    this.master.disconnect(); this.master.connect(this.comp); this.comp.connect(ctx.destination);
+    this.noise = this._noiseBuffer(2);
+    this._buildEngine(); this._buildAmbience(); this._buildSiren();
+    this.radio = new Radio(ctx, this.music);
+    this.applyVolumes();
+    this.settings.onChange(() => this.applyVolumes());
+    this.ready = true;
+  }
+
+  applyVolumes() {
+    if (!this.ctx) return;
+    const s = this.settings;
+    this.master.gain.value = s.get('masterVolume');
+    this.sfx.gain.value = s.get('sfxVolume');
+    this.music.gain.value = s.get('musicVolume');
+  }
+
+  _noiseBuffer(sec) {
+    const b = this.ctx.createBuffer(1, this.ctx.sampleRate * sec, this.ctx.sampleRate);
+    const d = b.getChannelData(0); let last = 0;
+    for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = w * 0.6 + last * 3; }
+    return b;
+  }
+
+  _loopNoise(filterType, freq, q = 1) {
+    const src = this.ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = this.ctx.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; f.Q.value = q;
+    const g = this.ctx.createGain(); g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(this.sfx); src.start();
+    return { src, f, g };
+  }
+
+  _buildEngine() {
+    const ctx = this.ctx;
+    const out = ctx.createGain(); out.gain.value = 0; out.connect(this.sfx);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 2; lp.connect(out);
+    const shaper = ctx.createWaveShaper(); const curve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 2.5); } shaper.curve = curve; shaper.connect(lp);
+    const oscs = [['sawtooth', 1, 0.5], ['square', 0.5, 0.35], ['sawtooth', 2.01, 0.18], ['triangle', 3, 0.12]].map(([type, mul, gain]) => {
+      const o = ctx.createOscillator(); o.type = type; const g = ctx.createGain(); g.gain.value = gain; o.connect(g); g.connect(shaper); o.start(); return { o, mul };
+    });
+    // intake / exhaust noise
+    const n = this._loopNoise('bandpass', 400, 0.8);
+    this.engine = { out, lp, oscs, noise: n };
+    this.tyres = this._loopNoise('bandpass', 1800, 3);
+    this.wind = this._loopNoise('lowpass', 500, 0.5);
+    this.electric = (() => { const o = ctx.createOscillator(); o.type = 'sine'; const g = ctx.createGain(); g.gain.value = 0; o.connect(g); g.connect(this.sfx); o.start(); return { o, g }; })();
+  }
+
+  _buildAmbience() {
+    this.city = this._loopNoise('lowpass', 350, 0.4);
+    this.surf = this._loopNoise('lowpass', 900, 0.3);
+    this.surfLfo = 0;
+  }
+
+  _buildSiren() {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.type = 'square';
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200;
+    const g = ctx.createGain(); g.gain.value = 0;
+    o.connect(f); f.connect(g); g.connect(this.sfx); o.start();
+    this.siren = { o, g, t: 0 };
+  }
+
+  /** Per-frame update of continuous sounds. */
+  update(dt, state) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const set = (param, v, tc = 0.05) => param.setTargetAtTime(v, t, tc);
+    const v = state.vehicle;
+    if (v) {
+      const spec = v.spec, rpm = v.phys.rpm;
+      const thr = v.phys.input.throttle;
+      if (spec.electric) {
+        set(this.engine.out.gain, 0);
+        set(this.electric.g.gain, 0.05 + Math.min(0.12, v.speed * 0.003));
+        set(this.electric.o.frequency, 120 + v.speed * 22);
+      } else {
+        const cyl = spec.redline > 7500 ? 4 : 3; // firing frequency multiplier
+        const f0 = (rpm / 60) * cyl / 2;
+        for (const o of this.engine.oscs) set(o.o.frequency, Math.max(20, f0 * o.mul), 0.03);
+        set(this.engine.lp.frequency, 500 + rpm * 0.25 + thr * 1500);
+        set(this.engine.out.gain, 0.12 + thr * 0.16 + Math.min(0.08, rpm / spec.redline * 0.1));
+        set(this.engine.noise.g.gain, 0.03 + thr * 0.08);
+        set(this.engine.noise.f.frequency, 200 + rpm * 0.12);
+        set(this.electric.g.gain, 0);
+      }
+      const slip = Math.max(...v.phys.slip);
+      set(this.tyres.g.gain, slip > 0.35 && v.speed > 3 ? Math.min(0.35, (slip - 0.35) * 0.8) : 0, 0.04);
+      set(this.tyres.f.frequency, 1400 + v.speed * 12);
+      set(this.wind.g.gain, Math.min(0.4, (v.speed / 70) ** 2 * 0.4));
+      set(this.wind.f.frequency, 300 + v.speed * 18);
+    } else {
+      set(this.engine.out.gain, 0); set(this.engine.noise.g.gain, 0); set(this.tyres.g.gain, 0); set(this.electric.g.gain, 0);
+      set(this.wind.g.gain, 0.02); set(this.wind.f.frequency, 400);
+    }
+    // ambience
+    set(this.city.g.gain, 0.05 * (state.cityAmount ?? 1) * (1 - (state.night ?? 0) * 0.4));
+    this.surfLfo += dt;
+    set(this.surf.g.gain, (state.beachAmount ?? 0) * (0.12 + 0.08 * Math.sin(this.surfLfo * 0.55)));
+    // siren (nearest police)
+    const sv = state.sirenVolume ?? 0;
+    this.siren.t += dt;
+    const wail = 650 + 500 * (0.5 + 0.5 * Math.sin(this.siren.t * 2.6));
+    set(this.siren.o.frequency, wail, 0.02);
+    set(this.siren.g.gain, sv * 0.06);
+    this.radio.update(dt, state.radioOn);
+  }
+
+  /** One-shot sounds. */
+  play(name, opts = {}) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const env = (g, a, peak, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
+    const noiseHit = (freq, q, peak, dur, type = 'bandpass') => {
+      const s = ctx.createBufferSource(); s.buffer = this.noise; s.playbackRate.value = 0.8 + Math.random() * 0.4;
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const g = ctx.createGain(); s.connect(f); f.connect(g); g.connect(this.sfx); env(g, 0.004, peak, dur);
+      s.start(t, Math.random()); s.stop(t + dur + 0.1);
+    };
+    switch (name) {
+      case 'step': noiseHit(900 + Math.random() * 500, 1.2, 0.05 + Math.min(0.05, (opts.speed || 1) * 0.008), 0.09); break;
+      case 'jump': noiseHit(500, 1, 0.05, 0.12); break;
+      case 'door': noiseHit(180, 2, 0.4, 0.18, 'lowpass'); setTimeout(() => noiseHit(120, 3, 0.35, 0.12, 'lowpass'), 380); break;
+      case 'crash': {
+        const k = clamp(opts.intensity ?? 1, 0.2, 3);
+        noiseHit(140, 0.7, 0.55 * k, 0.5 + k * 0.2, 'lowpass');
+        noiseHit(2500, 0.8, 0.18 * k, 0.35);
+        if (k > 1.2) setTimeout(() => noiseHit(4200, 2, 0.12, 0.6), 90);
+        break;
+      }
+      case 'thud': noiseHit(90, 1, 0.5, 0.25, 'lowpass'); break;
+      case 'horn': {
+        const g = ctx.createGain(); g.connect(this.sfx);
+        const dur = opts.short ? 0.35 : 0.6;
+        for (const f of [392, 494]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; o.connect(lp); lp.connect(g); o.start(t); o.stop(t + dur); }
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(opts.pos ? 0.05 : 0.12, t + 0.02); g.gain.setValueAtTime(opts.pos ? 0.05 : 0.12, t + dur - 0.05); g.gain.linearRampToValueAtTime(0, t + dur);
+        break;
+      }
+      case 'cash': case 'checkpoint': {
+        const notes = name === 'cash' ? [988, 1319] : [784, 1175];
+        notes.forEach((f, i) => { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; const g = ctx.createGain(); o.connect(g); g.connect(this.sfx); g.gain.setValueAtTime(0, t + i * 0.08); g.gain.linearRampToValueAtTime(0.18, t + i * 0.08 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.08 + 0.35); o.start(t + i * 0.08); o.stop(t + i * 0.08 + 0.4); });
+        break;
+      }
+      case 'ui': { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 880; const g = ctx.createGain(); o.connect(g); g.connect(this.sfx); env(g, 0.005, 0.08, 0.08); o.start(t); o.stop(t + 0.12); break; }
+      case 'wasted': { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(55, t + 1.6); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; const g = ctx.createGain(); o.connect(lp); lp.connect(g); g.connect(this.sfx); env(g, 0.02, 0.3, 1.8); o.start(t); o.stop(t + 2); break; }
+      case 'mission': { [523, 659, 784, 1047].forEach((f, i) => { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; const g = ctx.createGain(); o.connect(lp); lp.connect(g); g.connect(this.sfx); g.gain.setValueAtTime(0, t + i * 0.11); g.gain.linearRampToValueAtTime(0.08, t + i * 0.11 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.45); o.start(t + i * 0.11); o.stop(t + i * 0.11 + 0.5); }); break; }
+      default: break;
+    }
+  }
+}
+
+/** A tiny procedural synthwave station ("Neon FM"). */
+class Radio {
+  constructor(ctx, out) {
+    this.ctx = ctx; this.out = ctx.createGain(); this.out.gain.value = 0; this.out.connect(out);
+    this.on = false; this.nextTime = 0; this.step = 0; this.bpm = 104; this.seed = rng(7);
+    this.station = 0;
+    this.stations = [
+      { name: 'NEON FM 88.3', bpm: 104, scale: [0, 3, 5, 7, 10], root: 45, prog: [0, 5, 3, 4] },
+      { name: 'SOLANA SUNSET 101.7', bpm: 92, scale: [0, 2, 4, 7, 9], root: 48, prog: [0, 4, 5, 3] },
+      { name: 'BASS COAST 94.1', bpm: 128, scale: [0, 3, 5, 6, 7, 10], root: 40, prog: [0, 0, 5, 3] },
+    ];
+    const rev = ctx.createConvolver(); const len = ctx.sampleRate * 1.6; const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    rev.buffer = ir; this.rev = ctx.createGain(); this.rev.gain.value = 0.25; this.rev.connect(rev); rev.connect(this.out);
+    this.dry = ctx.createGain(); this.dry.connect(this.out);
+  }
+  get name() { return this.stations[this.station].name; }
+  next() { this.station = (this.station + 1) % (this.stations.length + 1); this.step = 0; return this.station < this.stations.length ? this.stations[this.station].name : 'RADIO AUS'; }
+  _note(freq, t, dur, type, gain, cutoff = 2000, toRev = true) {
+    const ctx = this.ctx; const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(cutoff, t); f.frequency.exponentialRampToValueAtTime(cutoff * 0.3, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); f.connect(g); g.connect(this.dry); if (toRev) g.connect(this.rev); o.start(t); o.stop(t + dur + 0.05);
+  }
+  _drum(t, kind) {
+    const ctx = this.ctx;
+    if (kind === 'kick') { const o = ctx.createOscillator(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.15); const g = ctx.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(g); g.connect(this.dry); o.start(t); o.stop(t + 0.35); }
+    else {
+      const len = kind === 'snare' ? 0.18 : 0.04; const b = ctx.createBuffer(1, ctx.sampleRate * len, ctx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      const s = ctx.createBufferSource(); s.buffer = b; const f = ctx.createBiquadFilter(); f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1800 : 7000;
+      const g = ctx.createGain(); g.gain.value = kind === 'snare' ? 0.25 : 0.07; s.connect(f); f.connect(g); g.connect(this.dry); if (kind === 'snare') g.connect(this.rev); s.start(t);
+    }
+  }
+  update(dt, on) {
+    const ctx = this.ctx; const playing = on && this.station < this.stations.length;
+    this.out.gain.setTargetAtTime(playing ? 0.5 : 0, ctx.currentTime, 0.3);
+    if (!playing) return;
+    const st = this.stations[this.station];
+    const spb = 60 / st.bpm / 4; // 16th notes
+    if (this.nextTime < ctx.currentTime) this.nextTime = ctx.currentTime + 0.05;
+    const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+    while (this.nextTime < ctx.currentTime + 0.25) {
+      const s = this.step % 16, bar = Math.floor(this.step / 16) % 4;
+      const chordRoot = st.root + st.prog[bar];
+      if (s % 4 === 0) this._drum(this.nextTime, 'kick');
+      if (s === 4 || s === 12) this._drum(this.nextTime, 'snare');
+      if (s % 2 === 1) this._drum(this.nextTime, 'hat');
+      // bass: 8th-note octave pattern
+      if (s % 2 === 0) this._note(mtof(chordRoot - 12 + (s % 4 === 2 ? 12 : 0)), this.nextTime, spb * 1.8, 'sawtooth', 0.1, 900, false);
+      // pad on bar start
+      if (s === 0) for (const iv of [0, st.scale[2] ?? 4, 7, 12]) this._note(mtof(chordRoot + 12 + iv), this.nextTime, spb * 15, 'sawtooth', 0.025, 1400);
+      // arpeggio lead
+      if (s % 2 === 0 && this.seed() < 0.75) { const deg = st.scale[Math.floor(this.seed() * st.scale.length)]; this._note(mtof(chordRoot + 24 + deg), this.nextTime, spb * 1.5, 'square', 0.03, 3000); }
+      this.nextTime += spb; this.step++;
+    }
+  }
+}

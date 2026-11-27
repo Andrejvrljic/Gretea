@@ -66,6 +66,27 @@ function extrude(shape, width, bevel = 0.05) {
   return g;
 }
 
+/** Merge all meshes of a group by material (keeps one mesh per material). */
+export function mergeByMaterial(group) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const buckets = new Map();
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    if (!buckets.has(o.material)) buckets.set(o.material, []);
+    buckets.get(o.material).push(g);
+  });
+  const out = new THREE.Group();
+  for (const [mat, geos] of buckets) {
+    const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = true; m.receiveShadow = true; out.add(m);
+  }
+  return out;
+}
+
 function wheelMesh(r, engine) {
   const m = shared(engine);
   const g = new THREE.Group();
@@ -76,8 +97,7 @@ function wheelMesh(r, engine) {
   const sp = new THREE.Mesh(mergeGeometries(spokes), m.chrome);
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.17, r * 0.17, 0.27, 10), m.chrome); hub.rotation.z = Math.PI / 2;
   g.add(tire, rim, sp, hub);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
-  return g;
+  return mergeByMaterial(g);
 }
 
 /** Builds a procedural car. Returns { shell, wheels:[4 groups], lights, paint } with ground at y=0 and axles centred on z=0. */
@@ -138,9 +158,10 @@ export function buildProceduralCar(type, color, engine) {
     const bedLen = 0.4 * L - 0.1;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(W - 0.3, 0.05, bedLen - 0.1), m.plastic); floor.position.set(0, 0.6 * H - 0.25, -L / 2 + bedLen / 2 + 0.05); shell.add(floor);
   }
-  shell.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  const wheels = spec.wheelBase ? [0, 1, 2, 3].map(() => wheelMesh(r, engine)) : [];
-  return { shell, wheels, lights: lm, paint, height: H };
+  const merged = mergeByMaterial(shell);
+  if (shell.userData.taxiSign) merged.userData.taxiSign = true;
+  const wheels = [0, 1, 2, 3].map(() => wheelMesh(r, engine));
+  return { shell: merged, wheels, lights: lm, paint, height: H };
 }
 
 /**

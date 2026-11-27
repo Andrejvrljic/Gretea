@@ -185,7 +185,7 @@ export class City {
     this.trafficLights.update(dt);
     const night = sky.nightFactor;
     this.streetLights.setNight(night);
-    if (this.lampGlowMat) this.lampGlowMat.color.setRGB(1, 0.8, 0.55).multiplyScalar(0.5 + night * 12);
-    if (this.neonMat) this.neonMat.color.setScalar(0.25 + night * 1.6);
+    if (this.lampGlowMat) this.lampGlowMat.color.setRGB(1, 0.8, 0.55).multiplyScalar(0.5 + night * 5);
+    if (this.neonMat) this.neonMat.color.setScalar(0.22 + night * 0.75);
   }
 }

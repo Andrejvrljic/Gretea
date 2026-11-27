@@ -1,0 +1,16 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire('/home/user/Gretea/tools/')('playwright');
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const logs = []; page.on('pageerror', (e) => logs.push('ERR ' + e.message)); page.on('console', (m) => { if (m.type() === 'error') logs.push('console.error ' + m.text()); });
+await page.goto('http://localhost:4173/?frames=2', { timeout: 120000 });
+await page.waitForFunction('window.__ready || window.__error', null, { timeout: 400000 });
+await page.click('[data-a=settings]');
+await page.waitForTimeout(500);
+await page.screenshot({ path: '/tmp/claude-0/ui_settings.png', timeout: 240000 });
+await page.click('[data-close]');
+await page.click('[data-a=new]');
+await page.evaluate(() => { const g = window.__game; for (let i = 0; i < 20; i++) g.update(1 / 30); window.__engine.render(1 / 30); });
+await page.screenshot({ path: '/tmp/claude-0/ui_game.png', timeout: 240000 });
+console.log('mode', await page.evaluate(() => window.__game.mode), logs.join('\n'));
+await browser.close();

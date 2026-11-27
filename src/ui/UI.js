@@ -258,7 +258,7 @@ export class Menu {
       <p><b>NEON COAST</b> – ein Open-World-Prototyp im Browser, gebaut mit <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> und der Physik-Engine <a href="https://rapier.rs" target="_blank" rel="noopener">Rapier</a>. Eigene Welt, eigene Figurennamen – inspiriert vom Genre, keine Kopie eines bestehenden Spiels.</p>
       <p><b>HDR-Himmel, PBR-Texturen &amp; Requisiten:</b> <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0) – u. a. kloofendal_48d_partly_cloudy, kloppenheim_02/06, qwantani, citrus_orchard, evening_road_01, asphalt_02, concrete_pavement, leafy_grass, aerial_beach_01, street_lamp_01, fire_hydrant, shrub_02.</p>
       <p><b>Figuren &amp; Animationen:</b> Mixamo-Modelle (Michelle, Soldier, X Bot) und Ready-Player-Me-Avatare aus den Beispielen von three.js und Babylon.js.</p>
-      <p><b>Fahrzeuge:</b> Ferrari-458-Modell aus den three.js-Beispielen (Modell von vicent091036, CC-BY), Car Concept aus den Khronos glTF Sample Assets (CC-BY 4.0), restliche Fahrzeuge prozedural.</p>
+      <p><b>Fahrzeuge:</b> Ferrari-458-Modell aus den three.js-Beispielen (Modell von vicent091036, aus den three.js-Beispielen), Car Concept aus den Khronos glTF Sample Assets (CC-BY 4.0), restliche Fahrzeuge prozedural.</p>
       <p><b>Wasser-Normalmap:</b> three.js-Beispiele. <b>Audio &amp; Musik:</b> komplett in Echtzeit synthetisiert.</p></div>`);
   }
 }

@@ -16,6 +16,7 @@ import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen } from '../ui/UI.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
+import { Smoke } from '../world/Particles.js';
 import { PAINTS } from '../entities/VehicleModels.js';
 import { culling } from '../world/Culling.js';
 import { atmosphere } from '../core/Atmosphere.js';
@@ -76,6 +77,8 @@ export class Game {
     if (this.isTouch) { this.touch = new TouchControls(this); this.touch.show(false); }
     this._setupLights();
     this.rain = new Rain(this.engine.scene);
+    this.smoke = new Smoke(this.engine.scene);
+    this._smokeLight = new THREE.Color();
     this._setupPhysicsEvents();
     this._spawnParked();
     await apiReady;
@@ -353,6 +356,7 @@ export class Game {
       });
       const camP = this.engine.camera.position;
       for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); }
+      this._effects(dt, vehicles);
       this.traffic.update(dt);
       this.police.update(dt);
       this.peds.update(dt);
@@ -401,6 +405,29 @@ export class Game {
         const f = v.forward(); v.phys.reset(v.position.x, v.position.y + 1.2, v.position.z, Math.atan2(f.x, f.z));
       }
     }
+  }
+
+  /** Tyre smoke while sliding and engine smoke on damaged cars. */
+  _effects(dt, vehicles) {
+    const cam = this.engine.camera.position, wp = new THREE.Vector3();
+    for (const v of vehicles) {
+      if (!v.root.visible || v.position.distanceToSquared(cam) > 130 * 130) continue;
+      const ph = v.phys;
+      if (v.speed > 2.5) for (let i = 0; i < 4; i++) {
+        const sl = ph.slip[i];
+        if (sl > 0.45 && Math.random() < (sl - 0.35) * dt * 40) {
+          v.wheels[i].getWorldPosition(wp);
+          this.smoke.emit(wp.x, wp.y - v.spec.wheelRadius * 0.6, wp.z, (Math.random() - 0.5) * 1.2, 0.4, (Math.random() - 0.5) * 1.2, 1.6 + Math.random(), 0.9, 0.9);
+        }
+      }
+      if (ph.health < 350 && Math.random() < dt * (ph.health < 150 ? 22 : 10)) {
+        const f = v.forward(wp); const p = v.position.clone().addScaledVector(f, v.spec.halfExtents[2] * 0.7); p.y += v.spec.halfExtents[1] + 0.3;
+        this.smoke.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 0.4, 1.2, (Math.random() - 0.5) * 0.4, 2.2, 0.6, ph.health < 150 ? 0.18 : 0.55);
+      }
+    }
+    const sk = this.sky;
+    this._smokeLight.copy(sk.fogColor).multiplyScalar(1.1).add(new THREE.Color().copy(sk.lightColor).multiplyScalar(Math.min(1, sk.lightIntensity * 0.06)));
+    this.smoke.update(dt, this._smokeLight);
   }
 
   _checkPlayerHit() {

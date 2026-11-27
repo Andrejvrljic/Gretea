@@ -172,7 +172,7 @@ export class Missions {
       else { if (this.air > 1.3) { const bonus = Math.round(this.air * 150); g.addMoney(bonus); g.hud.big('Stunt!', 'passed', `${this.air.toFixed(1)} s Flugzeit · +$${bonus}`, 2200); g.audio.play('mission'); g.state.stats.stunts = (g.state.stats.stunts || 0) + 1; } this.air = 0; }
     }
     // active mission
-    if (this.active) this._updateActive(dt);
+    if (this.active) { g.missionHint = null; this._updateActive(dt); }
     else this._checkStarts();
   }
 
@@ -243,7 +243,7 @@ export class Missions {
     if (a.type === 'race') {
       if (a.countdown > 0) {
         a.countdown -= dt;
-        p.vehicle?.setInput(0, 1, 0, 0);
+        p.vehicle?.setInput(0, 0, 0, 1);
         g.hud.big(a.countdown > 0.5 ? String(Math.ceil(a.countdown - 0.5)) : 'LOS!', 'passed', a.race.name, 700);
         g.freezeControls = a.countdown > 0.5;
         return;

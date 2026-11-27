@@ -105,7 +105,7 @@ export class Game {
     // player car headlights
     this.headL = new THREE.SpotLight(0xfff2d8, 0, 70, 0.48, 0.45, 1.4);
     this.headR = this.headL.clone();
-    this.headL.castShadow = true; this.headL.shadow.mapSize.set(1024, 1024); this.headL.shadow.bias = -0.0005;
+    this.headL.castShadow = false; // keeps texture-unit usage low on mobile GPUs
     this.engine.scene.add(this.headL, this.headR, this.headL.target, this.headR.target);
     this.sirenLight = new THREE.PointLight(0xff0000, 0, 30, 1.5); this.engine.scene.add(this.sirenLight);
   }
@@ -393,7 +393,7 @@ export class Game {
     }
     const v = p.vehicle;
     if (v) {
-      const d = this.freezeControls ? { throttle: 0, brake: 1, steer: 0, handbrake: 1 } : input.driveAxes();
+      const d = this.freezeControls ? { throttle: 0, brake: 0, steer: 0, handbrake: 1 } : input.driveAxes();
       v.setInput(d.throttle, d.brake, d.steer, d.handbrake);
       if (input.action('horn') && !this._hornT) { this.audio.play('horn'); this._hornT = 0.5; this.peds.panicAt(v.position, 12); }
       this._hornT = Math.max(0, (this._hornT || 0) - dt);

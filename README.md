@@ -4,6 +4,8 @@ Ein Open-World-Action-Spiel im Browser: eine sonnige Küstenmetropole mit Tag-/N
 Fahrphysik, KI-Verkehr mit Ampeln, Fußgängern mit Ragdoll-Physik, Polizei-Verfolgungen, Straßenrennen mit Online-Bestenliste
 und Cloud-Spielständen. Gebaut mit **three.js** (WebGL2) und der Physik-Engine **Rapier** und gehostet auf **Cloudflare Pages + D1**.
 
+![Port Solana – Sonnenuntergang am Ocean Drive, Strand, Skyline bei Nacht, Downtown](docs/screenshots.jpg)
+
 > Inspiriert vom Genre der Open-World-Crime-Spiele. Welt, Stadt, Namen und Figuren sind eigenständig, es ist keine Kopie eines bestehenden Spiels.
 
 ## Features

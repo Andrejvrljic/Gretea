@@ -43,7 +43,7 @@ export function createBuildingMaterial(engine, textures) {
   vec3 plaster = texture2D(map, vMapUv).rgb;
   vec3 conc = texture2D(tConcrete, m * 0.33).rgb;
   float rnd = bHash(vec3(ci, fi, seed * 97.0 + floor(vBNormalW.x * 2.0 + vBNormalW.z * 3.0 + 0.5) * 13.0));
-  float lit = step(rnd, 0.18 + 0.45 * bHash(vec3(fi * 0.21, seed * 33.0, 1.7)));
+  float lit = step(rnd, 0.08 + 0.32 * bHash(vec3(fi * 0.21, seed * 33.0, 1.7)));
   vec3 warm = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.92, 1.0), step(0.72, bHash(vec3(ci * 1.7, fi, seed))));
   float curtain = step(0.55, bHash(vec3(ci, fi * 3.1, seed + 4.0)));
   vec3 base = vBColor; float win = 0.0;

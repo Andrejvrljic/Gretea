@@ -21,7 +21,49 @@ export class Physics {
     this.staticBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   }
 
+  /**
+   * Static batching: while `batching` is on, small boxes and cylinders are collected and later baked into
+   * one triangle-mesh collider per city cell (flushStatic). Same collision shapes, far fewer colliders,
+   * which makes every physics step much cheaper.
+   */
+  beginBatch() { this.batching = true; this.batch = []; }
+
+  flushStatic(cell = 220) {
+    this.batching = false;
+    const cells = new Map();
+    for (const b of this.batch) {
+      const k = Math.floor(b.x / cell) + ',' + Math.floor(b.z / cell);
+      if (!cells.has(k)) cells.set(k, []);
+      cells.get(k).push(b);
+    }
+    let n = 0;
+    for (const list of cells.values()) {
+      const v = [], idx = [];
+      for (const b of list) {
+        const base = v.length / 3;
+        if (b.type === 'box') {
+          for (let i = 0; i < 8; i++) v.push(b.x + (i & 1 ? b.hx : -b.hx), b.y + (i & 2 ? b.hy : -b.hy), b.z + (i & 4 ? b.hz : -b.hz));
+          const f = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+          for (const [a, bb, c, d] of f) idx.push(base + a, base + bb, base + c, base + a, base + c, base + d);
+        } else {
+          const S = 8;
+          for (let i = 0; i < S; i++) { const a = (i / S) * Math.PI * 2; v.push(b.x + Math.cos(a) * b.r, b.y, b.z + Math.sin(a) * b.r, b.x + Math.cos(a) * b.r, b.y + b.h, b.z + Math.sin(a) * b.r); }
+          for (let i = 0; i < S; i++) {
+            const a0 = base + i * 2, a1 = base + ((i + 1) % S) * 2;
+            idx.push(a0, a1, a0 + 1, a1, a1 + 1, a0 + 1);
+            if (i > 0 && i < S - 1) { idx.push(base, a0, a1); idx.push(base + 1, a1 + 1, a0 + 1); }
+          }
+        }
+      }
+      const d = RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(idx)).setFriction(0.8).setCollisionGroups(groups(GROUP.STATIC, 0xffff));
+      this.world.createCollider(d, this.staticBody); n++;
+    }
+    const total = this.batch.length; this.batch = [];
+    return { colliders: n, shapes: total };
+  }
+
   addStaticBox(x, y, z, hx, hy, hz, opts = {}) {
+    if (this.batching && !opts.rotation && Math.max(hx, hz) < 120) { this.batch.push({ type: 'box', x, y, z, hx, hy, hz }); return null; }
     const d = RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(opts.friction ?? 0.9)
       .setCollisionGroups(groups(GROUP.STATIC, 0xffff));
     if (opts.rotation) d.setRotation(opts.rotation);
@@ -29,6 +71,7 @@ export class Physics {
   }
 
   addStaticCylinder(x, y, z, r, h) {
+    if (this.batching) { this.batch.push({ type: 'cyl', x, y, z, r, h }); return null; }
     const d = RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z).setCollisionGroups(groups(GROUP.STATIC, 0xffff));
     return this.world.createCollider(d, this.staticBody);
   }
@@ -40,9 +83,11 @@ export class Physics {
 
   /** Steps with a fixed timestep; returns interpolation alpha. */
   step(dt, preStep) {
+    // at most 3 sub-steps per frame: on slow devices the simulation slows down slightly
+    // instead of spiralling into ever longer frames
     this.accum += Math.min(dt, 0.1);
     let steps = 0;
-    while (this.accum >= this.fixedDt && steps < 4) {
+    while (this.accum >= this.fixedDt && steps < 3) {
       preStep?.(this.fixedDt);
       this.world.step(this.eventQueue);
       this.eventQueue.drainContactForceEvents((e) => {
@@ -51,7 +96,7 @@ export class Physics {
       this.eventQueue.drainCollisionEvents(() => {});
       this.accum -= this.fixedDt; steps++;
     }
-    if (steps === 4) this.accum = 0;
+    if (steps === 3) this.accum = Math.min(this.accum, this.fixedDt);
     return this.accum / this.fixedDt;
   }
 

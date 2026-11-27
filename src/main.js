@@ -26,8 +26,22 @@ async function boot() {
   if (q.get('hour')) game.sky.setHour(+q.get('hour'));
   let last = performance.now(), frames = 0;
   const maxFrames = q.get('frames') ? +q.get('frames') : -1;
+  // dynamic resolution controller: aim for >= 30 fps, measured over ~1 s windows
+  let acc = 0, n = 0, warm = 0;
+  const adapt = (rawDt) => {
+    if (game.mode !== 'playing' && game.mode !== 'menu') return;
+    if (rawDt > 0.5) return; // tab switch etc.
+    warm += rawDt; if (warm < 3) return; // ignore shader warm-up after start
+    acc += rawDt; n++;
+    if (acc < 1) return;
+    const avg = acc / n; acc = 0; n = 0;
+    const s = engine.dynScale;
+    if (avg > 1 / 28) engine.setDynamicScale(s * (avg > 1 / 15 ? 0.8 : 0.9));
+    else if (avg < 1 / 50 && s < 1) engine.setDynamicScale(s * 1.07);
+  };
   const loop = () => {
-    const now = performance.now(); const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    const now = performance.now(); const raw = (now - last) / 1000; const dt = Math.min(raw, 0.1); last = now;
+    if (!q.get('frames')) adapt(raw);
     game.update(q.get('frames') ? 1 / 30 : dt);
     engine.render(dt); frames++;
     if (frames === maxFrames) { window.__ready = true; return; }

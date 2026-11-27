@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_SPECS } from './VehiclePhysics.js';
+import { patchMaterial } from '../core/utils.js';
 
 export const PAINTS = [0xc81e1e, 0x1d3f8a, 0xf2f2f2, 0x111214, 0x8c9198, 0x2f6d4f, 0xd8b04a, 0x6b2d7a, 0x1a8fb0, 0xe2652b, 0x4a4f55, 0xa8a39a, 0x0f2b4a, 0x7a1c2a];
 
@@ -10,26 +11,60 @@ function cached(key, make) { if (!matCache.has(key)) matCache.set(key, make()); 
 export function paintMaterial(engine, color) {
   return engine.prepMaterial(new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 }));
 }
+// Trim parts (plastic, chrome, rubber, rims, plates) share ONE material; colour, roughness and
+// metalness are stored per vertex so a whole car needs only a handful of draw calls.
+const TRIM = {
+  plastic: [0.082, 0.086, 0.09, 0.65, 0.1], chrome: [0.72, 0.72, 0.72, 0.12, 1.0], tire: [0.07, 0.07, 0.07, 0.92, 0.0],
+  rim: [0.48, 0.5, 0.53, 0.28, 1.0], plate: [0.88, 0.86, 0.8, 0.5, 0.0], white: [0.9, 0.9, 0.9, 0.32, 0.35],
+};
+function trimMaterial(engine) {
+  return cached('trim', () => {
+    const m = engine.prepMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }));
+    patchMaterial(m, 'trim', (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 rm; varying vec2 vRm;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRm = rm;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRm;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRm.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y;');
+    });
+    return m;
+  });
+}
 function shared(engine) {
   return {
     glass: cached('glass', () => engine.prepMaterial(new THREE.MeshPhysicalMaterial({ color: 0x0b0f12, metalness: 0.2, roughness: 0.04, clearcoat: 1, transparent: true, opacity: 0.88 }))),
-    plastic: cached('plastic', () => engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0x151617, roughness: 0.65, metalness: 0.1 }))),
-    chrome: cached('chrome', () => engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.12, metalness: 1 }))),
-    tire: cached('tire', () => engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92, metalness: 0 }))),
-    rim: cached('rim', () => engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.28, metalness: 1 }))),
-    plate: cached('plate', () => engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xf1efe6, roughness: 0.5 }))),
+    trim: trimMaterial(engine),
   };
 }
+/** A mesh using the shared trim material; its look comes from TRIM[key] (baked into vertex attributes on merge). */
+function tmesh(geo, key, engine) {
+  const m = new THREE.Mesh(geo, trimMaterial(engine));
+  const t = TRIM[key];
+  m.userData.attrs = { color: [[t[0], t[1], t[2]], 3], rm: [[t[3], t[4]], 2] };
+  return m;
+}
 
-/** Light materials are per vehicle so they can switch on/off. */
+const LIGHT_SLOTS = { head: 0, tail: 1, reverse: 2, sirenR: 3, sirenB: 4, sign: 5 };
+/** All lights of one vehicle share one material; each light keeps its own colour (uniform array). */
 function lightMats() {
-  return {
-    head: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.9, 0.85) }),
-    tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.02, 0.02) }),
-    reverse: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.3, 0.3) }),
-    sirenR: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.02, 0.02) }),
-    sirenB: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.02, 0.05, 0.3) }),
-  };
+  const colors = [new THREE.Color(0.9, 0.9, 0.85), new THREE.Color(0.5, 0.02, 0.02), new THREE.Color(0.3, 0.3, 0.3),
+    new THREE.Color(0.3, 0.02, 0.02), new THREE.Color(0.02, 0.05, 0.3), new THREE.Color(1.6, 1.4, 0.7)];
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  patchMaterial(material, 'carlights', (sh) => {
+    sh.uniforms.lcol = { value: colors };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ltype; flat varying int vL;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = int(ltype + 0.5);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 lcol[6]; flat varying int vL;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = lcol[vL];');
+  });
+  const lm = { material };
+  for (const [k, i] of Object.entries(LIGHT_SLOTS)) lm[k] = { color: colors[i] };
+  return lm;
+}
+function lmesh(geo, key, lm) {
+  const m = new THREE.Mesh(geo, lm.material);
+  m.userData.attrs = { ltype: [[LIGHT_SLOTS[key]], 1] };
+  return m;
 }
 
 // side profiles (z from rear to front, y from ground), normalised to length 1 / height 1 then scaled
@@ -76,6 +111,11 @@ export function mergeByMaterial(group) {
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    for (const [name, [vals, size]] of Object.entries(o.userData.attrs || {})) {
+      const n = g.attributes.position.count, arr = new Float32Array(n * size);
+      for (let i = 0; i < n; i++) for (let c = 0; c < size; c++) arr[i * size + c] = vals[c];
+      g.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     if (!buckets.has(o.material)) buckets.set(o.material, []);
     buckets.get(o.material).push(g);
@@ -88,14 +128,13 @@ export function mergeByMaterial(group) {
 }
 
 function wheelMesh(r, engine) {
-  const m = shared(engine);
   const g = new THREE.Group();
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.24, 24, 1), m.tire); tire.rotation.z = Math.PI / 2;
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.66, r * 0.66, 0.25, 18, 1), m.rim); rim.rotation.z = Math.PI / 2;
+  const tire = tmesh(new THREE.CylinderGeometry(r, r, 0.24, 24, 1), 'tire', engine); tire.rotation.z = Math.PI / 2;
+  const rim = tmesh(new THREE.CylinderGeometry(r * 0.66, r * 0.66, 0.25, 18, 1), 'rim', engine); rim.rotation.z = Math.PI / 2;
   const spokes = [];
   for (let i = 0; i < 5; i++) { const b = new THREE.BoxGeometry(0.04, r * 1.18, 0.07); b.rotateX((i / 5) * Math.PI * 2); b.translate(0.13, 0, 0); spokes.push(b); }
-  const sp = new THREE.Mesh(mergeGeometries(spokes), m.chrome);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.17, r * 0.17, 0.27, 10), m.chrome); hub.rotation.z = Math.PI / 2;
+  const sp = tmesh(mergeGeometries(spokes), 'chrome', engine);
+  const hub = tmesh(new THREE.CylinderGeometry(r * 0.17, r * 0.17, 0.27, 10), 'chrome', engine); hub.rotation.z = Math.PI / 2;
   g.add(tire, rim, sp, hub);
   return mergeByMaterial(g);
 }
@@ -123,40 +162,39 @@ export function buildProceduralCar(type, color, engine) {
   // bumpers & grille
   const zf = L / 2, zr = -L / 2;
   const yb = prof.body[0][1] * H + 0.1;
-  const fb = new THREE.Mesh(new THREE.BoxGeometry(W - 0.02, 0.18, 0.16), m.plastic); fb.position.set(0, yb, zf - 0.02);
-  const rb = new THREE.Mesh(new THREE.BoxGeometry(W - 0.02, 0.18, 0.16), m.plastic); rb.position.set(0, yb, zr + 0.02);
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.5, 0.14, 0.05), m.plastic); grille.position.set(0, yb + 0.2, zf + 0.0);
+  const fb = tmesh(new THREE.BoxGeometry(W - 0.02, 0.18, 0.16), 'plastic', engine); fb.position.set(0, yb, zf - 0.02);
+  const rb = tmesh(new THREE.BoxGeometry(W - 0.02, 0.18, 0.16), 'plastic', engine); rb.position.set(0, yb, zr + 0.02);
+  const grille = tmesh(new THREE.BoxGeometry(W * 0.5, 0.14, 0.05), 'plastic', engine); grille.position.set(0, yb + 0.2, zf + 0.0);
   shell.add(fb, rb, grille);
   // lights
   const frontY = prof.body[prof.body.length - 2][1] * H - 0.06;
   const rearY = prof.body[1][1] * H + 0.02;
   for (const sx of [-1, 1]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.11, 0.06), lm.head); hl.position.set(sx * (W / 2 - 0.25), frontY, zf + 0.02); shell.add(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.06), lm.tail); tl.position.set(sx * (W / 2 - 0.22), rearY, zr - 0.02); shell.add(tl);
-    const rv = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.05), lm.reverse); rv.position.set(sx * (W / 2 - 0.48), rearY, zr - 0.02); shell.add(rv);
+    const hl = lmesh(new THREE.BoxGeometry(0.34, 0.11, 0.06), 'head', lm); hl.position.set(sx * (W / 2 - 0.25), frontY, zf + 0.02); shell.add(hl);
+    const tl = lmesh(new THREE.BoxGeometry(0.36, 0.12, 0.06), 'tail', lm); tl.position.set(sx * (W / 2 - 0.22), rearY, zr - 0.02); shell.add(tl);
+    const rv = lmesh(new THREE.BoxGeometry(0.1, 0.08, 0.05), 'reverse', lm); rv.position.set(sx * (W / 2 - 0.48), rearY, zr - 0.02); shell.add(rv);
     const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.08), paint); mirror.position.set(sx * (W / 2 + 0.07), prof.cabin[0][1] * H + 0.08, prof.cabin[3][0] * L - L / 2 - 0.15); shell.add(mirror);
   }
-  const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.02), m.plate); plateF.position.set(0, yb, zf + 0.08);
-  const plateR = plateF.clone(); plateR.position.set(0, rearY - 0.18, zr - 0.06);
+  const plateF = tmesh(new THREE.BoxGeometry(0.5, 0.12, 0.02), 'plate', engine); plateF.position.set(0, yb, zf + 0.08);
+  const plateR = tmesh(new THREE.BoxGeometry(0.5, 0.12, 0.02), 'plate', engine); plateR.position.set(0, rearY - 0.18, zr - 0.06);
   shell.add(plateF, plateR);
   if (type === 'taxi') {
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.26), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.4, 0.7) })); sign.position.set(0, ry + 0.15, (rz0 + rz1) / 2); shell.add(sign);
+    const sign = lmesh(new THREE.BoxGeometry(0.7, 0.18, 0.26), 'sign', lm); sign.position.set(0, ry + 0.15, (rz0 + rz1) / 2); shell.add(sign);
     shell.userData.taxiSign = sign;
   }
   if (type === 'police') {
     const bar = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.28), m.plastic);
-    const red = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.22), lm.sirenR); red.position.x = 0.32;
-    const blue = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.22), lm.sirenB); blue.position.x = -0.32;
+    const base = tmesh(new THREE.BoxGeometry(1.2, 0.08, 0.28), 'plastic', engine);
+    const red = lmesh(new THREE.BoxGeometry(0.5, 0.1, 0.22), 'sirenR', lm); red.position.x = 0.32;
+    const blue = lmesh(new THREE.BoxGeometry(0.5, 0.1, 0.22), 'sirenB', lm); blue.position.x = -0.32;
     bar.add(base, red, blue); bar.position.set(0, ry + 0.11, (rz0 + rz1) / 2); shell.add(bar);
     // white doors
-    const white = paintMaterial(engine, 0xf4f4f4);
-    for (const sx of [-1, 1]) { const d = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.38, 1.7), white); d.position.set(sx * (W / 2 + 0.005), prof.body[0][1] * H + 0.32, 0.05); shell.add(d); }
+    for (const sx of [-1, 1]) { const d = tmesh(new THREE.BoxGeometry(0.02, 0.38, 1.7), 'white', engine); d.position.set(sx * (W / 2 + 0.005), prof.body[0][1] * H + 0.32, 0.05); shell.add(d); }
   }
   if (type === 'pickup') {
     // open bed: hollow out with a dark floor box
     const bedLen = 0.4 * L - 0.1;
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(W - 0.3, 0.05, bedLen - 0.1), m.plastic); floor.position.set(0, 0.6 * H - 0.25, -L / 2 + bedLen / 2 + 0.05); shell.add(floor);
+    const floor = tmesh(new THREE.BoxGeometry(W - 0.3, 0.05, bedLen - 0.1), 'plastic', engine); floor.position.set(0, 0.6 * H - 0.25, -L / 2 + bedLen / 2 + 0.05); shell.add(floor);
   }
   const merged = mergeByMaterial(shell);
   if (shell.userData.taxiSign) merged.userData.taxiSign = true;
@@ -203,9 +241,9 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
     const nm = mats.map((mm) => {
       const n = (mm.name || '').toLowerCase();
       if (paintMatch && paintMatch.test(mm.name || '')) { if (!paint) { paint = mm.clone(); if (color !== undefined) paint.color.set(color); paint.metalness = Math.max(paint.metalness, 0.4); paint.roughness = Math.min(paint.roughness, 0.35); if (paint.isMeshPhysicalMaterial) { paint.clearcoat = 1; paint.clearcoatRoughness = 0.05; } engine.prepMaterial(paint); } return paint; }
-      if (/headlight|projector/.test(n)) return lm.head;
-      if (/brakelight|taillight/.test(n)) return lm.tail;
-      const c = mm.clone(); engine.prepMaterial(c); return c;
+      if (/headlight|projector/.test(n)) { o.userData.attrs = { ltype: [[0], 1] }; return lm.material; }
+      if (/brakelight|taillight/.test(n)) { o.userData.attrs = { ltype: [[1], 1] }; return lm.material; }
+      return cached('glb:' + mm.uuid, () => engine.prepMaterial(mm.clone()));
     });
     o.material = Array.isArray(o.material) ? nm : nm[0];
   });
@@ -216,7 +254,11 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
     holder.add(pivot); pivot.updateMatrixWorld(true);
     pivot.attach(n);
     holder.remove(pivot);
-    return pivot;
+    // collapse the wheel's parts into one mesh per material (pivot keeps its transform)
+    const merged = mergeByMaterial(pivot);
+    const w = new THREE.Group(); w.add(merged);
+    return w;
   });
-  return { shell: holder, wheels, lights: lm, paint, height: new THREE.Box3().setFromObject(holder).max.y, wheelRadius: radius * sc };
+  const height = new THREE.Box3().setFromObject(holder).max.y;
+  return { shell: mergeByMaterial(holder), wheels, lights: lm, paint, height, wheelRadius: radius * sc };
 }

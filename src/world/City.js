@@ -7,7 +7,7 @@ import { createOcean } from './Ocean.js';
 import { createPalms, instanceModel } from './Vegetation.js';
 import { createStreetLights, TrafficLights, streetFurniturePlacements } from './Props.js';
 import { rng } from '../core/utils.js';
-import { culling } from './Culling.js';
+import { culling, updateCulledSets } from './Culling.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export class City {
@@ -19,6 +19,7 @@ export class City {
 
   async build(onStep = () => {}) {
     const { engine, assets, layout, physics } = this;
+    physics?.beginBatch();
     onStep('Materialien');
     this.mats = await createMaterials(assets, engine);
     onStep('Straßen & Strand');
@@ -114,6 +115,7 @@ export class City {
 
     this.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) { o.updateMatrix(); } });
     this.engine.scene.add(this.group);
+    if (physics) { const r = physics.flushStatic(); console.log('static physics batched:', r.shapes, 'shapes ->', r.colliders, 'colliders'); }
     // world boundary walls
     if (physics) {
       physics.addStaticBox(-660, 20, 0, 2, 40, 1500);
@@ -181,7 +183,7 @@ export class City {
   }
 
   update(dt, sky, camera) {
-    if (camera) culling.update(camera);
+    if (camera) { culling.update(camera); updateCulledSets(camera); }
     this.trafficLights.update(dt);
     const night = sky.nightFactor;
     this.streetLights.setNight(night);

@@ -63,7 +63,7 @@ export class Police {
       if (d < 110 || d > 220) continue;
       const heading = Math.atan2(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]);
       const c = g.vehicles.create('police', { x, y: 1.0, z }, heading, { seed: Math.floor(this.r() * 1e6) });
-      c.siren = true; c.lightsOn = true; c.driver = 'npc';
+      c.siren = true; c.lightsOn = true; c.driver = 'npc'; c.phys.body.enableCcd(true);
       c.police = { stuck: 0, reverseT: 0, leave: false };
       g.registerVehicle(c);
       this.cars.push(c);

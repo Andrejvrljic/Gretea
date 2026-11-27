@@ -26,7 +26,7 @@ export class VehiclePhysics {
     const R = physics.world;
     const s = Math.sin(heading / 2), c = Math.cos(heading / 2);
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation({ x: 0, y: s, z: 0, w: c })
-      .setLinearDamping(0.02).setAngularDamping(0.4).setCcdEnabled(true).setCanSleep(true);
+      .setLinearDamping(0.02).setAngularDamping(0.4).setCcdEnabled(false).setCanSleep(true);
     this.body = R.createRigidBody(bodyDesc);
     const [hx, hy, hz] = spec.halfExtents;
     const colDesc = RAPIER.ColliderDesc.roundCuboid(hx - 0.08, hy - 0.08, hz - 0.08, 0.08).setTranslation(0, hy * 0.6, 0)

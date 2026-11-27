@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GeoBuilder } from '../core/GeoBuilder.js';
 import { patchMaterial, rng } from '../core/utils.js';
-import { NOISE_GLSL } from './Materials.js';
+import { NOISE_GLSL, addNoiseUniform } from './Materials.js';
 import { DISTRICT, SIDEWALK, CURB_H, N_ROADS, SPACING, CITY_MIN } from './CityLayout.js';
 
 
@@ -28,6 +28,7 @@ export function createBuildingMaterial(engine, textures) {
   const mat = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: plasterMap, normalMap: plasterNor, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.9, metalness: 0 }));
   patchMaterial(mat, 'facade', (shader) => {
     shader.uniforms.tConcrete = { value: concreteMap };
+    addNoiseUniform(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 bdata; attribute vec3 bcolor;\nvarying vec2 vBUv; flat varying vec4 vBData; varying vec3 vBColor; varying vec3 vBNormalW;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBUv = uv; vBData = bdata; vBColor = bcolor; vBNormalW = normalize(mat3(modelMatrix) * normal);');

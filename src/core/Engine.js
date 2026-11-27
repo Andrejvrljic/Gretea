@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -11,59 +10,63 @@ import { installAtmosphere, atmosphere } from './Atmosphere.js';
 
 installAtmosphere();
 
-const GradeShader = {
+/**
+ * Single final post pass (was three separate passes): colour grade -> ACES filmic tone mapping -> sRGB,
+ * plus sharpen / speed blur / chromatic aberration / vignette / grain / damage flash.
+ * Same maths as before, but two full-screen passes fewer per frame.
+ */
+const FinishShader = {
   uniforms: {
-    tDiffuse: { value: null }, saturation: { value: 1.12 }, contrast: { value: 1.06 },
-    lift: { value: new THREE.Vector3(0.0, 0.0, 0.004) }, gain: { value: new THREE.Vector3(1.03, 1.0, 0.97) },
-    nightTint: { value: 0 },
+    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.28 }, grain: { value: 0.035 },
+    aberration: { value: 0.0012 }, speedBlur: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) }, sharpen: { value: 0.25 },
+    flash: { value: 0 }, flashColor: { value: new THREE.Color(1, 0, 0) }, wasted: { value: 0 },
+    exposure: { value: 1 }, saturation: { value: 1.12 }, contrast: { value: 1.06 },
+    lift: { value: new THREE.Vector3(0.0, 0.0, 0.004) }, gain: { value: new THREE.Vector3(1.03, 1.0, 0.97) }, nightTint: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float saturation, contrast, nightTint; uniform vec3 lift, gain; varying vec2 vUv;
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      vec3 col = max(c.rgb, 0.0);
-      // contrast around mid grey in log space (keeps HDR)
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, aberration, speedBlur, sharpen, flash, wasted;
+    uniform float exposure, saturation, contrast, nightTint; uniform vec3 lift, gain;
+    uniform vec2 resolution; uniform vec3 flashColor; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    vec3 ncRRTODT(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
+    // HDR scene colour -> graded, tone-mapped linear colour in [0,1]
+    vec3 toLDR(vec3 c) {
+      vec3 col = max(c, 0.0);
       vec3 lg = log2(col + 1e-4);
       lg = (lg - log2(0.18)) * contrast + log2(0.18);
       col = exp2(lg);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, saturation);
       col = col * gain + lift * l;
-      // cool, slightly teal nights
       col = mix(col, col * vec3(0.86, 0.95, 1.12), nightTint);
-      gl_FragColor = vec4(col, c.a);
-    }`,
-};
-
-const FinishShader = {
-  uniforms: {
-    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.28 }, grain: { value: 0.035 },
-    aberration: { value: 0.0012 }, speedBlur: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) }, sharpen: { value: 0.25 },
-    flash: { value: 0 }, flashColor: { value: new THREE.Color(1, 0, 0) }, wasted: { value: 0 },
-  },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float time, vignette, grain, aberration, speedBlur, sharpen, flash, wasted;
-    uniform vec2 resolution; uniform vec3 flashColor; varying vec2 vUv;
-    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+      const mat3 ACESIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+      const mat3 ACESOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+      col *= exposure / 0.6;
+      col = ACESOut * ncRRTODT(ACESIn * col);
+      return clamp(col, 0.0, 1.0);
+    }
+    vec3 S(vec2 uv) { return toLDR(texture2D(tDiffuse, uv).rgb); }
+    vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     void main(){
       vec2 uv = vUv; vec2 dc = uv - 0.5;
       vec3 col;
       if (speedBlur > 0.001) {
         vec3 acc = vec3(0.0); float wsum = 0.0;
-        for (int i = 0; i < 10; i++) { float t = float(i) / 9.0; float w = 1.0 - t * 0.6; vec2 o = dc * t * speedBlur * 0.08 * smoothstep(0.1, 0.6, length(dc)); acc += texture2D(tDiffuse, uv - o).rgb * w; wsum += w; }
+        for (int i = 0; i < 8; i++) { float t = float(i) / 7.0; float w = 1.0 - t * 0.6; vec2 o = dc * t * speedBlur * 0.08 * smoothstep(0.1, 0.6, length(dc)); acc += S(uv - o) * w; wsum += w; }
         col = acc / wsum;
       } else {
         vec2 px = 1.0 / resolution;
-        vec3 c0 = texture2D(tDiffuse, uv).rgb;
-        vec3 n = texture2D(tDiffuse, uv + vec2(px.x, 0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0)).rgb + texture2D(tDiffuse, uv + vec2(0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0, px.y)).rgb;
+        vec3 c0 = S(uv);
+        vec3 n = S(uv + vec2(px.x, 0)) + S(uv - vec2(px.x, 0)) + S(uv + vec2(0, px.y)) + S(uv - vec2(0, px.y));
         col = c0 + (c0 * 4.0 - n) * sharpen * 0.25;
       }
-      // chromatic aberration towards the edges
       float ca = aberration * dot(dc, dc) * 4.0;
-      col.r = mix(col.r, texture2D(tDiffuse, uv - dc * ca * 2.0).r, 0.7);
-      col.b = mix(col.b, texture2D(tDiffuse, uv + dc * ca * 2.0).b, 0.7);
+      if (ca > 1e-5) {
+        col.r = mix(col.r, S(uv - dc * ca * 2.0).r, 0.7);
+        col.b = mix(col.b, S(uv + dc * ca * 2.0).b, 0.7);
+      }
+      col = toSRGB(clamp(col, 0.0, 1.0));
       float v = smoothstep(0.85, 0.2, length(dc * vec2(1.0, 0.85)));
       col *= mix(1.0 - vignette, 1.0, v);
       col += (h(uv * resolution + fract(time) * 100.0) - 0.5) * grain;
@@ -94,6 +97,7 @@ export class Engine {
     this.camera.position.set(0, 50, 100);
     this.clock = new THREE.Clock();
     this.time = 0;
+    this.dynScale = 1; // dynamic resolution factor (0.5 .. 1)
 
     this._setupShadows();
     this._setupComposer();
@@ -153,11 +157,8 @@ export class Engine {
     this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.55, 1.6);
     this.composer.addPass(this.bloom);
-    this.grade = new ShaderPass(GradeShader);
-    this.composer.addPass(this.grade);
-    this.output = new OutputPass();
-    this.composer.addPass(this.output);
     this.finish = new ShaderPass(FinishShader);
+    this.grade = this.finish; // grading now lives in the final pass
     this.composer.addPass(this.finish);
     this.smaa = new SMAAPass(size.x, size.y);
     this.composer.addPass(this.smaa);
@@ -187,7 +188,7 @@ export class Engine {
     const rs = this.settings.get('renderScale') ?? 1;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
-    this.renderer.setPixelRatio(Math.min(Math.max(pr, 0.4), 3));
+    this.renderer.setPixelRatio(Math.min(Math.max(pr * this.dynScale, 0.35), 3));
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.composer) {
@@ -198,6 +199,13 @@ export class Engine {
       this.gtao.setSize(ds.x, ds.y);
     }
     this.csm?.updateFrustums();
+  }
+
+  /** Dynamic resolution: keeps the frame rate up by rendering slightly fewer pixels when needed. */
+  setDynamicScale(s) {
+    s = Math.min(1, Math.max(0.5, s));
+    if (Math.abs(s - this.dynScale) < 0.02) return;
+    this.dynScale = s; this.resize();
   }
 
   /** Apply time-of-day lighting state from the sky. */
@@ -221,6 +229,7 @@ export class Engine {
     atmosphere.cameraPos.copy(this.camera.position);
     atmosphere.globals.x = this.time;
     this.finish.uniforms.time.value = this.time;
+    this.finish.uniforms.exposure.value = this.renderer.toneMappingExposure;
     this.csm.update();
     this.renderer.info.reset();
     this.composer.render(dt);

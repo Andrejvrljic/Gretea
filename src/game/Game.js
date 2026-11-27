@@ -302,7 +302,7 @@ export class Game {
       const f = v.forward(); this.peds.panicAt(v.position.clone().addScaledVector(f, 0), 20);
     }
     if (v.police) { const i = this.police.cars.indexOf(v); if (i >= 0) this.police.cars.splice(i, 1); v.police = null; this.police.report(2, 'Polizeiauto gestohlen'); }
-    v.parked = false; v.driver = 'player'; v.phys.body.wakeUp();
+    v.parked = false; v.driver = 'player'; v.phys.body.wakeUp(); v.phys.body.enableCcd(true);
     p.vehicle = v; p.park();
     this.audio.play('door');
     this.cameraRig.yaw = Math.atan2(v.forward().x, v.forward().z);
@@ -316,7 +316,7 @@ export class Game {
     const left = new THREE.Vector3(1, 0, 0).applyQuaternion(v.quaternion); left.y = 0; left.normalize();
     const exitPos = v.position.clone().addScaledVector(left, v.spec.halfExtents[0] + 0.9);
     exitPos.y = Math.max(exitPos.y, 0) + 0.2;
-    p.vehicle = null; v.driver = null;
+    p.vehicle = null; v.driver = null; if (!v.police) v.phys.body.enableCcd(false);
     v.setInput(0, fast ? 0 : 0.3, 0, fast ? 0 : 1);
     p.teleport(exitPos.x, exitPos.y - 0.4, exitPos.z, Math.atan2(v.forward().x, v.forward().z));
     p.char.root.visible = true;
@@ -351,7 +351,7 @@ export class Game {
       // physics (fixed step)
       const vehicles = this.allVehicles();
       this.physics.step(dt, (fdt) => {
-        for (const v of vehicles) if (v.phys.body.isEnabled()) v.phys.step(fdt);
+        for (const v of vehicles) v.physicsStep(fdt);
         this.player.physicsStep(fdt, this.freezeControls ? { moveAxis: () => ({ x: 0, y: 0 }), action: () => false } : input, this.cameraRig.facingYaw);
       });
       const camP = this.engine.camera.position;
@@ -504,7 +504,7 @@ export class Game {
       const ph = Math.floor(this.engine.time * 6) % 2;
       this.sirenLight.color.setRGB(ph ? 1 : 0.05, 0.05, ph ? 0.05 : 1);
       this.sirenLight.position.copy(nearest.position).add(new THREE.Vector3(0, 2.2, 0));
-      this.sirenLight.intensity = 60 + night * 200;
+      this.sirenLight.intensity = 25 + night * 70;
       this._sirenVol = clamp(1 - nd / 70, 0, 1);
     } else { this.sirenLight.intensity = 0; this._sirenVol = 0; }
   }
@@ -560,7 +560,7 @@ export class Game {
     // keep some traffic near the camera for life
     const p = this.player.position; p.copy(cam.position); p.y = 0;
     const vehicles = this.allVehicles();
-    this.physics.step(dt, (fdt) => { for (const v of vehicles) if (v.phys.body.isEnabled()) v.phys.step(fdt); });
+    this.physics.step(dt, (fdt) => { for (const v of vehicles) v.physicsStep(fdt); });
     for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(cam.position); }
     this.traffic.update(dt);
     this.peds.update(dt);

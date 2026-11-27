@@ -139,7 +139,9 @@ export class Missions {
     for (const m of this.jobMarkers) m.visible = !this.active;
     // collectibles
     for (let i = this.collectibles.length - 1; i >= 0; i--) {
-      const c = this.collectibles[i]; c.mesh.rotation.y += dt * 2; c.mesh.position.y = 1.3 + Math.sin(t * 2 + i) * 0.2;
+      const c = this.collectibles[i];
+      c.mesh.visible = c.mesh.position.distanceToSquared(pos) < 180 * 180;
+      if (c.mesh.visible) { c.mesh.rotation.y += dt * 2; c.mesh.position.y = 1.3 + Math.sin(t * 2 + i) * 0.2; }
       if (c.mesh.position.distanceTo(pos) < 2.2 + (p.vehicle ? 1.5 : 0)) {
         c.mesh.removeFromParent(); this.collectibles.splice(i, 1);
         g.state.collected = [...(g.state.collected || []), c.id];

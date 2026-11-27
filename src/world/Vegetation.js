@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCanvas, canvasTexture, rng, patchMaterial } from '../core/utils.js';
-import { culling, splitCells } from './Culling.js';
+import { culling, splitCells, CulledInstances } from './Culling.js';
 
 function frondTexture() {
   const W = 256, H = 1024;
@@ -161,31 +161,25 @@ export function createPalms(placements, engine, { foliage = 1 } = {}) {
   const colliders = [];
   const used = placements.slice(0, count);
   used.forEach((p, i) => { p.variant = i % variants.length; });
-  for (const cell of splitCells(used, 180)) {
-    variants.forEach((v, vi) => {
-      const list = cell.filter((p) => p.variant === vi); if (!list.length) return;
-      const trunk = new THREE.InstancedMesh(v.trunkGeo, trunkMat, list.length);
-      const crown = new THREE.InstancedMesh(v.frondGeo, frondMat, list.length);
-      crown.customDepthMaterial = depthMat;
-      list.forEach((p, i) => {
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot ?? (i * 2.399));
-        const sc = p.scale ?? 1; s.set(sc, sc, sc);
-        m.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
-        trunk.setMatrixAt(i, m); crown.setMatrixAt(i, m);
-        colliders.push({ x: p.x, z: p.z, y: p.y ?? 0, r: 0.3, h: v.height * sc });
-      });
-      const g = new THREE.Group();
-      for (const im of [trunk, crown]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
-      group.add(g);
-      g.updateMatrixWorld(true);
-      culling.register(g, 900);
+  variants.forEach((v, vi) => {
+    const list = used.filter((p) => p.variant === vi); if (!list.length) return;
+    const trunk = new THREE.InstancedMesh(v.trunkGeo, trunkMat, list.length);
+    const crown = new THREE.InstancedMesh(v.frondGeo, frondMat, list.length);
+    crown.customDepthMaterial = depthMat;
+    const mats = list.map((p, i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot ?? (i * 2.399));
+      const sc = p.scale ?? 1; s.set(sc, sc, sc);
+      colliders.push({ x: p.x, z: p.z, y: p.y ?? 0, r: 0.3, h: v.height * sc });
+      return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
     });
-  }
+    for (const im of [trunk, crown]) { im.castShadow = true; im.receiveShadow = true; group.add(im); }
+    new CulledInstances([trunk, crown], mats, { maxDist: 800, radius: 9, shadowPad: 70 });
+  });
   return { group, colliders };
 }
 
 /** Instances Poly Haven shrub models from a loaded glTF. */
-export function instanceModel(gltf, placements, engine, { cast = false, receive = true, alphaFix = false, maxDist = 260, cell = 160 } = {}) {
+export function instanceModel(gltf, placements, engine, { cast = false, receive = true, alphaFix = false, maxDist = 220, cell = 330 } = {}) {
   const group = new THREE.Group();
   if (!placements.length) return group;
   gltf.scene.updateMatrixWorld(true);
@@ -198,23 +192,20 @@ export function instanceModel(gltf, placements, engine, { cast = false, receive 
     if (alphaFix && mat.map) { mat.alphaTest = 0.5; mat.transparent = false; mat.side = THREE.DoubleSide; }
     parts.push(o);
   });
-  for (const list of splitCells(placements, cell)) {
-    const g = new THREE.Group();
-    for (const o of parts) {
-      const im = new THREE.InstancedMesh(o.geometry, o.material, list.length);
-      list.forEach((p, i) => {
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot ?? 0);
-        const sc = p.scale ?? 1; s.set(sc, sc, sc);
-        pmat.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
-        m.multiplyMatrices(pmat, o.matrixWorld);
-        im.setMatrixAt(i, m);
-      });
-      im.castShadow = cast; im.receiveShadow = receive; im.computeBoundingSphere();
-      if (alphaFix && o.material.map) im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: o.material.map, alphaTest: 0.5 });
-      g.add(im);
-    }
-    group.add(g); g.updateMatrixWorld(true);
-    culling.register(g, maxDist);
-  }
+  const mats = placements.map((p) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot ?? 0);
+    const sc = p.scale ?? 1; s.set(sc, sc, sc);
+    return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
+  });
+  const ims = parts.map((o) => {
+    const im = new THREE.InstancedMesh(o.geometry, o.material, placements.length);
+    // bake the part's own transform into the geometry so all parts share the placement matrices
+    im.geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    im.castShadow = cast; im.receiveShadow = receive;
+    if (alphaFix && o.material.map) im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: o.material.map, alphaTest: 0.5 });
+    group.add(im);
+    return im;
+  });
+  new CulledInstances(ims, mats, { maxDist, radius: 4, shadowPad: cast ? 40 : 8 });
   return group;
 }

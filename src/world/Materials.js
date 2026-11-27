@@ -1,12 +1,41 @@
 import * as THREE from 'three';
 import { patchMaterial } from '../core/utils.js';
 
+/**
+ * Tileable fbm value noise, pre-computed once on the CPU (same octave structure as the former per-pixel
+ * shader version). Sampling one texture instead of 16 hashes per call saves a lot of GPU time on phones.
+ * Domain period: 32 units (texture covers p in [0,32) at 8 texels per unit).
+ */
+function buildNoiseTexture() {
+  const N = 256, P = 32; // texels, lattice period of octave 1
+  const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vnoise = (x, y, period) => {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const w = (a) => ((a % period) + period) % period;
+    const a = hash(w(ix), w(iy)), b = hash(w(ix + 1), w(iy)), c = hash(w(ix), w(iy + 1)), d = hash(w(ix + 1), w(iy + 1));
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+  const data = new Uint8Array(N * N * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    let x = (i / N) * P, y = (j / N) * P, amp = 0.5, sum = 0, per = P;
+    for (let o = 0; o < 4; o++) { sum += amp * vnoise(x, y, per); x *= 2; y *= 2; per *= 2; amp *= 0.5; }
+    const v = Math.round(Math.min(1, sum / 0.9375) * 255 * 0.9375);
+    const k = (j * N + i) * 4; data[k] = v; data[k + 1] = v; data[k + 2] = v; data[k + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+export const NOISE_TEX = buildNoiseTexture();
+
 export const NOISE_GLSL = /* glsl */`
-float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1,0)), u.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), u.x), u.y); }
-float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+uniform sampler2D tNoiseTex;
+float fbm(vec2 p){ return texture2D(tNoiseTex, p * 0.03125).r; }
 `;
+/** Every shader that includes NOISE_GLSL must get the texture uniform. */
+export function addNoiseUniform(shader) { shader.uniforms.tNoiseTex = { value: NOISE_TEX }; }
 
 /**
  * Ground surface: anti-tiling (second rotated sample + macro brightness noise) and optional rain puddles.
@@ -17,6 +46,7 @@ export function groundPatch(material, { macroScale = 0.05, macroAmp = 0.12, wet 
     shader.uniforms.macroScale = { value: macroScale };
     shader.uniforms.macroAmp = { value: macroAmp };
     shader.uniforms.wetAmount = { value: wet };
+    addNoiseUniform(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float macroScale, macroAmp, wetAmount;\nuniform vec4 worldGlobals;\n' + NOISE_GLSL + '\nfloat gPuddle = 0.0;')
       .replace('#include <map_fragment>', /* glsl */`

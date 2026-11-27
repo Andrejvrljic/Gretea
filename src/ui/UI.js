@@ -76,12 +76,32 @@ export class HUD {
   _drawBig() { const p = this.game.player; this.minimap.drawFull(this.bigMap.querySelector('canvas'), p.position.x, p.position.z, p.inVehicle ? Math.atan2(p.vehicle.forward().x, p.vehicle.forward().z) : p.heading); }
 
   update(dt) {
+    // DOM updates are throttled (~12 Hz) – text changes do not need 60 Hz and layout work is costly on phones
+    this._acc = (this._acc || 0) + dt; this._mapAcc = (this._mapAcc || 0) + dt;
+    const f = this.game.engine.finish.uniforms; f.flash.value = Math.max(0, f.flash.value - dt * 1.2);
+    if (this._mapAcc >= 1 / 30) { this._mapAcc = 0; this._drawMinimap(); }
+    if (this._acc < 0.08) return;
+    const step = this._acc; this._acc = 0;
+    this._update(step);
+  }
+
+  _drawMinimap() {
+    const g = this.game, p = g.player;
+    const heading = p.vehicle ? Math.atan2(p.vehicle.forward().x, p.vehicle.forward().z) : p.heading;
+    this._blipT = (this._blipT || 0) + 1;
+    if (this._blipT % 3 === 0 || !this._blips) this._blips = g.blips();
+    this.minimap.setBlips(this._blips);
+    this.minimap.draw(p.position.x, p.position.z, heading, g.cameraRig.yaw, p.vehicle ? 1 + Math.min(1.2, p.vehicle.speed / 30) : 0.8, g.missions?.gpsPath);
+    if (!this.bigMap.classList.contains('hidden')) this._drawBig();
+  }
+
+  _update(dt) {
     const g = this.game, p = g.player, st = g.state;
     this.$('.money').textContent = formatMoney(st.money);
     const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this.$('.clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const w = g.police.wanted;
-    this.$('.stars').innerHTML = [1, 2, 3, 4, 5].map((i) => `<span class="${i <= w ? 'on' : ''}">★</span>`).join('');
+    if (this._w !== w) { this._w = w; this.$('.stars').innerHTML = [1, 2, 3, 4, 5].map((i) => `<span class="${i <= w ? 'on' : ''}">★</span>`).join(''); }
     this.$('.hp b').style.width = Math.max(0, p.health) + '%';
     this.$('.armor b').style.width = Math.max(0, p.armor) + '%';
     // speedo
@@ -97,12 +117,6 @@ export class HUD {
     const d = g.city.layout.districtAt(p.position.x, p.position.z);
     if (d !== this._lastDistrict) { this._lastDistrict = d; const e = this.$('.district'); e.textContent = d; e.classList.add('show'); clearTimeout(this._dT); this._dT = setTimeout(() => e.classList.remove('show'), 4000); }
     // minimap
-    const heading = p.vehicle ? Math.atan2(p.vehicle.forward().x, p.vehicle.forward().z) : p.heading;
-    this.minimap.setBlips(g.blips());
-    this.minimap.draw(p.position.x, p.position.z, heading, g.cameraRig.yaw, p.vehicle ? 1 + Math.min(1.2, p.vehicle.speed / 30) : 0.8, g.missions?.gpsPath);
-    if (!this.bigMap.classList.contains('hidden')) this._drawBig();
-    // damage flash decay
-    const f = g.engine.finish.uniforms; f.flash.value = Math.max(0, f.flash.value - dt * 1.2);
     // fps
     if (g.settings.get('showFps')) {
       this._fpsAcc += dt; this._fpsN++;

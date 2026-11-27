@@ -138,7 +138,12 @@ export class Pedestrians {
       const step = dc < 35 ? 0 : dc < 70 ? 1 / 20 : 1 / 10;
       ped.updAcc += dt;
       if (ped.updAcc >= step) { ped.char.mixer.update(ped.updAcc); ped.updAcc = 0; }
-      ped.char.mesh.traverse((o) => { if (o.isMesh) o.castShadow = dc < 45; });
+      // detail LOD: shadows and tiny meshes (eyes, teeth) only near the camera; only touch meshes when the state flips
+      const near = dc < 45, close = dc < 18;
+      if (ped._near !== near || ped._close !== close) {
+        ped._near = near; ped._close = close;
+        ped.char.mesh.traverse((o) => { if (!o.isMesh) return; o.castShadow = near; if (/Eye|Teeth/i.test(o.name)) o.visible = close; });
+      }
     }
   }
 

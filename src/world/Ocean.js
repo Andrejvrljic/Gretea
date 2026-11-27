@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { patchMaterial } from '../core/utils.js';
-import { NOISE_GLSL } from './Materials.js';
+import { NOISE_GLSL, addNoiseUniform } from './Materials.js';
 import { SEA_LEVEL, BEACH, BAY } from './CityLayout.js';
 
 // Gerstner wave set (direction xz, steepness, wavelength) – shared with the CPU for buoyancy.
@@ -36,6 +36,7 @@ export async function createOcean(assets, engine) {
   patchMaterial(mat, 'ocean', (shader) => {
     shader.uniforms.waves = { value: WAVES.map((w) => new THREE.Vector4(...w)) };
     shader.uniforms.shoreX = { value: BEACH.shoreX };
+    addNoiseUniform(shader);
     shader.uniforms.wallZ = { value: BAY.wallZ };
     shader.uniforms.promEnd = { value: BEACH.promenadeEnd };
     shader.uniforms.sandEnd = { value: BEACH.sandEnd };

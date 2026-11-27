@@ -73,6 +73,25 @@ export class Vehicle {
     }
   }
 
+  /**
+   * Physics LOD: unattended cars that have come to rest are put to sleep and skip the
+   * (expensive) raycast-vehicle update until something hits them. Returns true if stepped.
+   */
+  physicsStep(dt) {
+    const b = this.phys.body;
+    if (!b.isEnabled()) return false;
+    const unattended = !this.driver && !this.isTraffic && !this.police;
+    if (unattended) {
+      if (b.isSleeping()) return false;
+      const lv = b.linvel(), av = b.angvel();
+      const still = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.03 && av.x * av.x + av.y * av.y + av.z * av.z < 0.02;
+      this._idleT = still ? (this._idleT || 0) + dt : 0;
+      if (this._idleT > 1.2) { this.setInput(0, 0, 0, 1); b.sleep(); this._idleT = 0; return false; }
+    } else this._idleT = 0;
+    this.phys.step(dt);
+    return true;
+  }
+
   setInput(throttle, brake, steer, handbrake) {
     const i = this.phys.input; i.throttle = throttle; i.brake = brake; i.steer = steer; i.handbrake = handbrake;
   }
@@ -80,9 +99,9 @@ export class Vehicle {
   /** Distance LOD: hide far vehicles, drop shadows at mid range. */
   lod(camPos) {
     const d = this.position.distanceTo(camPos);
-    const vis = d < 420;
+    const vis = d < (this.driver ? 520 : 300);
     if (this.root.visible !== vis) this.root.visible = vis;
-    const sh = d < 110;
+    const sh = d < 70;
     if (this._sh !== sh) { this._sh = sh; this.root.traverse((o) => { if (o.isMesh) o.castShadow = sh; }); }
   }
 

@@ -1,0 +1,27 @@
+# Credits & Lizenzen
+
+## Poly Haven (CC0 – https://polyhaven.com)
+- **HDRIs:** kloofendal_48d_partly_cloudy_puresky, kloppenheim_02_puresky, kloppenheim_06_puresky, qwantani_dawn_puresky,
+  qwantani_dusk_2_puresky, citrus_orchard_puresky, evening_road_01_puresky
+- **Texturen:** asphalt_02, concrete_pavement, leafy_grass, aerial_beach_01, beige_wall_001, concrete_wall_008, concrete_tile_facade, clean_asphalt
+- **Modelle:** street_lamp_01, fire_hydrant, metal_trash_can, painted_wooden_bench, modular_street_seating, planter_box_01,
+  concrete_road_barrier, wooden_crate_01, Barrel_01, CoffeeCart_01, shrub_02
+
+Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
+
+## three.js Beispiel-Assets (https://github.com/mrdoob/three.js)
+- `Soldier.glb`, `Michelle.glb`, `Xbot.glb` (Mixamo-Figuren und -Animationen), `readyplayer.me.glb` (Ready Player Me Avatar)
+- `ferrari.glb` (Ferrari-458-Italia-Modell von vicent091036, siehe three.js-Beispiele)
+- `waternormals.jpg`, Draco-Decoder
+
+## Babylon.js Assets (https://github.com/BabylonJS/Assets)
+- `mixamo/Characters/rpm.glb` (Ready Player Me Avatar)
+
+## Khronos glTF Sample Assets (https://github.com/KhronosGroup/glTF-Sample-Assets)
+- `CarConcept` (Lizenz siehe Repository, CC-BY 4.0)
+
+## Bibliotheken
+- three.js (MIT), Rapier / @dimforge/rapier3d-compat (Apache-2.0), Vite (MIT), Wrangler (MIT/Apache-2.0)
+
+## Eigenes
+- Stadtgenerator, Fassaden-Shader, Palmen, Fahrzeuge (prozedural), Animations-Retargeting, KI, Audio-Synthese und Radio-Musik

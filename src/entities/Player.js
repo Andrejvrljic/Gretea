@@ -4,7 +4,8 @@ import { AnimState } from './Characters.js';
 import { dampAngle, clamp } from '../core/utils.js';
 import { SEA_LEVEL } from '../world/CityLayout.js';
 
-const WALK = 1.7, RUN = 4.6, SPRINT = 7.2, SWIM = 1.6;
+// walking (Alt/C), normal running and sprinting (Shift) speeds in m/s
+const WALK = 2.4, RUN = 6.0, SPRINT = 9.5, SWIM = 1.6;
 const GRAVITY = 20;
 
 export class Player {
@@ -122,11 +123,11 @@ export class Player {
     else if (!this.grounded && this.vy > 1) this.anim.play('run', 0.15, 0.2);
     else if (sp < 0.3) this.anim.play('idle', 0.25);
     else if (sp < 2.6) this.anim.play('walk', 0.25, sp / 1.45);
-    else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.45));
+    else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.85)); // playback follows the speed (no foot sliding)
     this.char.mixer.update(dt);
     // footsteps
     if (this.grounded && sp > 0.5) {
-      const cyc = sp < 2.6 ? 1.05 : 0.72 / clamp(sp / 5.2, 0.7, 1.45);
+      const cyc = sp < 2.6 ? 1.05 * 1.45 / Math.max(1.45, sp) : 0.72 / clamp(sp / 5.2, 0.7, 1.85);
       this.stepPhase += dt / (cyc / 2);
       if (this.stepPhase >= 1) { this.stepPhase -= 1; this.game.audio?.play('step', { speed: sp }); }
     }

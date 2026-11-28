@@ -40,8 +40,12 @@ export function splitCells(placements, size = 160) {
  */
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 export class CulledInstances {
-  constructor(meshes, matrices, { maxDist = 300, radius = 10, shadowPad = 60 } = {}) {
-    this.meshes = meshes; this.matrices = matrices; this.maxDist = maxDist; this.radius = radius; this.shadowPad = shadowPad;
+  /**
+   * minDist / maxDist allow detail bands (LOD): the same instances split over several meshes by distance.
+   * LOD borders scale with the screen resolution (lodScale), the outermost limit with the view distance (cullScale).
+   */
+  constructor(meshes, matrices, { minDist = 0, maxDist = 300, lodMax = false, radius = 10, shadowPad = 60 } = {}) {
+    this.meshes = meshes; this.matrices = matrices; this.maxDist = maxDist; this.minDist = minDist; this.lodMax = lodMax; this.radius = radius; this.shadowPad = shadowPad;
     this.pos = matrices.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
     for (const m of meshes) { m.frustumCulled = false; m.count = 0; }
     this.lastCam = new THREE.Vector3(1e9, 0, 0); this.lastDir = new THREE.Vector3();
@@ -53,12 +57,12 @@ export class CulledInstances {
     this.lastCam.copy(camera.position); this.lastDir.copy(dir);
     _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_pm);
-    const maxD2 = (this.maxDist * cullScale) ** 2, near2 = this.shadowPad ** 2;
+    const maxD2 = (this.maxDist * (this.lodMax ? lodScale : cullScale)) ** 2, minD2 = (this.minDist * lodScale) ** 2, near2 = this.shadowPad ** 2;
     let n = 0;
     for (let i = 0; i < this.pos.length; i++) {
       const p = this.pos[i];
       const d2 = p.distanceToSquared(camera.position);
-      if (d2 > maxD2) continue;
+      if (d2 > maxD2 || d2 < minD2) continue;
       if (d2 > near2) { _sphere.set(p, this.radius + this.shadowPad * 0.5); if (!_frustum.intersectsSphere(_sphere)) continue; }
       for (const m of this.meshes) m.setMatrixAt(n, this.matrices[i]);
       n++;
@@ -70,5 +74,7 @@ export class CulledInstances {
   }
 }
 export const culledSets = [];
-let cullScale = 1;
+let cullScale = 1, lodScale = 1;
+/** LOD borders grow with the rendered resolution so simplified levels always stay below one pixel. */
+export function setLodScale(k) { if (Math.abs(k - lodScale) > 0.01) { lodScale = k; for (const st of culledSets) st.lastCam.set(1e9, 0, 0); } }
 export function updateCulledSets(camera, force = false) { for (const s of culledSets) s.update(camera, force); }

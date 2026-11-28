@@ -31,17 +31,44 @@ async function boot() {
   // dynamic resolution controller: aim for >= 30 fps, measured over ~1 s windows
   let acc = 0, n = 0, warm = 0;
   const adapt = (rawDt) => {
-    if (game.mode !== 'playing' && game.mode !== 'menu') return;
+    if (game.mode !== 'playing' || !document.hasFocus()) { acc = 0; n = 0; return; }
     if (rawDt > 0.5) return; // tab switch etc.
     warm += rawDt; if (warm < 3) return; // ignore shader warm-up after start
     acc += rawDt; n++;
     if (acc < 1) return;
     const avg = acc / n; acc = 0; n = 0;
     const s = engine.dynScale;
+    // below ~40 fps render slightly fewer pixels (at most 20 % fewer per axis, barely visible on sharp screens);
+    // only when a device cannot even hold 28 fps it may go further (down to 50 %)
     if (avg > 1 / 28) engine.setDynamicScale(s * (avg > 1 / 15 ? 0.8 : 0.9));
-    else if (avg < 1 / 50 && s < 1) engine.setDynamicScale(s * 1.07);
+    else if (avg > 1 / 40 && s > 0.8) engine.setDynamicScale(Math.max(0.8, s * 0.93));
+    else if (avg < 1 / 52 && s < 1) engine.setDynamicScale(s * 1.07);
+  };
+  // Frame pacing. The game never renders faster than needed:
+  //  - in game: at most the fps limit (default 60), so 120/144 Hz screens do not render twice the frames (heat → throttling),
+  //  - menu / login screen: ~30 fps (slow cinematic behind the panels),
+  //  - window without focus (e.g. a second game window for multiplayer): ~10 fps, so it does not steal the GPU.
+  // It renders every k-th display refresh, so frame spacing stays perfectly even (no judder on 75/144 Hz screens).
+  const vsync = new Float32Array(30); let vi = 0, vMin = 16.7, lastCb = performance.now(), lastRender = 0, skip = 0;
+  const targetFps = () => {
+    if (q.get('frames')) return 0;
+    const focused = document.hasFocus();
+    if (game.mode === 'menu') return focused ? 30 : 8;
+    if (!focused && !('ontouchstart' in window)) return 10;
+    return +settings.get('fpsCap') || 0;
   };
   const loop = () => {
+    const tc = performance.now();
+    vsync[vi++ % 30] = Math.min(50, Math.max(4, tc - lastCb)); lastCb = tc;
+    if (vi % 30 === 0) vMin = Float32Array.from(vsync).sort()[15]; // median refresh interval (robust to jitter)
+    const fps = targetFps();
+    if (fps > 0) {
+      const k = Math.max(1, Math.round(1000 / fps / vMin));
+      // skip this refresh unless k refreshes passed or the frame is already due (a slow frame must not halve the rate)
+      if (++skip < k && tc - lastRender < 1000 / fps - 2) { requestAnimationFrame(loop); return; }
+      skip = 0;
+    }
+    lastRender = tc;
     const now = performance.now(); const raw = (now - last) / 1000; const dt = Math.min(raw, 0.1); last = now;
     if (!q.get('frames')) adapt(raw);
     game.update(q.get('frames') ? 1 / 30 : dt);

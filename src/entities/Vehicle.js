@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { VehiclePhysics, VEHICLE_SPECS } from './VehiclePhysics.js';
-import { buildProceduralCar, fitGltfCar, PAINTS, lightMats } from './VehicleModels.js';
+import { buildProceduralCar, fitGltfCar, PAINTS, lightMats, buildLods, lodGeometries, meshoptReady, LOD_CFG } from './VehicleModels.js';
 import { rng } from '../core/utils.js';
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Factory + registry of vehicles. */
 export class VehicleFactory {
-  constructor(engine, assets, physics) { this.engine = engine; this.assets = assets; this.physics = physics; this.gltf = {}; this.templates = {}; }
+  constructor(engine, assets, physics) { this.engine = engine; this.assets = assets; this.physics = physics; this.gltf = {}; this.templates = {}; this.lodTools = { buildLods, LOD_CFG }; }
   async load() {
     const [sports, concept] = await Promise.all([this.assets.model('vehicles/sports.glb'), this.assets.model('vehicles/concept.glb')]);
     this.gltf.sports = sports; this.gltf.concept = concept;
+    await meshoptReady;
   }
   /**
    * Each vehicle type is built only once (template); further cars are cheap clones that share the geometry
@@ -22,6 +23,8 @@ export class VehicleFactory {
       t = this.templates[type] = this._buildRaw(type, color);
       const mark = (o) => o.traverse((m) => { if (m.geometry) m.geometry.userData.shared = true; });
       mark(t.shell); t.wheels.forEach(mark);
+      // detailed GLB cars get distance LODs (the procedural cars are already light)
+      if (LOD_CFG.enabled && (type === 'sports' || type === 'concept')) { buildLods(t.shell); t.wheels.forEach((w) => buildLods(w)); }
     }
     let paint = null;
     if (t.paint) { paint = t.paint.clone(); paint.userData = {}; this.engine.prepMaterial(paint); paint.color.set(color); }
@@ -120,13 +123,33 @@ export class Vehicle {
     const i = this.phys.input; i.throttle = throttle; i.brake = brake; i.steer = steer; i.handbrake = handbrake;
   }
 
-  /** Distance LOD: hide far vehicles, drop shadows at mid range. */
+  /** Distance LOD: geometric detail levels, hide far vehicles, drop shadows at mid range. */
   lod(camPos) {
     const d = this.position.distanceTo(camPos);
     const vis = d < (this.driver ? 520 : 300);
     if (this.root.visible !== vis) this.root.visible = vis;
+    if (this.hasLods !== false && vis) {
+      // switch distances grow with the screen resolution so the simplification always stays below ~1 px
+      const k = this.factory.engine.lodScale || 1, cur = this._lodLevel ?? 0;
+      const t1 = (cur >= 1 ? 14.5 : 17.5) * k, t2 = (cur === 2 ? 43.5 : 46.5) * k; // hysteresis: no flicker at the border
+      const level = d > t2 ? 2 : d > t1 ? 1 : 0;
+      if (level !== cur) this._setLod(level);
+    }
     const sh = d < 70;
     if (this._sh !== sh) { this._sh = sh; this.root.traverse((o) => { if (o.isMesh) o.castShadow = sh; }); }
+  }
+
+  _setLod(level) {
+    let any = false;
+    this.root.traverse((m) => {
+      if (!m.isMesh) return;
+      const hi = m._lodHi || m.geometry, lods = lodGeometries.get(hi);
+      if (!lods) return;
+      m._lodHi = hi; any = true;
+      m.geometry = level === 0 ? hi : lods[level - 1];
+    });
+    this._lodLevel = level;
+    if (!any) this.hasLods = false; // procedural car: nothing to switch, skip from now on
   }
 
   update(dt, night) {

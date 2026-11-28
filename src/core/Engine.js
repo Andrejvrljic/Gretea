@@ -7,6 +7,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { installAtmosphere, atmosphere } from './Atmosphere.js';
+import { setLodScale } from '../world/Culling.js';
 
 installAtmosphere();
 
@@ -202,6 +203,8 @@ export class Engine {
       const ds = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       this.finish.uniforms.resolution.value.copy(ds);
       this.gtao.setSize(ds.x, ds.y);
+      this.lodScale = Math.max(1, ds.y / 1080); // LOD switch distances scale with the rendered resolution
+      setLodScale(this.lodScale);
     }
     this.csm?.updateFrustums();
   }
@@ -229,6 +232,27 @@ export class Engine {
     this.bloom.strength = 0.2 + sky.nightFactor * 0.18;
   }
 
+  /**
+   * Shadow cascade scheduling. The near cascade (around the player) is redrawn every frame; the middle and far
+   * cascades take turns (each every 2nd frame), so per frame the city is drawn into 2 shadow maps instead of 3.
+   * A skipped cascade keeps its previous map AND its matching shadow matrix, so static shadows stay exactly in
+   * place; only distant moving objects lag one frame. Camera jumps or sun changes refresh every cascade at once.
+   */
+  _scheduleShadows() {
+    const L = this.csm.lights; if (L.length < 2) return;
+    const f = (this._shadowFrame = (this._shadowFrame || 0) + 1);
+    const cam = this.camera.position, ld = this.csm.lightDirection;
+    const prevC = this._shCam || (this._shCam = cam.clone()), prevL = this._shLight || (this._shLight = ld.clone());
+    const jump = cam.distanceToSquared(prevC) > 12 * 12 || ld.dot(prevL) < 0.99995;
+    prevC.copy(cam); prevL.copy(ld);
+    L[0].shadow.autoUpdate = true;
+    for (let i = 1; i < L.length; i++) {
+      const sh = L[i].shadow;
+      sh.autoUpdate = false;
+      sh.needsUpdate = jump || sh.map === null || (f + i) % 2 === 0;
+    }
+  }
+
   render(dt) {
     this.time += dt;
     atmosphere.cameraPos.copy(this.camera.position);
@@ -236,6 +260,7 @@ export class Engine {
     this.finish.uniforms.time.value = this.time;
     this.finish.uniforms.exposure.value = this.renderer.toneMappingExposure;
     this.csm.update();
+    this._scheduleShadows();
     this.renderer.info.reset();
     if (this.gtao.enabled) {
       const dt0 = this.composer.readBuffer.depthTexture;

@@ -2,7 +2,50 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_SPECS } from './VehiclePhysics.js';
 import { patchMaterial } from '../core/utils.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
 
+/**
+ * Geometric level of detail for the detailed GLB cars. Each mesh gets simplified index buffers that share the
+ * original vertex data. The error bound is absolute (metres) and chosen so that at the switch distance it stays
+ * below one pixel: LOD1 (≤2 cm) from ~16 m, LOD2 (≤6 cm) from ~45 m (scaled up for 1440p/4K screens).
+ */
+export const LOD_CFG = { enabled: false, errors: [0.02, 0.06], normalWeight: 0.25, permissive: false }; // enabled once verified pixel-identical at the switch distances
+export const lodGeometries = new WeakMap(); // full-detail geometry -> [lod1, lod2]
+export const meshoptReady = MeshoptSimplifier.ready;
+/**
+ * The error metric includes the vertex normals, not only the shape: glossy car paint shows every normal change
+ * as a wobble in the reflections, so a level is only coarser where the shading stays the same.
+ */
+export function buildLods(root, cfg = LOD_CFG, force = false) {
+  let before = 0; const after = cfg.errors.map(() => 0);
+  root.traverse((m) => {
+    if (!m.isMesh || !m.geometry.index) return;
+    const g = m._lodHi || m.geometry;
+    if (!force && lodGeometries.has(g)) return;
+    const pos = g.attributes.position, nrm = g.attributes.normal;
+    if (pos.isInterleavedBufferAttribute || !nrm || g.index.count < 600) return;
+    const src = g.index.array instanceof Uint32Array ? g.index.array : Uint32Array.from(g.index.array);
+    const positions = pos.array instanceof Float32Array ? pos.array : Float32Array.from(pos.array);
+    const normals = nrm.array instanceof Float32Array ? nrm.array : Float32Array.from(nrm.array);
+    const w = cfg.normalWeight;
+    before += src.length / 3;
+    const levels = cfg.errors.map((err, li) => {
+      const flags = ['ErrorAbsolute']; if (cfg.permissive) flags.push('Permissive');
+      const [idx] = MeshoptSimplifier.simplifyWithAttributes(src, positions, 3, normals, 3, [w, w, w], null, 3, err, flags);
+      after[li] += idx.length / 3;
+      if (idx.length > src.length * 0.85) return g; // not worth a separate level
+      const lg = new THREE.BufferGeometry();
+      for (const [k, a2] of Object.entries(g.attributes)) lg.setAttribute(k, a2);
+      lg.setIndex(new THREE.BufferAttribute(idx, 1));
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      lg.boundingSphere = g.boundingSphere; lg.boundingBox = g.boundingBox;
+      lg.userData.shared = true;
+      return lg;
+    });
+    lodGeometries.set(g, levels);
+  });
+  return { before, after };
+}
 export const PAINTS = [0xc81e1e, 0x1d3f8a, 0xf2f2f2, 0x111214, 0x8c9198, 0x2f6d4f, 0xd8b04a, 0x6b2d7a, 0x1a8fb0, 0xe2652b, 0x4a4f55, 0xa8a39a, 0x0f2b4a, 0x7a1c2a];
 
 const matCache = new Map();
@@ -108,7 +151,10 @@ export function mergeByMaterial(group) {
   const buckets = new Map();
   group.traverse((o) => {
     if (!o.isMesh) return;
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    // keep geometry indexed: shared vertices are transformed once instead of once per triangle corner
+    // (the sports car would otherwise push ~960k vertices through every pass instead of ~180k)
+    let g = o.geometry.clone();
+    if (!g.index) { const n = g.attributes.position.count, idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; g.setIndex(new THREE.BufferAttribute(idx, 1)); }
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     for (const [name, [vals, size]] of Object.entries(o.userData.attrs || {})) {

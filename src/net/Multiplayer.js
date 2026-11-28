@@ -131,7 +131,7 @@ class Remote {
       const sp = this.speed;
       if (sp < 0.3) this.anim.play('idle', 0.25);
       else if (sp < 2.6) this.anim.play('walk', 0.25, sp / 1.45);
-      else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.45));
+      else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.85));
       if (a.root.visible) a.mixer.update(dt);
       this.tag.position.set(this.pos.x, this.pos.y + 2.2, this.pos.z);
     }

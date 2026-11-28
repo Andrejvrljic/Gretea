@@ -184,27 +184,32 @@ export class HUD {
     if (!this.bigMap.classList.contains('hidden')) this._drawBig();
   }
 
+  /** Writes to the DOM only when a value really changed (every write costs style/layout/paint work). */
+  _txt(sel, v) { const c = this._cache || (this._cache = {}); if (c[sel] === v) return; c[sel] = v; (this._els[sel] || (this._els[sel] = this.$(sel))).textContent = v; }
+  _w(sel, pct) { const c = this._cache || (this._cache = {}), k = sel + '|w', v = Math.round(pct); if (c[k] === v) return; c[k] = v; (this._els[sel] || (this._els[sel] = this.$(sel))).style.width = v + '%'; }
+  _hide(sel, hidden) { const c = this._cache || (this._cache = {}), k = sel + '|h'; if (c[k] === hidden) return; c[k] = hidden; (this._els[sel] || (this._els[sel] = this.$(sel))).classList.toggle('hidden', hidden); }
+
   _update(dt) {
     const g = this.game, p = g.player, st = g.state;
-    this.$('.money').textContent = formatMoney(st.money);
-    const mp = g.mp, on = mp && mp.status === 'online';
-    this.$('.online').classList.toggle('hidden', !on);
-    if (on) this.$('.online .n').textContent = mp.count;
+    this._els = this._els || {};
+    this._txt('.money', formatMoney(st.money));
+    const mp = g.mp, on = !!mp && mp.status === 'online';
+    this._hide('.online', !on);
+    if (on) this._txt('.online .n', String(mp.count));
     const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
-    this.$('.clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    this._txt('.clock', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
     const w = g.police.wanted;
-    if (this._w !== w) { this._w = w; this.$('.stars').innerHTML = [1, 2, 3, 4, 5].map((i) => `<span class="${i <= w ? 'on' : ''}">★</span>`).join(''); }
-    this.$('.hp b').style.width = Math.max(0, p.health) + '%';
-    this.$('.armor b').style.width = Math.max(0, p.armor) + '%';
+    if (this._wl !== w) { this._wl = w; this.$('.stars').innerHTML = [1, 2, 3, 4, 5].map((i) => `<span class="${i <= w ? 'on' : ''}">★</span>`).join(''); }
+    this._w('.hp b', Math.max(0, p.health));
+    this._w('.armor b', Math.max(0, p.armor));
     // speedo
-    const sp = this.$('#speedo');
     if (p.vehicle) {
-      const v = p.vehicle; sp.classList.remove('hidden');
-      this.$('#speedo .v').textContent = Math.round(Math.abs(v.forwardSpeed) * 3.6);
-      this.$('#speedo .g').textContent = v.phys.reverse ? 'R' : v.spec.electric ? 'D' : String(v.phys.gear);
-      this.$('#speedo .rpm b').style.width = Math.min(100, (v.phys.rpm / v.spec.redline) * 100) + '%';
-      this.$('#speedo .dmg').textContent = v.spec.name.toUpperCase() + ' · ' + Math.round(v.phys.health / 10) + '%';
-    } else sp.classList.add('hidden');
+      const v = p.vehicle; this._hide('#speedo', false);
+      this._txt('#speedo .v', String(Math.round(Math.abs(v.forwardSpeed) * 3.6)));
+      this._txt('#speedo .g', v.phys.reverse ? 'R' : v.spec.electric ? 'D' : String(v.phys.gear));
+      this._w('#speedo .rpm b', Math.min(100, (v.phys.rpm / v.spec.redline) * 100));
+      this._txt('#speedo .dmg', v.spec.name.toUpperCase() + ' · ' + Math.round(v.phys.health / 10) + '%');
+    } else this._hide('#speedo', true);
     // district name
     const d = g.city.layout.districtAt(p.position.x, p.position.z);
     if (d !== this._lastDistrict) { this._lastDistrict = d; const e = this.$('.district'); e.textContent = d; e.classList.add('show'); clearTimeout(this._dT); this._dT = setTimeout(() => e.classList.remove('show'), 4000); }
@@ -217,8 +222,8 @@ export class HUD {
         this.$('.fps').textContent = `${Math.round(this._fpsN / this._fpsAcc)} FPS\n${i.render.calls} draws\n${(i.render.triangles / 1e6).toFixed(1)}M tris\nPeds ${g.peds.count} · Cars ${g.traffic.cars.length}`;
         this._fpsAcc = 0; this._fpsN = 0;
       }
-      this.$('.fps').classList.remove('hidden');
-    } else this.$('.fps').classList.add('hidden');
+      this._hide('.fps', false);
+    } else this._hide('.fps', true);
   }
 }
 
@@ -313,6 +318,7 @@ export class Menu {
       <div class="row"><label>Sichtfeld (FOV)</label>${rng('fov', 50, 90, 1)}</div>
       <div class="row"><label>Fußgänger-Dichte</label>${rng('pedDensity', 0.2, 1.5, 0.1)}</div>
       <div class="row"><label>Verkehrsdichte</label>${rng('trafficDensity', 0.2, 1.5, 0.1)}</div>
+      <div class="row"><label>Bildraten-Limit</label>${sel('fpsCap', [['30', '30 FPS (Akku sparen)'], ['60', '60 FPS (empfohlen)'], ['0', 'Unbegrenzt']])}</div>
       <div class="row"><label>FPS anzeigen</label>${chk('showFps')}</div>
       <h3>Zeit</h3>
       <div class="row"><label>Tageszeit-Geschwindigkeit</label>${sel('timeScale', [['0', 'Angehalten'], ['0.5', 'Langsam'], ['1', 'Normal (1 h = 2 min)'], ['4', 'Schnell']])}</div>

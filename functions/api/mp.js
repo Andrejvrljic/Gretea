@@ -1,4 +1,4 @@
-import { error, authPlayer } from './_lib.js';
+import { error, authPlayer, isAdmin } from './_lib.js';
 import { isServer } from './_servers.js';
 
 /**
@@ -18,5 +18,6 @@ export async function onRequestGet({ request, env }) {
   headers.set('X-Player-Id', me.id);
   headers.set('X-Player-Name', me.username || me.name);
   headers.set('X-Player-Char', me.charKey || 'man_beard');
+  headers.set('X-Player-Admin', isAdmin(me.username) ? '1' : '0'); // always set here, a client value is overwritten
   return stub.fetch(new Request('https://room/ws', { method: 'GET', headers }));
 }

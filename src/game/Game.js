@@ -22,7 +22,8 @@ import { Smoke } from '../world/Particles.js';
 import { PAINTS } from '../entities/VehicleModels.js';
 import { culling } from '../world/Culling.js';
 import { atmosphere } from '../core/Atmosphere.js';
-import { CURB_H, BEACH, roadPos } from '../world/CityLayout.js';
+import { CURB_H, BEACH, roadPos, SEA_LEVEL } from '../world/CityLayout.js';
+import { RAPIER } from '../physics/Physics.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
 const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
@@ -82,6 +83,7 @@ export class Game {
     this.rain = new Rain(this.engine.scene);
     this.smoke = new Smoke(this.engine.scene);
     this.combat = new Combat(this);
+    this.policeEnabled = true;
     this.server = null; // 'neon1' | 'neon2' | 'neon3' while playing on a server, null = single player
     this._smokeLight = new THREE.Color();
     this._setupPhysicsEvents();
@@ -354,6 +356,8 @@ export class Game {
     this.input.lock();
     this.touch?.show(true);
     if (this.server) this.mp.connect(this.server);
+    this.player.flying = false;
+    this.touch?.setAdmin?.(this.isAdmin);
     if (s && this.server) this.hud.notify('<b>Willkommen zurück auf ' + this.mp.serverName + '!</b><br>Dein Spielstand ($' + this.state.money.toLocaleString('de-DE') + ') wurde geladen.', 7000);
     else this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
     this.hud.notify('Cyan-Marker = Straßenrennen · Orange = Kurierjobs · <kbd>M</kbd> Karte', 7000);
@@ -393,6 +397,26 @@ export class Game {
     this.registerVehicle(v); this._garageCar = v;
     this.audio.play('door');
     this.hud.notify(`<b>${v.spec.name}</b> steht neben dir – <kbd>F</kbd> zum Einsteigen.`);
+  }
+
+  // ------------------------------------------------------------------ admin
+  get isAdmin() { return !!this.api.user?.admin; }
+  toggleFly() {
+    const p = this.player; if (p.vehicle || p.dead) return;
+    p.flying = !p.flying;
+    this.hud.notify(p.flying ? '<b>Fliegen an</b> · Leertaste hoch, Shift runter, WASD bewegen' : 'Fliegen aus');
+  }
+  /** Police on/off: on a server for everybody (via the room), in single player locally. */
+  setPolice(on, notify = true, by = '') {
+    this.policeEnabled = on;
+    if (!on) this.police.clear();
+    if (notify) this.hud.notify(on ? 'Polizei ist wieder aktiv' + (by ? ' (Admin ' + by.replace(/</g, '') + ')' : '') : 'Polizei wurde deaktiviert' + (by ? ' (Admin ' + by.replace(/</g, '') + ')' : ''));
+  }
+  adminPolice(on) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('police', on); else this.setPolice(on); }
+  openAdmin() {
+    if (this.mode !== 'playing') return;
+    this.mode = 'paused'; this.input.unlock(); this.touch?.show(false);
+    this.menu.openAdmin();
   }
 
   /** Back to the spawn point (Ocean Drive). */
@@ -489,7 +513,7 @@ export class Game {
     for (const v of this.allVehicles()) {
       if (v.police && this.police.wanted > 0) continue;
       const d = v.position.distanceTo(p);
-      if (d < bd && !v.phys.isUpsideDown()) { bd = d; best = v; }
+      if (d < bd && !v.sunk && !v.phys.isUpsideDown()) { bd = d; best = v; }
     }
     return best;
   }
@@ -510,6 +534,28 @@ export class Game {
     this.cameraRig.yaw = Math.atan2(v.forward().x, v.forward().z);
     this.cameraRig.idleLook = 2;
     this.radioOn = true; this.hud.radio(this.audio.radio?.name || 'NEON FM 88.3');
+  }
+
+  /** A car in the water is wrecked: engine dies, it sinks to the bottom and stays there; the driver has to swim. */
+  _sinkVehicle(v) {
+    const b = v.phys.body;
+    if (!v.sunk) {
+      v.sunk = true; v.phys.health = 0; v.phys.engineOn = false; v.lightsOn = false; v.siren = false;
+      v.setInput(0, 0, 0, 0);
+      b.setLinearDamping(2.5); b.setAngularDamping(3);
+      if (this.player.vehicle === v) {
+        this.exitVehicle(true);
+        this.player.teleport(v.position.x, SEA_LEVEL - 1.2, v.position.z, this.player.heading);
+        this.hud.notify('<b>Dein Auto ist im Wasser versunken</b> und kaputt – schwimm an Land!');
+        this.audio.play('crash', { strength: 0.6 });
+      }
+      return;
+    }
+    // rests on the bottom (max. ~3.5 m below the surface where there is no sea floor)
+    if (!v.resting && (v.position.y < SEA_LEVEL - 3.5 || b.linvel().y > -0.05 && v.position.y < SEA_LEVEL - 1.2)) {
+      v.resting = true; b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      b.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+    }
   }
 
   // ------------------------------------------------------------------ carjacking
@@ -630,7 +676,7 @@ export class Game {
         this.player.physicsStep(fdt, this.freezeControls ? { moveAxis: () => ({ x: 0, y: 0 }), action: () => false } : input, this.cameraRig.facingYaw);
       });
       const camP = this.engine.camera.position;
-      for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); }
+      for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); if (v.position.y < SEA_LEVEL - 0.7 || v.sunk) this._sinkVehicle(v); }
       this._streamParked(dt);
       this._effects(dt, vehicles);
       this.traffic.update(dt);
@@ -657,6 +703,8 @@ export class Game {
       this.hud.update(0);
     }
     this.sky.update(dt, e.camera); e.applySky(this.sky);
+    // under water: dense blue-green haze
+    if (e.camera.position.y < SEA_LEVEL - 0.08) { e.scene.fog.color.setRGB(0.03, 0.17, 0.2); e.scene.fog.density = 0.075; }
     this.city.update(dt, this.sky, e.camera);
     this._wetness(dt);
     e.finish.uniforms.speedBlur.value = this.player.vehicle ? clamp((this.player.vehicle.speed - 25) / 40, 0, 1) * 0.9 : 0;
@@ -667,6 +715,10 @@ export class Game {
     const input = this.input, p = this.player;
     if (p.dead) return;
     if (input.action('garage')) { this.openGarage(); return; }
+    if (this.isAdmin) {
+      if (input.action('fly')) this.toggleFly();
+      if (input.action('admin')) { this.openAdmin(); return; }
+    }
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();

@@ -244,6 +244,7 @@ export class Multiplayer {
     switch (m.t) {
       case 'welcome':
         this.me = m.you;
+        if (m.world) this.game.setPolice(m.world.police !== false, false);
         for (const p of m.players) { const r = this._remote(p.id, p.name, p.char); if (p.s) r.push(p.s, now); }
         break;
       case 'join': {
@@ -262,6 +263,7 @@ export class Multiplayer {
       case 'fx': { const r = this.remotes.get(m.id); if (r) r.fx(m, this.game.engine.camera.position); break; }
       case 'hurt': this.game.combat?.onHurt(m); break;
       case 'kill': this.game.hud?.killFeed(m.killer, m.victim); break;
+      case 'world': this.game.setPolice(m.police !== false, true, m.by); break;
       default: break;
     }
   }
@@ -272,6 +274,7 @@ export class Multiplayer {
   /** Combat: effect for everybody, hit for the server (which validates it and tells the victim). */
   sendFx(k, at) { this._send(at ? { t: 'fx', k, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2) } : { t: 'fx', k }); }
   sendHit(id, k) { this._send({ t: 'hit', id, k }); }
+  sendAdmin(cmd, on) { this._send({ t: 'admin', cmd, on }); }
   sendDied(by) { this._send(by ? { t: 'died', by } : { t: 'died' }); }
 
   update(dt) {

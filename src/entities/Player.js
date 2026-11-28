@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RAPIER, GROUP, groups } from '../physics/Physics.js';
 import { AnimState } from './Characters.js';
+import { applySwimPose } from '../gameplay/Combat.js';
+import { waveHeight } from '../world/Ocean.js';
 import { dampAngle, clamp } from '../core/utils.js';
 import { SEA_LEVEL } from '../world/CityLayout.js';
 
@@ -53,12 +55,13 @@ export class Player {
   /** Movement for one fixed physics step. */
   physicsStep(dt, input, camYaw) {
     if (this.vehicle || this.dead || this.ragdoll) return;
+    if (this.flying) { this._fly(dt, input, camYaw); return; }
     const ax = input.moveAxis();
     const len = Math.min(1, Math.hypot(ax.x, ax.y));
     let target = RUN;
     if (input.action('sprint')) target = SPRINT;
     if (input.action('walk')) target = WALK;
-    if (this.swimming) target = SWIM * (input.action('sprint') ? 1.6 : 1);
+    if (this.swimming) target = SWIM;
     if (this.aiming) target = Math.min(target, 3.2); // careful steps while aiming
     if (this.knockTimer > 0) target = 0;
     // camera-relative direction: camera looks along (sin yaw, cos yaw) on XZ
@@ -75,7 +78,10 @@ export class Player {
     else if (len > 0.05 && this.knockTimer <= 0) this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
     // vertical
     if (this.swimming) {
-      const waterY = SEA_LEVEL - 1.25; // capsule centre floats with head above water
+      // dive with Shift (SPRINT), come up with Space (SPRUNG); stays at the chosen depth
+      const downKey = input.down?.('ShiftLeft') || input.down?.('ShiftRight'), upKey = input.down?.('Space');
+      this.dive = Math.max(0, Math.min(9, (this.dive || 0) + ((downKey ? 2.2 : 0) - (upKey ? 2.8 : 0)) * dt));
+      const waterY = SEA_LEVEL - 1.25 - this.dive; // capsule centre: head just above the surface at dive 0
       this.vy += ((waterY + 0.95) - this.body.translation().y) * 6 * dt - this.vy * 2 * dt;
     } else {
       if (this.grounded && input.action('jump') && this.knockTimer <= 0) { this.vy = 6.2; this.grounded = false; this.game.audio?.play('jump'); }
@@ -95,6 +101,21 @@ export class Player {
     this.speed = Math.hypot(m.x, m.z) / dt;
     // water check
     this.swimming = nt.y - 0.95 < SEA_LEVEL - 1.15;
+    if (!this.swimming) this.dive = 0;
+    else this.dive = Math.min(this.dive || 0, Math.max(0, SEA_LEVEL - 0.3 - nt.y + 0.05)); // not deeper than the sea floor allows
+  }
+
+  /** Admin flight: WASD relative to the camera, Space up, Shift down, no collisions. */
+  _fly(dt, input, camYaw) {
+    const ax = input.moveAxis(), sp = 28;
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    const dx = fx * ax.y - fz * ax.x, dz = fz * ax.y + fx * ax.x;
+    const up = (input.down?.('Space') ? 1 : 0) - (input.down?.('ShiftLeft') || input.down?.('ShiftRight') ? 1 : 0);
+    const t = this.body.translation();
+    const nt = { x: t.x + dx * sp * dt, y: Math.max(0.95, t.y + up * sp * 0.7 * dt), z: t.z + dz * sp * dt };
+    this.body.setNextKinematicTranslation(nt);
+    if (Math.hypot(dx, dz) > 0.05) this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 8, dt);
+    this.vy = 0; this.grounded = false; this.swimming = false; this.speed = 0;
   }
 
   update(dt) {
@@ -117,16 +138,37 @@ export class Player {
     this.position.set(t.x, t.y - 0.95, t.z);
     this.char.root.position.copy(this.position);
     if (this.swimming) this.char.root.position.y += 0.05;
-    this.char.root.rotation.set(0, this.heading, 0);
+    this.char.root.rotation.order = 'YXZ'; this.char.root.rotation.set(0, this.heading, 0);
     // animation selection
     const sp = this.speed;
     if (this.dead) { /* ragdoll drives the body */ }
-    else if (this.swimming) { this.anim.play('run', 0.3, 0.35); this.char.root.rotation.x = 1.2; this.char.root.position.y = SEA_LEVEL - 1.15; }
+    else if (this.swimming) {
+      // body horizontal (slightly head-down while diving), centred on the swimmer's position
+      this.anim.play('idle', 0.3);
+      const pitch = 1.45 + (this.diving ? 0.18 : 0);
+      this.char.root.rotation.x = pitch;
+      const h = this.heading, sp2 = Math.sin(pitch), cp = Math.cos(pitch);
+      this._swHead = (this._swHead || new THREE.Vector3()).set(Math.sin(h) * sp2, cp, Math.cos(h) * sp2);
+      this._swBelly = (this._swBelly || new THREE.Vector3()).set(Math.sin(h) * cp, -sp2, Math.cos(h) * cp);
+      // ride on the actual wave surface (back and head break the water); below it when diving
+      const surfaceY = (this.dive || 0) > 0.6 ? this.position.y + 0.8 : waveHeight(this.position.x, this.position.z, this.game.engine.time) - 0.1;
+      this.char.root.position.set(this.position.x, surfaceY, this.position.z).addScaledVector(this._swHead, -this.char.height * 0.5);
+    }
+    else if (this.flying) this.anim.play('idle', 0.3);
     else if (!this.grounded && this.vy > 1) this.anim.play('run', 0.15, 0.2);
     else if (sp < 0.3) this.anim.play('idle', 0.25);
     else if (sp < 2.6) this.anim.play('walk', 0.25, sp / 1.45);
     else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.85)); // playback follows the speed (no foot sliding)
     this.char.mixer.update(dt);
+    if (this.swimming && !this.dead) {
+      // stroke rate follows the swimming speed; slow sculling when treading water
+      const amp = Math.min(1, sp / 1.6);
+      this.swimPhase = (this.swimPhase || 0) + dt * (0.35 + 0.55 * amp);
+      this.diving = (this.dive || 0) > 0.6;
+      applySwimPose(this.char, this.swimPhase, this._swHead, this._swBelly, amp);
+      this.swimSplash = (this.swimSplash || 0) + dt;
+      if (!this.diving && amp > 0.3 && this.swimSplash > 0.55) { this.swimSplash = 0; this.game.audio?.play('step', { speed: 0.4 }); }
+    }
     this.game.combat?.pose(dt); // punch / aim pose on top of the animation
     // footsteps
     if (this.grounded && sp > 0.5) {

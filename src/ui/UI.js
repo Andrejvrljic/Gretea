@@ -347,6 +347,29 @@ export class Menu {
     }
   }
 
+  /** Admin tools (only for admin accounts). */
+  openAdmin() {
+    const g = this.game, p = g.player;
+    const btn = (a, label) => `<button class="btn" data-adm="${a}" style="margin:4px 4px 0 0">${label}</button>`;
+    const panel = this._panel(`<h2>Admin</h2><p style="font-size:13px;color:var(--muted)">${g.server ? 'Polizei-Schalter gilt für alle auf <b>' + g.mp.serverName + '</b>.' : 'Einzelspieler.'}</p>
+      ${btn('fly', p.flying ? 'Fliegen aus' : 'Fliegen an (K)')}${btn('police', g.policeEnabled ? 'Polizei entfernen' : 'Polizei hinzufügen')}
+      ${btn('money', '+ $100.000')}${btn('heal', 'Heilen + Rüstung')}${btn('wanted', 'Fahndung löschen')}
+      ${btn('day', 'Mittag')}${btn('night', 'Nacht')}${btn('spawn', 'Zum Spawnpunkt')}`);
+    panel.querySelector('[data-close]').addEventListener('click', () => g.closeGarage());
+    panel.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.adm; g.audio.play('ui');
+      if (a === 'fly') g.toggleFly();
+      if (a === 'police') g.adminPolice(!g.policeEnabled);
+      if (a === 'money') g.addMoney(100000);
+      if (a === 'heal') { p.health = 100; p.armor = 100; }
+      if (a === 'wanted') g.police.clear();
+      if (a === 'day') g.sky.setHour(12);
+      if (a === 'night') g.sky.setHour(22.5);
+      if (a === 'spawn') { this.closePanel(); return g.respawnAtSpawn(); }
+      this.closePanel(); g.resume();
+    }));
+  }
+
   /** Garage: owned cars can be spawned, the others bought with in-game money. */
   openGarage() {
     const g = this.game;
@@ -444,7 +467,7 @@ export class Menu {
       <kbd>Leertaste</kbd><span>Springen / Handbremse</span><kbd>F / Enter</kbd><span>Ein- / Aussteigen (Autos klauen)</span>
       <kbd>1 / 2 / Q</kbd><span>Faust / Pistole / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen</span>
       <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
-      <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
+      <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
       <kbd>E</kbd><span>Mission starten (am Marker)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);

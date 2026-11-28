@@ -41,13 +41,15 @@ export class GameRoom extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [id]);
-    server.serializeAttachment({ id, name, char: charKey, s: null, win: 0, n: 0 });
+    const admin = request.headers.get('X-Player-Admin') === '1';
+    server.serializeAttachment({ id, name, char: charKey, s: null, win: 0, n: 0, admin });
+    const police = (await this.ctx.storage.get('police')) ?? true;
     const others = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === server) continue;
       const a = ws.deserializeAttachment(); if (a) others.push({ id: a.id, name: a.name, char: a.char, s: a.s });
     }
-    server.send(JSON.stringify({ t: 'welcome', you: id, players: others }));
+    server.send(JSON.stringify({ t: 'welcome', you: id, players: others, world: { police } }));
     this.broadcast({ t: 'join', id, name, char: charKey }, server);
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'nc' } });
   }
@@ -93,6 +95,11 @@ export class GameRoom extends DurableObject {
       this.broadcast(fx, ws);
     } else if (m.t === 'hit' && typeof m.id === 'string' && WEAPONS[m.k]) {
       this.hit(ws, a, m);
+    } else if (m.t === 'admin' && a.admin && m.cmd === 'police') {
+      // admin: police on/off for the whole server (stored, survives restarts)
+      const on = !!m.on;
+      await this.ctx.storage.put('police', on);
+      this.broadcast({ t: 'world', police: on, by: a.name });
     } else if (m.t === 'died') {
       // kill feed: the victim reports its death (optionally caused by another player)
       let killer = null;

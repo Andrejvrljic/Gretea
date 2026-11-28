@@ -19,7 +19,9 @@ export class TouchControls {
       <div class="tbtn" data-b="chat" style="left:144px;top:16px;width:54px;height:54px">CHAT</div>
       <div class="tbtn" data-b="fire" style="right:216px;bottom:120px;background:rgba(255,160,60,.22)">SCHUSS<br>/SCHLAG</div>
       <div class="tbtn" data-b="weapon" style="right:216px;bottom:210px">WAFFE</div>
-      <div class="tbtn" data-b="garage" style="left:208px;top:16px;width:54px;height:54px">GAR.</div>`;
+      <div class="tbtn" data-b="garage" style="left:208px;top:16px;width:54px;height:54px">GAR.</div>
+      <div class="tbtn adm" data-b="fly" style="left:272px;top:16px;width:54px;height:54px;display:none">FLUG</div>
+      <div class="tbtn adm" data-b="admin" style="left:336px;top:16px;width:54px;height:54px;display:none">ADMIN</div>`;
     document.getElementById('ui-root').appendChild(root);
     this.root = root;
     const stick = root.querySelector('.stick'), knob = stick.querySelector('i');
@@ -42,7 +44,7 @@ export class TouchControls {
     const lend = (e) => { if (e.pointerId === lid) lid = null; };
     look.addEventListener('pointerup', lend); look.addEventListener('pointercancel', lend);
     // buttons
-    const codes = { enter: 'KeyF', jump: 'Space', sprint: 'ShiftLeft', horn: 'KeyH', mission: 'KeyE', map: 'KeyM', pause: 'Escape', chat: 'KeyT', fire: 'Mouse0', weapon: 'KeyQ', garage: 'KeyG' };
+    const codes = { enter: 'KeyF', jump: 'Space', sprint: 'ShiftLeft', horn: 'KeyH', mission: 'KeyE', map: 'KeyM', pause: 'Escape', chat: 'KeyT', fire: 'Mouse0', weapon: 'KeyQ', garage: 'KeyG', fly: 'KeyK', admin: 'KeyO' };
     root.querySelectorAll('[data-b]').forEach((b) => {
       const k = b.dataset.b;
       b.addEventListener('pointerdown', (e) => {
@@ -55,5 +57,7 @@ export class TouchControls {
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
     });
   }
+  /** Admin buttons only for admin accounts (fly: SPRUNG = up, SPRINT = down). */
+  setAdmin(on) { this.root.querySelectorAll('.adm').forEach((b) => { b.style.display = on ? '' : 'none'; }); }
   show(v) { this.root.style.display = v ? '' : 'none'; }
 }

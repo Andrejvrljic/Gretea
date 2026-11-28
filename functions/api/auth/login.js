@@ -1,4 +1,4 @@
-import { json, error, readJson, hashPassword, safeEqual, createSession } from '../_lib.js';
+import { isAdmin, json, error, readJson, hashPassword, safeEqual, createSession } from '../_lib.js';
 
 const MAX_FAILS = 5, LOCK_MS = 10 * 60 * 1000;
 
@@ -22,5 +22,5 @@ export async function onRequestPost({ request, env }) {
   }
   await env.DB.prepare('UPDATE players SET failed_logins = 0, locked_until = 0, updated_at = ? WHERE id = ?').bind(now, p.id).run();
   const token = await createSession(env, p.id);
-  return json({ token, user: { id: p.id, username: p.username, charKey: p.char_key } });
+  return json({ token, user: { id: p.id, username: p.username, charKey: p.char_key, admin: isAdmin(p.username) } });
 }

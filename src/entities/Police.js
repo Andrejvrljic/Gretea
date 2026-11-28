@@ -12,6 +12,7 @@ export class Police {
 
   /** Raise the wanted level (crime committed). */
   report(level = 1, reason = '') {
+    if (this.game.policeEnabled === false) return; // switched off by an admin
     const before = this.wanted;
     this.wanted = clamp(Math.max(this.wanted, 0) + level, 0, 5);
     this.unseen = 0;

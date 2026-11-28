@@ -17,7 +17,7 @@ const norm = (n) => n.replace(/^mixamorig:?/i, '').replace(/[^A-Za-z]/g, '');
 /** Finds the arm bones of a character instance (cached on the character). */
 export function armRig(char) {
   if (char._armRig !== undefined) return char._armRig;
-  const want = { RightArm: 1, RightForeArm: 1, RightHand: 1, LeftArm: 1, LeftForeArm: 1, LeftHand: 1, Spine2: 1, Spine1: 1 };
+  const want = { RightArm: 1, RightForeArm: 1, RightHand: 1, LeftArm: 1, LeftForeArm: 1, LeftHand: 1, Spine2: 1, Spine1: 1, RightUpLeg: 1, RightLeg: 1, RightFoot: 1, LeftUpLeg: 1, LeftLeg: 1, LeftFoot: 1 };
   const b = {};
   char.mesh.traverse((o) => { if (o.isBone) { const k = norm(o.name); if (want[k] && !b[k]) b[k] = o; } });
   char._armRig = b.RightArm && b.RightForeArm && b.RightHand ? b : null;
@@ -36,6 +36,40 @@ function pointBone(bone, child, dir, w) {
   bone.parent.getWorldQuaternion(_pq);
   bone.quaternion.copy(_pq.invert().multiply(_q2));
   bone.updateWorldMatrix(false, true);
+}
+
+/**
+ * Front crawl on the skeleton: arms circle alternately (reach forward, pull under the body, recover above the
+ * water), legs flutter kick. head = direction of the head (along the body), belly = down from the chest.
+ * phase in cycles; amp 0..1 (0 = treading water: small sculling movements).
+ */
+const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+export function applySwimPose(char, phase, head, belly, amp = 1) {
+  const r = armRig(char); if (!r) return;
+  const tau = Math.PI * 2;
+  const arm = (up, fore, hand, ph) => {
+    if (!up || !fore || !hand) return;
+    const a = ph * tau;
+    // big circle when swimming, small sculling circle when treading water
+    const reach = 0.35 + 0.65 * amp;
+    _a.copy(head).multiplyScalar(Math.cos(a) * reach + (1 - reach) * 0.2).addScaledVector(belly, Math.sin(a) * reach + (1 - reach) * 0.9).normalize();
+    pointBone(up, fore, _a, 1);
+    // forearm trails slightly (bent elbow during the pull, straighter at the reach)
+    _b.copy(head).multiplyScalar(Math.cos(a + 0.55)).addScaledVector(belly, Math.sin(a + 0.55) + 0.35).normalize();
+    pointBone(fore, hand, _b, 0.85);
+  };
+  arm(r.RightArm, r.RightForeArm, r.RightHand, phase);
+  arm(r.LeftArm, r.LeftForeArm, r.LeftHand, phase + 0.5);
+  const leg = (up, low, foot, ph) => {
+    if (!up || !low || !foot) return;
+    const k = Math.sin(ph * tau * 3) * (0.12 + 0.13 * amp); // 6-beat kick
+    _a.copy(head).negate().addScaledVector(belly, k).normalize();
+    pointBone(up, low, _a, 1);
+    _b.copy(head).negate().addScaledVector(belly, k * 1.6 - 0.04).normalize();
+    pointBone(low, foot, _b, 1);
+  };
+  leg(r.RightUpLeg, r.RightLeg, r.RightFoot, phase);
+  leg(r.LeftUpLeg, r.LeftLeg, r.LeftFoot, phase + 0.5 / 3);
 }
 
 /**

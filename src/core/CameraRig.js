@@ -1,3 +1,4 @@
+import { SEA_LEVEL } from '../world/CityLayout.js';
 import * as THREE from 'three';
 import { clamp, damp, dampAngle, angleDiff } from './utils.js';
 import { GROUP, groups } from '../physics/Physics.js';
@@ -65,7 +66,10 @@ export class CameraRig {
       fovTarget += clamp((speed - 15) * 0.25, 0, 16);
       this.shake += Math.max(0, speed - 45) * 0.0006;
     } else {
-      const head = this.target.set(player.position.x, player.position.y + (player.swimming ? 0.4 : 1.55), player.position.z);
+      // swimming at the surface: camera stays above the water; while diving it follows under water
+      const diving = player.swimming && player.diving;
+      if (player.swimming && !diving) this.pitch = Math.max(this.pitch, 0.18);
+      const head = this.target.set(player.position.x, player.swimming ? (diving ? player.char.root.position.y + 0.4 : SEA_LEVEL + 0.55) : player.position.y + 1.55, player.position.z);
       // aiming: closer over-the-shoulder view with a narrower field of view
       this.aimK = (this.aimK || 0) + ((player.aiming ? 1 : 0) - (this.aimK || 0)) * Math.min(1, dt * 10);
       const d = this.dist + (1.55 - this.dist) * this.aimK;

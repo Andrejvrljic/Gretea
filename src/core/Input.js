@@ -91,6 +91,8 @@ export class Input {
       case 'lights': return this.hit('KeyL');
       case 'siren': return this.hit('KeyB');
       case 'garage': return this.hit('KeyG');
+      case 'fly': return this.hit('KeyK');
+      case 'admin': return this.hit('KeyO');
       case 'chat': return this.hit('KeyT') || this.hit('KeyY');
       // combat (on foot): 1 fist, 2 pistol, Q switch, left click / RT fire, right mouse / LT aim, R reload
       case 'weapon1': return this.hit('Digit1') || this.hit('Numpad1');

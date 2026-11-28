@@ -47,10 +47,9 @@ export class Game {
     const apiReady = this.api.connect();
     L.set(0.02, 'Lade HDR-Himmel …');
     this.sky = new Sky(this.engine.renderer, this.engine.scene, this.assets);
-    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-    this.sky.maxWidth = mobile || this.settings.get('preset') === 'low' ? 2048 : 4096;
+    this.sky.maxWidth = this.assets.texDir === 'tex1k' ? 2048 : 4096;
+    this.sky.hour = 18.4; // the menu's sunset: only these skies are fetched now, the rest streams in on demand
     await this.sky.load();
-    this.sky.setHour(this.state.hour);
     L.set(base(1), 'Baue Port Solana …');
     this.city = new City(this.engine, this.assets, this.physics, this.settings);
     await this.city.build((s) => L.set(null ?? 0.3, 'Baue Port Solana: ' + s + ' …'));
@@ -150,10 +149,27 @@ export class Game {
     for (const b of this.city.layout.blocks) if (b.parkingRows) {
       for (const row of b.parkingRows) for (let x = row.x0 + 1.4; x < row.x1; x += 2.8) if (this.r() < 0.2) spots.push([this.r() < 0.15 ? 'sports' : ['sedan', 'suv', 'pickup', 'taxi'][Math.floor(this.r() * 4)], x, row.z, this.r() < 0.5 ? 0 : Math.PI, CURB_H]);
     }
-    this.parked = [];
-    for (const [type, x, z, h, y] of spots) {
-      const v = this.vehicles.create(type, { x, y: (y || 0) + 1.0, z }, h + (type === 'sports' && this.r() < 0.5 ? 0 : 0), { seed: Math.floor(this.r() * 1e6) });
-      v.parked = true; this.registerVehicle(v); this.parked.push(v);
+    // parked cars are streamed: only spots near the player hold a real vehicle (built + physics)
+    this.parkedSpots = spots.map(([type, x, z, h, y]) => ({ type, x, z, h, y: y || 0, seed: Math.floor(this.r() * 1e6), vehicle: null }));
+    this._parkT = 0;
+  }
+
+  _streamParked(dt, force = false) {
+    this._parkT -= dt;
+    if (this._parkT > 0 && !force) return;
+    this._parkT = 0.5;
+    const p = this.player.position;
+    let built = 0;
+    for (const sp of this.parkedSpots) {
+      const d = Math.hypot(sp.x - p.x, sp.z - p.z);
+      const v = sp.vehicle;
+      if (v && (!v.parked || v.driver)) { sp.vehicle = null; continue; } // taken over by the player: no longer streamed
+      if (!v && d < 230 && (force || built < 2)) {
+        const nv = this.vehicles.create(sp.type, { x: sp.x, y: sp.y + 1.0, z: sp.z }, sp.h, { seed: sp.seed });
+        nv.parked = true; this.registerVehicle(nv); sp.vehicle = nv; built++;
+      } else if (v && d > 330 && v.position.distanceTo(this.engine.camera.position) > 330) {
+        this.removeVehicle(v); sp.vehicle = null;
+      }
     }
   }
 
@@ -181,7 +197,9 @@ export class Game {
     this.input.unlock();
   }
 
-  startGame(continueSave) {
+  async startGame(continueSave) {
+    if (this._starting) return; this._starting = true;
+    try { await this.sky.prepare(continueSave && this.savedGame ? (this.savedGame.hour ?? 12) : 9.5); } finally { this._starting = false; }
     const s = continueSave ? this.savedGame : null;
     this.audio.start();
     if (s) {
@@ -207,6 +225,7 @@ export class Game {
     }
     this.player.char.root.visible = true;
     this.cameraRig.yaw = this.player.heading; this.cameraRig.pitch = 0.15;
+    this._streamParked(0, true);
     this.menu.hideMain();
     this.hud.show(true);
     this.mode = 'playing';
@@ -356,6 +375,7 @@ export class Game {
       });
       const camP = this.engine.camera.position;
       for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); }
+      this._streamParked(dt);
       this._effects(dt, vehicles);
       this.traffic.update(dt);
       this.police.update(dt);
@@ -559,6 +579,7 @@ export class Game {
     if (this.sky.hour > 19.6) this.sky.setHour(17.6);
     // keep some traffic near the camera for life
     const p = this.player.position; p.copy(cam.position); p.y = 0;
+    this._streamParked(dt);
     const vehicles = this.allVehicles();
     this.physics.step(dt, (fdt) => { for (const v of vehicles) v.physicsStep(fdt); });
     for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(cam.position); }

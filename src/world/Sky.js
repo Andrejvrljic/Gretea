@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { clamp, lerp, smoothstep } from '../core/utils.js';
 
 /**
@@ -130,20 +131,9 @@ export class Sky {
   async load() {
     this.meta = await this.assets.json('sky/sky.json');
     const keys = Object.keys(this.meta);
-    this.skyTex = {}; this.envTex = {};
-    await Promise.all(keys.map(async (k) => {
-      const [bg, env] = await Promise.all([
-        this.assets.texture(`sky/sky_${k}.jpg`, { srgb: false, repeat: false, aniso: 4 }),
-        this.assets.hdr(`sky/env_${k}.hdr`),
-      ]);
-      bg.wrapS = THREE.RepeatWrapping; bg.colorSpace = THREE.NoColorSpace; // decoded manually in shader
-      if (this.maxWidth && bg.image && bg.image.width > this.maxWidth) {
-        const c = document.createElement('canvas'); c.width = this.maxWidth; c.height = Math.round(bg.image.height * this.maxWidth / bg.image.width);
-        c.getContext('2d').drawImage(bg.image, 0, 0, c.width, c.height); bg.image = c; bg.needsUpdate = true;
-      }
-      env.wrapS = THREE.RepeatWrapping; env.minFilter = THREE.LinearFilter; env.magFilter = THREE.LinearFilter; env.generateMipmaps = false;
-      this.skyTex[k] = bg; this.envTex[k] = env;
-    }));
+    this.skyTex = {}; this.envTex = {}; this._loading = {}; this._lastUsed = {};
+    this._texLoader = new THREE.TextureLoader();
+    this._rgbe = new RGBELoader().setDataType(THREE.HalfFloatType);
     // derive per-sky calibration
     this.cal = {};
     for (const k of keys) {
@@ -188,7 +178,46 @@ export class Sky {
     this.envCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmremRT = null;
+    await this.prepare(this.hour);
     this.update(0, null, true);
+  }
+
+  /**
+   * On-demand sky streaming: only the two skies of the current time segment (plus the next one, ahead of
+   * time) are downloaded and kept on the GPU. Others are released again. Saves ~9 MB of downloads at start
+   * and well over 100 MB of video memory.
+   */
+  ensure(k) {
+    if (this.skyTex[k]) return Promise.resolve();
+    if (this._loading[k]) return this._loading[k];
+    const base = this.assets.url('sky/');
+    this._loading[k] = Promise.all([
+      this._texLoader.loadAsync(base + `sky_${k}.jpg`),
+      this._rgbe.loadAsync(base + `env_${k}.hdr`),
+    ]).then(([bg, env]) => {
+      bg.wrapS = THREE.RepeatWrapping; bg.colorSpace = THREE.NoColorSpace; bg.anisotropy = 4; // decoded manually in shader
+      if (this.maxWidth && bg.image && bg.image.width > this.maxWidth) {
+        const c = document.createElement('canvas'); c.width = this.maxWidth; c.height = Math.round(bg.image.height * this.maxWidth / bg.image.width);
+        c.getContext('2d').drawImage(bg.image, 0, 0, c.width, c.height); bg.image = c; bg.needsUpdate = true;
+      }
+      env.mapping = THREE.EquirectangularReflectionMapping;
+      env.wrapS = THREE.RepeatWrapping; env.minFilter = THREE.LinearFilter; env.magFilter = THREE.LinearFilter; env.generateMipmaps = false;
+      this.skyTex[k] = bg; this.envTex[k] = env; this._lastUsed[k] = this._clock || 0;
+      delete this._loading[k];
+      this._envTimer = 0; this._lastEnvKey = '';
+    }).catch((e) => { delete this._loading[k]; console.warn('sky load failed', k, e); });
+    return this._loading[k];
+  }
+
+  /** Load everything needed for a given hour (used before showing the game after a time jump). */
+  prepare(hour) {
+    const [a, b] = this._segment(((hour % 24) + 24) % 24);
+    return Promise.all([this.ensure(a), this.ensure(b)]);
+  }
+
+  _release(k) {
+    this.skyTex[k]?.dispose(); this.envTex[k]?.dispose();
+    delete this.skyTex[k]; delete this.envTex[k];
   }
 
   /** Sun azimuth (atan2(z,x)) along a consistent east->south->west arc. East = +X (over the ocean). */
@@ -204,7 +233,22 @@ export class Sky {
 
   update(dt, camera, force = false) {
     if (!this.cal) return;
-    const [ka, kb, f] = this._segment(this.hour);
+    let [ka, kb, f] = this._segment(this.hour);
+    // streaming: request current + upcoming skies, fall back to whatever is loaded meanwhile
+    const [na, nb] = this._segment((this.hour + 0.9) % 24);
+    for (const k of [ka, kb, na, nb]) if (!this.skyTex[k]) this.ensure(k);
+    if (!this.skyTex[kb] && this.skyTex[ka]) { kb = ka; }
+    if (!this.skyTex[ka] && this.skyTex[kb]) { ka = kb; }
+    if (!this.skyTex[ka]) { if (!this._last) return; [ka, kb, f] = this._last; }
+    this._last = [ka, kb, f];
+    this._clock = (this._clock || 0) + dt * 1000;
+    const now = this._clock;
+    for (const k of [ka, kb, na, nb]) this._lastUsed[k] = now;
+    this._gcT = (this._gcT || 0) + dt;
+    if (this._gcT > 8) {
+      this._gcT = 0;
+      for (const k of Object.keys(this.skyTex)) if (now - (this._lastUsed[k] || 0) > 20000) this._release(k);
+    }
     const A = this.cal[ka], B = this.cal[kb];
     const az = Sky.sunAzimuth(this.hour);
     const isNight = this.hour < 6.0 || this.hour > 20.2;

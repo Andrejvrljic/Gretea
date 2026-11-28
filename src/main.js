@@ -16,13 +16,15 @@ async function boot() {
   if (firstRun && !q.get('preset')) settings.applyPreset(autoDetectPreset(engine.renderer));
   if ('ontouchstart' in window) document.body.classList.add('touch-on');
   const assets = new Assets(engine.renderer);
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  if (mobile || settings.get('preset') === 'low') assets.texDir = 'tex1k';
 
   if (q.get('test')) return devTest(engine, assets, physics, settings);
 
   const game = new Game(engine, settings, physics, assets);
   window.__game = game; window.__engine = engine;
   await game.load();
-  if (q.get('autostart')) game.startGame(false);
+  if (q.get('autostart')) await game.startGame(false);
   if (q.get('hour')) game.sky.setHour(+q.get('hour'));
   let last = performance.now(), frames = 0;
   const maxFrames = q.get('frames') ? +q.get('frames') : -1;
@@ -43,7 +45,10 @@ async function boot() {
     const now = performance.now(); const raw = (now - last) / 1000; const dt = Math.min(raw, 0.1); last = now;
     if (!q.get('frames')) adapt(raw);
     game.update(q.get('frames') ? 1 / 30 : dt);
-    engine.render(dt); frames++;
+    // while paused the scene is frozen: draw it once and then stop rendering (saves battery and heat)
+    if (game.mode === 'paused') game.pausedFrames = (game.pausedFrames || 0) + 1; else game.pausedFrames = 0;
+    if (game.pausedFrames < 3) engine.render(dt);
+    frames++;
     if (frames === maxFrames) { window.__ready = true; return; }
     requestAnimationFrame(loop);
   };

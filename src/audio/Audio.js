@@ -22,6 +22,10 @@ export class Audio {
     this.applyVolumes();
     this.settings.onChange(() => this.applyVolumes());
     this.ready = true;
+    // stop all synthesis while the page/app is in the background
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.ctx.suspend(); else if (this.ctx.state === 'suspended') this.ctx.resume();
+    });
   }
 
   applyVolumes() {

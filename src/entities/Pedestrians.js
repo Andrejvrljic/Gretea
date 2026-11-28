@@ -18,23 +18,30 @@ export class Pedestrians {
   }
 
   /** Pre-create a pool of characters (cloning skinned meshes is slow, so do it at load). */
+  /**
+   * Characters are created lazily (one per frame at most) the first time they are needed, instead of
+   * cloning the whole crowd during loading. A handful is prepared up front so the street is not empty.
+   */
   async init(onProgress) {
+    this.capacity = this.max + 6; this.created = 0;
+    for (let i = 0; i < Math.min(6, this.capacity); i++) { this._create(); onProgress?.(i / 6); await new Promise((r) => setTimeout(r, 0)); }
+  }
+
+  _create() {
     const lib = this.game.characters;
-    for (let i = 0; i < this.max + 6; i++) {
-      const key = CIVIL[i % CIVIL.length];
-      if (!lib.models[key]) continue;
-      const c = lib.create(key, { seed: 1000 + i, variation: true });
-      c.root.visible = false;
-      this.game.engine.scene.add(c.root);
-      this.pool.push({ char: c, anim: new AnimState(c), id: i });
-      if (i % 4 === 0) { onProgress?.(i / (this.max + 6)); await new Promise((r) => setTimeout(r, 0)); }
-    }
+    const i = this.created++;
+    const key = CIVIL[i % CIVIL.length];
+    if (!lib.models[key]) return;
+    const c = lib.create(key, { seed: 1000 + i, variation: true });
+    c.root.visible = false;
+    this.game.engine.scene.add(c.root);
+    this.pool.push({ char: c, anim: new AnimState(c), id: i });
   }
 
   get count() { return this.active.length; }
 
   _spawn(p) {
-    if (!this.pool.length) return;
+    if (!this.pool.length) { if (this.created < this.capacity && !this._createdThisFrame) { this._create(); this._createdThisFrame = true; } if (!this.pool.length) return; }
     const b = this.layout.blocks[Math.floor(this.r() * this.layout.blocks.length)];
     const loop = this.layout.walkLoops[b.bj * (N_ROADS - 1) + b.bi];
     const edge = Math.floor(this.r() * 4), t = this.r();
@@ -110,6 +117,7 @@ export class Pedestrians {
 
   update(dt) {
     const game = this.game, p = game.player.position, cam = game.engine.camera.position;
+    this._createdThisFrame = false;
     if (this.active.length < this.max) for (let k = 0; k < 3; k++) this._spawn(p);
     const lights = game.city.trafficLights;
     const night = game.sky.nightFactor;

@@ -124,5 +124,6 @@ export class Vehicle {
     this.phys.dispose();
     this.root.removeFromParent();
     this.root.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    this.model.paint?.dispose(); this.model.lights?.material?.dispose();
   }
 }

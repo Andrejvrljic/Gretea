@@ -21,6 +21,8 @@ export class Assets {
     this.total = 0; this.done = 0;
     this.onProgress = null;
     this.maxAniso = renderer.capabilities.getMaxAnisotropy();
+    // phones / low preset get 1K surface textures (a quarter of the video memory, no visible difference on small screens)
+    this.texDir = 'tex';
   }
 
   _track(promise, weight = 1) {
@@ -43,11 +45,12 @@ export class Assets {
   }
 
   /** Loads a Poly Haven style PBR set: diff (sRGB), nor (GL), arm (AO/Rough/Metal). */
-  async pbr(name) {
+  async pbr(name, { arm: withArm = true } = {}) {
     const [map, normalMap, arm] = await Promise.all([
-      this.texture(`tex/${name}_diff.jpg`), this.texture(`tex/${name}_nor.jpg`, { srgb: false }), this.texture(`tex/${name}_arm.jpg`, { srgb: false }),
+      this.texture(`${this.texDir}/${name}_diff.jpg`), this.texture(`${this.texDir}/${name}_nor.jpg`, { srgb: false }),
+      withArm ? this.texture(`${this.texDir}/${name}_arm.jpg`, { srgb: false }) : Promise.resolve(null),
     ]);
-    return { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm };
+    return arm ? { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm } : { map, normalMap };
   }
 
   model(path) {

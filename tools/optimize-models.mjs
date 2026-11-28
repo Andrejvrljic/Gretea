@@ -18,7 +18,7 @@ for (const [name, [ratio, error]] of Object.entries(spec)) {
   const doc = await io.read(`${src}/${name}/${name}.gltf`);
   await doc.transform(dedup(), flatten(), join(), weld({}),
     ...(ratio < 1 ? [simplify({ simplifier: MeshoptSimplifier, ratio, error, lockBorder: false })] : []),
-    prune(), textureCompress({ encoder: sharp, targetFormat: 'jpeg', resize: [1024, 1024], quality: 85 }));
+    prune(), textureCompress({ encoder: sharp, targetFormat: 'jpeg', resize: [512, 512], quality: 85 }));
   // normal/ARM maps stay JPEG; fine for props.
   await io.write(`${out}/${name}.glb`, doc);
   let tris = 0; for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) tris += (p.getIndices()?.getCount() ?? 0) / 3;

@@ -1,0 +1,276 @@
+import * as THREE from 'three';
+import { RAPIER, GROUP, groups } from '../physics/Physics.js';
+import { AnimState, CHARACTER_DEFS } from '../entities/Characters.js';
+import { VEHICLE_SPECS } from '../entities/VehiclePhysics.js';
+import { makeCanvas, canvasTexture, clamp, lerp, angleDiff } from '../core/utils.js';
+
+const SEND_HZ = 10;
+const DELAY = 0.12;          // interpolation delay (s)
+const F_BRAKE = 1, F_SIREN = 2, F_LIGHTS = 4, F_REVERSE = 8;
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function nameTag(text) {
+  const c = makeCanvas(256, 64), g = c.getContext('2d');
+  g.font = '700 30px Inter, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(250, g.measureText(text).width + 28);
+  g.fillStyle = 'rgba(10,6,20,0.72)'; g.beginPath(); g.roundRect((256 - w) / 2, 10, w, 44, 22); g.fill();
+  g.fillStyle = '#ffffff'; g.fillText(text, 128, 33);
+  const m = new THREE.SpriteMaterial({ map: canvasTexture(c, { mipmaps: false }), depthWrite: false, transparent: true, fog: false });
+  const s = new THREE.Sprite(m); s.scale.set(1.6, 0.4, 1); s.renderOrder = 20;
+  return s;
+}
+
+/** A remote player: animated character on foot, or a (kinematic) car. */
+class Remote {
+  constructor(mp, id, name, charKey) {
+    this.mp = mp; this.id = id; this.name = name; this.charKey = charKey;
+    this.buf = []; this.pos = new THREE.Vector3(); this.heading = 0; this.speed = 0; this.vel = new THREE.Vector3();
+    this.tag = nameTag(name); mp.game.engine.scene.add(this.tag);
+    this.avatar = null; this.car = null; this.wheelSpin = 0;
+  }
+
+  _ensureAvatar() {
+    const lib = this.mp.game.characters;
+    const key = lib.models[this.charKey] ? this.charKey : 'man_beard';
+    if (this.avatar && this.avatar.key === key) return;
+    this._disposeAvatar();
+    const c = lib.create(key, { seed: 5000 + this.id.charCodeAt(0), variation: false });
+    this.avatar = c; this.anim = new AnimState(c); this.anim.play('idle', 0);
+    this.mp.game.engine.scene.add(c.root);
+  }
+  _disposeAvatar() { if (this.avatar) { this.avatar.root.removeFromParent(); this.avatar = null; } }
+
+  _ensureCar(type, color) {
+    if (this.car && this.car.type === type) { if (this.car.color !== color && this.car.model.paint) { this.car.model.paint.color.set(color); this.car.color = color; } return; }
+    this._disposeCar();
+    const spec = VEHICLE_SPECS[type]; if (!spec) return;
+    const g = this.mp.game, model = g.vehicles.build(type, color);
+    const root = new THREE.Group(); root.name = 'remote-' + type;
+    const rideOffset = -(spec.wheelRadius + spec.susp.rest * 0.62 - 0.05);
+    model.shell.position.y = rideOffset; root.add(model.shell);
+    const wb = spec.wheelBase / 2, tr = spec.track / 2, wy = 0.05 - spec.susp.rest * 0.62;
+    const wpos = [[tr, wy, wb], [-tr, wy, wb], [tr, wy, -wb], [-tr, wy, -wb]];
+    model.wheels.forEach((w, i) => { w.position.set(...wpos[i]); root.add(w); });
+    g.engine.scene.add(root);
+    // kinematic stand-in so local cars and the local player collide with remote cars
+    const W = g.physics.world;
+    const body = W.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(this.pos.x, this.pos.y, this.pos.z));
+    const [hx, hy, hz] = spec.halfExtents;
+    W.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(0, hy * 0.6, 0).setCollisionGroups(groups(GROUP.VEHICLE, 0xffff)), body);
+    this.car = { type, color, model, root, body, spec };
+  }
+  _disposeCar() {
+    if (!this.car) return;
+    this.car.root.removeFromParent();
+    this.car.model.paint?.dispose(); this.car.model.lights?.material?.dispose();
+    this.mp.game.physics.world.removeRigidBody(this.car.body);
+    this.car = null;
+  }
+
+  push(s, t) {
+    this.buf.push({ ...s, t }); // t = receive time (the message also has a type field "t")
+    if (this.buf.length > 30) this.buf.shift();
+  }
+
+  /** Interpolated state at render time (t - DELAY). */
+  _sample(now) {
+    const tt = now - DELAY, b = this.buf;
+    if (!b.length) return null;
+    if (tt <= b[0].t) return b[0];
+    for (let i = b.length - 1; i >= 0; i--) {
+      if (b[i].t <= tt) {
+        const a = b[i], c = b[i + 1];
+        if (!c) {
+          // short extrapolation using the last velocity
+          const dt = Math.min(0.25, tt - a.t), prev = b[i - 1];
+          if (!prev) return a;
+          const k = dt / Math.max(1e-3, a.t - prev.t);
+          return { ...a, x: a.x + (a.x - prev.x) * k, y: a.y + (a.y - prev.y) * k, z: a.z + (a.z - prev.z) * k };
+        }
+        const f = clamp((tt - a.t) / Math.max(1e-3, c.t - a.t), 0, 1);
+        const out = { ...c, x: lerp(a.x, c.x, f), y: lerp(a.y, c.y, f), z: lerp(a.z, c.z, f), h: a.h + angleDiff(a.h, c.h) * f, sp: lerp(a.sp, c.sp, f) };
+        if (a.q && c.q) { _q.fromArray(a.q); _q2.fromArray(c.q); _q.slerp(_q2, f); out.q = _q.toArray(); }
+        return out;
+      }
+    }
+    return b[0];
+  }
+
+  update(dt, now, camPos) {
+    const s = this._sample(now);
+    if (!s) { this.tag.visible = false; return; }
+    const prev = this.pos.clone();
+    this.pos.set(s.x, s.y, s.z); this.heading = s.h; this.speed = s.sp || 0;
+    this.vel.copy(this.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
+    const dist = this.pos.distanceTo(camPos);
+    if (s.v) {
+      this._ensureCar(s.v, s.c ?? 0xcccccc);
+      const c = this.car; if (!c) return;
+      c.root.position.copy(this.pos);
+      if (s.q) c.root.quaternion.fromArray(s.q); else c.root.rotation.set(0, s.h, 0);
+      c.body.setNextKinematicTranslation(this.pos); c.body.setNextKinematicRotation(c.root.quaternion);
+      // wheels spin with speed
+      this.wheelSpin += (this.speed / c.spec.wheelRadius) * dt * (s.f & F_REVERSE ? -1 : 1);
+      c.model.wheels.forEach((w, i) => { _e.set(this.wheelSpin, 0, 0, 'YXZ'); w.quaternion.setFromEuler(_e); });
+      const L = c.model.lights, night = this.mp.game.sky.nightFactor;
+      const lit = (s.f & F_LIGHTS) || night > 0.4;
+      L.head.color.setRGB(lit ? 12 : 0.85, lit ? 11.5 : 0.85, lit ? 10 : 0.8);
+      const brake = s.f & F_BRAKE, tb = lit ? 1.4 : 0.35;
+      L.tail.color.setRGB(brake ? 9 : tb, brake ? 0.2 : tb * 0.05, brake ? 0.15 : tb * 0.04);
+      const ph = Math.floor(now * 6) % 2, sir = s.f & F_SIREN;
+      L.sirenR.color.setRGB(sir && ph ? 14 : 0.3, 0.05, 0.05); L.sirenB.color.setRGB(0.05, 0.05, sir && !ph ? 14 : 0.3);
+      c.root.visible = dist < 520;
+      if (this.avatar) this.avatar.root.visible = false;
+      this.tag.position.set(this.pos.x, this.pos.y + c.spec.halfExtents[1] * 2 + 1.4, this.pos.z);
+    } else {
+      this._disposeCar();
+      this._ensureAvatar();
+      const a = this.avatar;
+      a.root.visible = dist < 200;
+      a.root.position.copy(this.pos); a.root.rotation.set(0, this.heading, 0);
+      const sp = this.speed;
+      if (sp < 0.3) this.anim.play('idle', 0.25);
+      else if (sp < 2.6) this.anim.play('walk', 0.25, sp / 1.45);
+      else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.45));
+      if (a.root.visible) a.mixer.update(dt);
+      this.tag.position.set(this.pos.x, this.pos.y + 2.2, this.pos.z);
+    }
+    this.tag.visible = dist < 250;
+    const sc = clamp(dist * 0.045, 0.9, 6);
+    this.tag.scale.set(1.6 * sc, 0.4 * sc, 1);
+  }
+
+  /** Duck-typed vehicle facade so pedestrians react to remote cars too. */
+  get asVehicle() {
+    if (!this.car) return null;
+    const self = this, c = this.car;
+    return {
+      position: this.pos, spec: c.spec, root: c.root, get speed() { return self.speed; },
+      forward: (out = new THREE.Vector3()) => out.set(0, 0, 1).applyQuaternion(c.root.quaternion),
+      body: { linvel: () => ({ x: self.vel.x, y: self.vel.y, z: self.vel.z }) },
+    };
+  }
+
+  dispose() { this._disposeCar(); this._disposeAvatar(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
+}
+
+/** Client side of the multiplayer room. */
+export class Multiplayer {
+  constructor(game) {
+    this.game = game; this.api = game.api;
+    this.remotes = new Map(); this.ws = null; this.status = 'offline';
+    this.sendT = 0; this.lastSent = ''; this.retry = 0; this.wanted = false; this.me = null;
+  }
+
+  get count() { return this.remotes.size + (this.status === 'online' ? 1 : 0); }
+
+  connect() {
+    if (!this.api.online || !this.api.loggedIn) { this.status = 'offline'; return; }
+    this.wanted = true;
+    if (this.ws && this.ws.readyState <= 1) return;
+    this.status = 'connecting';
+    let ws;
+    try { ws = new WebSocket(this.api.wsUrl(), ['nc', this.api.token]); } catch { this._scheduleRetry(); return; }
+    this.ws = ws;
+    ws.onopen = () => { this.status = 'online'; this.retry = 0; this.game.hud?.notify('<b>Online:</b> mit dem Multiplayer-Server verbunden.'); this._pingT = setInterval(() => { try { ws.send('{"t":"ping"}'); } catch { /* ignore */ } }, 25000); };
+    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } this._onMessage(m); };
+    ws.onclose = (e) => {
+      clearInterval(this._pingT);
+      this._clearRemotes();
+      if (this.ws === ws) this.ws = null;
+      if (e.code === 4000) { this.status = 'replaced'; this.game.hud?.notify('Du hast dich auf einem anderen Gerät angemeldet.'); return; }
+      this.status = 'offline';
+      if (this.wanted) this._scheduleRetry();
+    };
+    ws.onerror = () => { /* onclose follows */ };
+  }
+
+  _scheduleRetry() {
+    clearTimeout(this._rt);
+    const delay = Math.min(30000, 1000 * 2 ** this.retry++);
+    this._rt = setTimeout(() => { if (this.wanted) this.connect(); }, delay);
+  }
+
+  disconnect() {
+    this.wanted = false; clearTimeout(this._rt); clearInterval(this._pingT);
+    if (this.ws) { try { this.ws.close(1000, 'leave'); } catch { /* ignore */ } this.ws = null; }
+    this._clearRemotes(); this.status = 'offline';
+  }
+
+  _clearRemotes() { for (const r of this.remotes.values()) r.dispose(); this.remotes.clear(); }
+
+  _remote(id, name, charKey) {
+    let r = this.remotes.get(id);
+    if (!r) { r = new Remote(this, id, name || 'Spieler', charKey); this.remotes.set(id, r); }
+    else if (charKey && charKey !== r.charKey) { r.charKey = charKey; }
+    return r;
+  }
+
+  _onMessage(m) {
+    const now = performance.now() / 1000;
+    switch (m.t) {
+      case 'welcome':
+        this.me = m.you;
+        for (const p of m.players) { const r = this._remote(p.id, p.name, p.char); if (p.s) r.push(p.s, now); }
+        break;
+      case 'join': {
+        const isNew = !this.remotes.has(m.id);
+        this._remote(m.id, m.name, m.char);
+        if (isNew) this.game.hud?.notify(`<b>${esc(m.name)}</b> ist jetzt in Port Solana.`, 3500);
+        break;
+      }
+      case 'leave': {
+        const r = this.remotes.get(m.id);
+        if (r) { this.game.hud?.notify(`${esc(r.name)} hat das Spiel verlassen.`, 3000); r.dispose(); this.remotes.delete(m.id); }
+        break;
+      }
+      case 's': { const r = this.remotes.get(m.id) || this._remote(m.id, '…', 'man_beard'); r.push(m, now); break; }
+      case 'chat': this.game.hud?.chatMessage(m.name, m.m, m.id === this.me); break;
+      default: break;
+    }
+  }
+
+  sendChat(text) { if (this.ws?.readyState === 1 && text.trim()) this.ws.send(JSON.stringify({ t: 'chat', m: text.slice(0, 140) })); }
+  sendChar(char) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'char', char })); }
+
+  update(dt) {
+    const now = performance.now() / 1000;
+    const camPos = this.game.engine.camera.position;
+    for (const r of this.remotes.values()) r.update(dt, now, camPos);
+    if (this.ws?.readyState !== 1) return;
+    // own state ~10 Hz (and at least once per second while idle)
+    this.sendT -= dt;
+    if (this.sendT > 0) return;
+    this.sendT = 1 / SEND_HZ;
+    const p = this.game.player, v = p.vehicle;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const s = { t: 's' };
+    if (v) {
+      s.x = r2(v.position.x); s.y = r2(v.position.y); s.z = r2(v.position.z);
+      s.h = r2(Math.atan2(v.forward().x, v.forward().z)); s.sp = r2(Math.abs(v.forwardSpeed));
+      s.q = [v.quaternion.x, v.quaternion.y, v.quaternion.z, v.quaternion.w].map((x) => Math.round(x * 1000) / 1000);
+      s.v = v.type; s.c = typeof v.color === 'number' ? v.color : 0xcccccc;
+      s.f = (v.phys.input.brake > 0.1 && !v.phys.reverse ? F_BRAKE : 0) | (v.siren ? F_SIREN : 0) | (v.lightsOn ? F_LIGHTS : 0) | (v.phys.reverse ? F_REVERSE : 0);
+    } else {
+      s.x = r2(p.position.x); s.y = r2(p.position.y); s.z = r2(p.position.z); s.h = r2(p.heading); s.sp = r2(p.speed || 0); s.f = 0;
+    }
+    const key = JSON.stringify(s);
+    if (key === this.lastSent && (this._idleT = (this._idleT || 0) + 1 / SEND_HZ) < 1) return;
+    this._idleT = 0; this.lastSent = key;
+    try { this.ws.send(key); } catch { /* reconnect handles it */ }
+  }
+
+  blips() {
+    const out = [];
+    for (const r of this.remotes.values()) if (r.buf.length) out.push({ x: r.pos.x, z: r.pos.z, color: '#3de0ff', size: 6, edge: true, name: r.name });
+    return out;
+  }
+
+  /** Remote cars as vehicle-like objects (for pedestrian reactions). */
+  vehicles() { const out = []; for (const r of this.remotes.values()) { const v = r.asVehicle; if (v) out.push(v); } return out; }
+
+  playerNames() { return [...this.remotes.values()].map((r) => r.name); }
+}
+
+export function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+export { CHARACTER_DEFS };

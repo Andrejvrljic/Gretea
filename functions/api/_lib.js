@@ -23,13 +23,57 @@ export function cleanName(name) {
   return n || 'Player';
 }
 
-/** Resolve the authenticated player from the bearer token (or null). */
-export async function authPlayer(request, env) {
+export const SESSION_DAYS = 30;
+export const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
+
+/** Bearer token from the Authorization header (or a WebSocket sub-protocol "nc, <token>"). */
+export function bearer(request) {
   const h = request.headers.get('authorization') || '';
-  const m = h.match(/^Bearer ([0-9a-f]{64})$/i);
-  if (!m || !env.DB) return null;
-  const hash = await sha256(m[1]);
-  return env.DB.prepare('SELECT id, name FROM players WHERE token_hash = ?').bind(hash).first();
+  let m = h.match(/^Bearer ([0-9a-f]{64})$/i);
+  if (m) return m[1];
+  const proto = request.headers.get('sec-websocket-protocol') || '';
+  m = proto.match(/(?:^|,\s*)([0-9a-f]{64})(?:\s*,|$)/i);
+  return m ? m[1] : null;
+}
+
+/** Resolve the logged-in player from the session token (or null). */
+export async function authPlayer(request, env) {
+  const tok = bearer(request);
+  if (!tok || !env.DB) return null;
+  const hash = await sha256(tok);
+  return env.DB.prepare(`SELECT p.id AS id, p.name AS name, p.username AS username, p.char_key AS charKey
+    FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = ? AND s.expires_at > ?`).bind(hash, Date.now()).first();
+}
+
+/** PBKDF2-SHA256 password hash (hex). Iterations kept moderate for the Workers CPU budget. */
+export async function hashPassword(password, saltHex, iterations = 25000) {
+  const salt = new Uint8Array(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function randomHex(bytes = 16) {
+  const b = new Uint8Array(bytes); crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** Constant-time string comparison. */
+export function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+/** Creates a new login session and returns the (plain) token. */
+export async function createSession(env, playerId) {
+  const token = randomToken();
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO sessions (token_hash, player_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .bind(await sha256(token), playerId, now, now + SESSION_DAYS * 86400000).run();
+  // housekeeping: drop expired sessions of this player
+  await env.DB.prepare('DELETE FROM sessions WHERE player_id = ? AND expires_at < ?').bind(playerId, now).run();
+  return token;
 }
 
 export async function readJson(request, maxBytes = 32768) {

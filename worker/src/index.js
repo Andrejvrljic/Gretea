@@ -1,0 +1,100 @@
+import { DurableObject } from 'cloudflare:workers';
+
+/**
+ * NEON COAST multiplayer room (Cloudflare Durable Object, WebSocket Hibernation API).
+ * The Pages Function /api/mp authenticates the player and forwards the WebSocket here with
+ * X-Player-Id / X-Player-Name / X-Player-Char headers. The room relays compact state snapshots
+ * (~10 Hz per player), join/leave events and chat messages to everybody else in the room.
+ */
+const MAX_PLAYERS = 64;
+const MAX_MSG = 1024;           // bytes
+const MAX_RATE = 30;            // messages per second per player
+const CHARS = /^[a-z_]{3,24}$/;
+
+export class GameRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    // keep-alive pings are answered by the runtime without waking the object
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith('/count')) {
+      const players = this.ctx.getWebSockets().map((w) => w.deserializeAttachment()?.name).filter(Boolean);
+      return Response.json({ online: players.length, players });
+    }
+    if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+    const id = request.headers.get('X-Player-Id');
+    const name = (request.headers.get('X-Player-Name') || 'Player').slice(0, 24);
+    const charKey = CHARS.test(request.headers.get('X-Player-Char') || '') ? request.headers.get('X-Player-Char') : 'man_beard';
+    if (!id) return new Response('missing player', { status: 400 });
+    // one connection per account: a new login replaces the old one
+    for (const old of this.ctx.getWebSockets(id)) { try { old.close(4000, 'replaced'); } catch { /* ignore */ } }
+    if (this.ctx.getWebSockets().length >= MAX_PLAYERS) return new Response('room full', { status: 503 });
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, [id]);
+    server.serializeAttachment({ id, name, char: charKey, s: null, win: 0, n: 0 });
+    const others = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === server) continue;
+      const a = ws.deserializeAttachment(); if (a) others.push({ id: a.id, name: a.name, char: a.char, s: a.s });
+    }
+    server.send(JSON.stringify({ t: 'welcome', you: id, players: others }));
+    this.broadcast({ t: 'join', id, name, char: charKey }, server);
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'nc' } });
+  }
+
+  broadcast(msg, except) {
+    const data = typeof msg === 'string' ? msg : JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
+      try { ws.send(data); } catch { /* socket closing */ }
+    }
+  }
+
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string' || raw.length > MAX_MSG) return;
+    const a = ws.deserializeAttachment(); if (!a) return;
+    // simple rate limit (per second window)
+    const sec = Math.floor(Date.now() / 1000);
+    if (a.win !== sec) { a.win = sec; a.n = 0; }
+    if (++a.n > MAX_RATE) return;
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === 's') {
+      // state snapshot: only whitelisted numeric fields are relayed
+      const num = (v, lim = 1e5) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < lim ? Math.round(v * 100) / 100 : 0);
+      const s = { x: num(m.x), y: num(m.y), z: num(m.z), h: num(m.h, 10), sp: num(m.sp, 200), f: num(m.f, 1024) | 0 };
+      if (Array.isArray(m.q) && m.q.length === 4) s.q = m.q.map((v) => num(v, 2));
+      if (typeof m.v === 'string' && /^[a-z]{3,10}$/.test(m.v)) { s.v = m.v; s.c = num(m.c, 0x1000000) | 0; }
+      a.s = s; ws.serializeAttachment(a);
+      this.broadcast(JSON.stringify({ t: 's', id: a.id, ...s }), ws);
+    } else if (m.t === 'chat' && typeof m.m === 'string') {
+      const text = m.m.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140);
+      if (text) this.broadcast({ t: 'chat', id: a.id, name: a.name, m: text, at: Date.now() }); // incl. sender (echo)
+    } else if (m.t === 'char' && CHARS.test(m.char || '')) {
+      a.char = m.char; ws.serializeAttachment(a);
+      this.broadcast({ t: 'join', id: a.id, name: a.name, char: a.char }, ws);
+    } else if (m.t === 'emote' && typeof m.e === 'string' && /^[a-z]{2,12}$/.test(m.e)) {
+      this.broadcast({ t: 'emote', id: a.id, e: m.e }, ws);
+    }
+  }
+
+  async webSocketClose(ws, code) {
+    const a = ws.deserializeAttachment();
+    if (a) this.broadcast({ t: 'leave', id: a.id }, ws);
+    try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch { /* already closed */ }
+  }
+
+  async webSocketError(ws) {
+    const a = ws.deserializeAttachment();
+    if (a) this.broadcast({ t: 'leave', id: a.id }, ws);
+  }
+}
+
+/** The Worker itself only hosts the Durable Object; all public traffic goes through the Pages site. */
+export default {
+  async fetch() { return new Response('NEON COAST multiplayer – use the game site', { status: 404 }); },
+};

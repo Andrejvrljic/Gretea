@@ -9,3 +9,9 @@ database_name = "neon-coast-db"
 # The GitHub Action fills in the real id automatically (it creates the database if needed).
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# Multiplayer room hosted by the Worker in ./worker (deployed first by the GitHub Action)
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "GameRoom"
+script_name = "neon-coast-mp"

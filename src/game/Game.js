@@ -13,7 +13,8 @@ import { Ragdoll } from '../entities/Ragdoll.js';
 import { Missions } from '../gameplay/Missions.js';
 import { Audio } from '../audio/Audio.js';
 import { Api } from '../net/Api.js';
-import { HUD, Menu, LoadingScreen } from '../ui/UI.js';
+import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
+import { Multiplayer } from '../net/Multiplayer.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
 import { Smoke } from '../world/Particles.js';
@@ -81,18 +82,43 @@ export class Game {
     this._setupPhysicsEvents();
     this._spawnParked();
     await apiReady;
-    if (this.api.online && this.settings.get('playerName')) this.api.register(this.settings.get('playerName'));
-    this.savedGame = await this.api.loadGame();
+    this.mp = new Multiplayer(this);
     L.set(1, 'Bereit');
     culling.forceAll(this.engine.camera);
     // warm up shaders (all vehicle types, characters, rain, shadows) behind the loading screen
     L.set(0.99, 'Bereite Shader vor …');
     await this._warmup();
+    this.authDone = false;
     this.toMenu();
     L.hide();
+    this._authGate();
     this.input.onLockChange = (locked) => { if (!locked && this.mode === 'playing' && !this._ignoreUnlock) this.pause(); };
     this.engine.renderer.domElement.addEventListener('click', () => { if (this.mode === 'playing') this.input.lock(); });
   }
+
+  /**
+   * Login / registration before the main menu (the city flies by in the background).
+   * Without a reachable server the player may continue offline with local saves.
+   */
+  async _authGate() {
+    const api = this.api;
+    let user = null;
+    if (new URLSearchParams(location.search).get('autostart')) user = api.online ? await api.resume() : null;
+    else if (api.online) {
+      user = await api.resume();
+      if (!user) user = await new AuthScreen(api).done;
+    } else {
+      user = await new AuthScreen(api, { offline: true }).done;
+    }
+    if (user?.charKey && user.charKey !== this.settings.get('character')) this.settings.set('character', user.charKey);
+    this.savedGame = await api.loadGame();
+    this.authDone = true;
+    if (this.mode === 'menu') this.menu.showMain(!!this.savedGame);
+    if (user) this.hud.notify?.(`Willkommen zurück, <b>${user.username.replace(/</g, '&lt;')}</b>!`, 4000);
+    this._authResolve?.();
+  }
+  /** Resolves once login (or offline choice) is complete. */
+  authReady() { return this.authDone ? Promise.resolve() : new Promise((r) => { this._authResolve = r; }); }
 
   // ------------------------------------------------------------------ setup
   _setupLights() {
@@ -249,7 +275,8 @@ export class Game {
     this.mode = 'menu';
     this.touch?.show(false);
     this.hud.show(false);
-    this.menu.showMain(!!this.savedGame);
+    if (this.authDone) this.menu.showMain(!!this.savedGame);
+    this.mp?.disconnect();
     this.sky.setHour(18.4);
     this.cine = { t: 0, shot: 0 };
     this.input.unlock();
@@ -289,6 +316,7 @@ export class Game {
     this.mode = 'playing';
     this.input.lock();
     this.touch?.show(true);
+    this.mp.connect();
     this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
     this.hud.notify('Cyan-Marker = Straßenrennen · Orange = Kurierjobs · <kbd>M</kbd> Karte', 7000);
     this.lastSave = performance.now();
@@ -438,7 +466,8 @@ export class Game {
       this.traffic.update(dt);
       this.police.update(dt);
       this.peds.update(dt);
-      this.peds.checkVehicleHits(this.allVehicles());
+      this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
+      this.mp.update(dt);
       this._checkPlayerHit();
       this.player.update(dt);
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);
@@ -465,6 +494,7 @@ export class Game {
   _playerControls(dt) {
     const input = this.input, p = this.player;
     if (p.dead) return;
+    if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
       else if (!p.ragdoll) { const v = this.nearestEnterable(); if (v) this.enterVehicle(v); }
@@ -633,6 +663,7 @@ export class Game {
 
   blips() {
     const out = this.missions.blips();
+    for (const b of this.mp.blips()) out.push(b);
     for (const c of this.police.cars) out.push({ x: c.position.x, z: c.position.z, color: Math.floor(this.engine.time * 4) % 2 ? '#e33' : '#36f', size: 5, edge: this.police.wanted > 0 });
     if (this.player.vehicle) return out;
     return out;

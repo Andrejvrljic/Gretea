@@ -90,7 +90,7 @@ export class Input {
       case 'mission': return this.hit('KeyE') || padHit(1);
       case 'lights': return this.hit('KeyL');
       case 'siren': return this.hit('KeyG');
-      case 'phone': return this.hit('KeyT') || this.hit('ArrowUp') && false;
+      case 'chat': return this.hit('KeyT') || this.hit('KeyY');
       case 'lookBehind': return this.down('KeyX') || !!p?.buttons[4]?.pressed;
       default: return false;
     }

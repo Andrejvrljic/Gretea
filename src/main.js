@@ -24,7 +24,7 @@ async function boot() {
   const game = new Game(engine, settings, physics, assets);
   window.__game = game; window.__engine = engine;
   await game.load();
-  if (q.get('autostart')) await game.startGame(false);
+  if (q.get('autostart')) { await game.authReady(); await game.startGame(false); }
   if (q.get('hour')) game.sky.setHour(+q.get('hour'));
   let last = performance.now(), frames = 0;
   const maxFrames = q.get('frames') ? +q.get('frames') : -1;

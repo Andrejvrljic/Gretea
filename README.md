@@ -20,7 +20,9 @@ und Cloud-Spielständen. Gebaut mit **three.js** (WebGL2) und der Physik-Engine 
 | **Physik** | Rapier-Raycast-Fahrwerk mit Federung, Reifenhaftung, Automatikgetriebe und Drehmomentkurve, Luftwiderstand, Abtrieb, Handbremsen-Drift, Bordsteine, Sprungrampen, Schaden; Character-Controller mit Autostep; Ragdolls aus 11 Körpern mit Gelenken |
 | **Fahrzeuge** | 8 Typen: Sportwagen, Elektro-Concept, Limousine, Taxi, Polizei, SUV, Pickup, Van |
 | **Gameplay** | Autos klauen, Fahndungslevel (1–5 Sterne) mit Polizei-KI, Festnahme/Wasted, 3 Straßenrennen, Kurierjobs mit GPS, 25 Sammelobjekte, Geld, Stunt-Sprünge, Lackiererei, prozedurales Radio (3 Sender) |
-| **Datenbank** | Cloudflare D1: Spieler, Cloud-Spielstände, Bestenliste, Statistiken; lokaler Fallback offline |
+| **Konten** | Registrierung & Anmeldung (Benutzername + Passwort, PBKDF2-Hash, Sitzungen, Sperre nach Fehlversuchen) |
+| **Multiplayer** | Cloudflare Durable Object + WebSockets: andere Spieler live zu Fuß und im Auto, Namensschilder, Minikarte, Chat (`T`) |
+| **Datenbank** | Cloudflare D1: Konten, Sitzungen, Cloud-Spielstände, Bestenliste, Statistiken; lokaler Fallback offline |
 
 ## Steuerung
 
@@ -36,12 +38,14 @@ npm run dev          # http://localhost:5173 (ohne API: Spielstände lokal)
 npm run build        # Produktions-Build nach ./dist
 ```
 
-API und Datenbank lokal (Cloudflare-Laufzeit):
+API, Datenbank und Multiplayer lokal (Cloudflare-Laufzeit):
 
 ```bash
 npm run build
 npx wrangler d1 migrations apply neon-coast-db --local
-npx wrangler pages dev dist      # http://localhost:8788 inkl. /api
+(cd worker && npx wrangler dev --port 8787)   # Multiplayer-Server (Durable Object)
+npx wrangler pages dev dist                   # http://localhost:8788 inkl. /api
+node tools/mp-test.mjs                        # Backend-Test: Konten + 2 Multiplayer-Clients
 ```
 
 ## Deployment über GitHub → Cloudflare
@@ -51,14 +55,15 @@ Der Workflow `.github/workflows/deploy.yml` baut bei jedem Push. Damit er auch d
 
 | Secret | Woher |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare Dashboard → *My Profile → API Tokens → Create Token*. Berechtigungen: **Account · Cloudflare Pages · Edit** und **Account · D1 · Edit** |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare Dashboard → *My Profile → API Tokens → Create Token*. Berechtigungen: **Account · Cloudflare Pages · Edit**, **Account · D1 · Edit** und für den Multiplayer **Account · Workers Scripts · Edit** |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Dashboard → rechte Seitenleiste auf der Übersichtsseite (*Account ID*) |
 
 Danach erledigt der Workflow alles automatisch:
 1. legt die D1-Datenbank `neon-coast-db` an (falls nicht vorhanden) und trägt ihre ID ein,
 2. spielt die Migrationen aus `migrations/` ein,
-3. legt das Pages-Projekt `neon-coast` an,
-4. deployt das Spiel. Der Default-Branch geht in die Produktion, andere Branches werden Preview-Deployments.
+3. veröffentlicht den Multiplayer-Server (Worker `neon-coast-mp` mit Durable Object, Ordner `worker/`),
+4. legt das Pages-Projekt `neon-coast` an,
+5. deployt das Spiel. Der Default-Branch geht in die Produktion, andere Branches werden Preview-Deployments.
 
 Die URL erscheint im Workflow-Log, z. B. `https://neon-coast.pages.dev`.
 
@@ -67,13 +72,16 @@ Die URL erscheint im Workflow-Log, z. B. `https://neon-coast.pages.dev`.
 | Methode | Pfad | Zweck |
 |---|---|---|
 | GET | `/api/health` | Status und Datenbank-Check |
-| POST | `/api/players` | anonymen Spieler registrieren oder umbenennen (gibt einmalig ein geheimes Token zurück) |
+| POST | `/api/auth/register` · `/api/auth/login` · `/api/auth/logout` | Konto anlegen, anmelden, abmelden (Sitzungstoken, 30 Tage) |
+| GET | `/api/auth/me` | angemeldeter Spieler |
+| GET (WebSocket) | `/api/mp` | Multiplayer-Raum (Durable Object `GameRoom`) |
+| GET | `/api/online` | Spieler online |
 | GET/PUT | `/api/save/:id` | Cloud-Spielstand laden und speichern (nur mit Token) |
 | GET/POST | `/api/leaderboard` | Bestzeiten je Rennen (Plausibilitätsprüfung) |
 | GET | `/api/stats` | globale Zahlen |
 | POST | `/api/events` | Gameplay-Telemetrie (Whitelist) |
 
-Tokens werden nur als SHA-256-Hash gespeichert.
+Passwörter werden mit PBKDF2-SHA256 und Salt gehasht, Sitzungstokens nur als SHA-256-Hash gespeichert.
 
 ## Projektstruktur
 

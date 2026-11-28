@@ -2,6 +2,7 @@ import { Minimap } from './Minimap.js';
 import { formatMoney, formatTime } from '../core/utils.js';
 import { PRESETS } from '../core/Settings.js';
 import { CHARACTER_DEFS } from '../entities/Characters.js';
+import { esc } from '../net/Multiplayer.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const LOGO = `<div class="logo"><div class="l1">NEON COAST</div><div class="l2">Port Solana</div><div class="sub">Open World · Physics · Day &amp; Night</div></div>`;
@@ -26,6 +27,59 @@ export class LoadingScreen {
   hide() { this.el.style.opacity = 0; setTimeout(() => this.el.remove(), 900); }
 }
 
+/** Login / registration screen shown before the main menu. Resolves with the user (or null = offline). */
+export class AuthScreen {
+  constructor(api, { offline = false } = {}) {
+    this.api = api;
+    this.el = h(`<div id="auth" class="interactive"><div class="left">${LOGO}</div>
+      <div class="panel auth-panel">
+        <div class="tabs"><button class="tab sel" data-t="login">Anmelden</button><button class="tab" data-t="register">Registrieren</button></div>
+        <form autocomplete="on">
+          <label>Benutzername<input name="username" autocomplete="username" maxlength="20" required pattern="[A-Za-z0-9_]{3,20}" placeholder="z. B. sunset_rider"></label>
+          <label>Passwort<input name="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" required placeholder="mindestens 6 Zeichen"></label>
+          <label class="reg hidden">Passwort wiederholen<input name="password2" type="password" autocomplete="new-password" maxlength="128"></label>
+          <div class="err"></div>
+          <div class="btn-row"><button class="btn" type="submit">Anmelden</button></div>
+          <p class="hint-small reg hidden">Benutzername: 3–20 Zeichen (Buchstaben, Zahlen, _). Dein Name erscheint im Multiplayer und in der Bestenliste. Passwörter werden nur verschlüsselt (gehasht) gespeichert.</p>
+        </form>
+        <div class="offline ${offline ? '' : 'hidden'}"><p>Der Server ist gerade nicht erreichbar. Anmelden und Multiplayer sind deshalb nicht möglich.</p><button class="btn ghost" data-offline>Offline spielen</button></div>
+      </div></div>`);
+    document.getElementById('ui-root').appendChild(this.el);
+    this.mode = 'login';
+    const form = this.el.querySelector('form');
+    if (offline) form.classList.add('hidden');
+    this.el.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => this.setMode(b.dataset.t)));
+    this.done = new Promise((resolve) => {
+      this.el.querySelector('[data-offline]').addEventListener('click', () => { this.close(); resolve(null); });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = new FormData(form), u = String(f.get('username') || '').trim(), pw = String(f.get('password') || '');
+        const err = this.el.querySelector('.err'); err.textContent = '';
+        if (this.mode === 'register' && pw !== String(f.get('password2') || '')) { err.textContent = 'Die Passwörter stimmen nicht überein.'; return; }
+        const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Bitte warten …';
+        try {
+          const user = this.mode === 'login' ? await api.login(u, pw) : await api.register(u, pw, localStorage.getItem('neoncoast.settings.v1') ? JSON.parse(localStorage.getItem('neoncoast.settings.v1')).character : undefined);
+          this.close(); resolve(user);
+        } catch (ex) {
+          err.textContent = ex.offline ? 'Server nicht erreichbar – bitte später erneut versuchen.' : ex.message;
+          btn.disabled = false; btn.textContent = this.mode === 'login' ? 'Anmelden' : 'Konto erstellen';
+        }
+      });
+    });
+    setTimeout(() => this.el.querySelector('input[name=username]')?.focus(), 50);
+  }
+  setMode(m) {
+    this.mode = m;
+    this.el.querySelectorAll('.tab').forEach((b) => b.classList.toggle('sel', b.dataset.t === m));
+    this.el.querySelectorAll('.reg').forEach((x) => x.classList.toggle('hidden', m !== 'register'));
+    const pw = this.el.querySelector('input[name=password]'); pw.autocomplete = m === 'login' ? 'current-password' : 'new-password';
+    this.el.querySelector('input[name=password2]').required = m === 'register';
+    this.el.querySelector('[type=submit]').textContent = m === 'login' ? 'Anmelden' : 'Konto erstellen';
+    this.el.querySelector('.err').textContent = '';
+  }
+  close() { this.el.remove(); }
+}
+
 export class HUD {
   constructor(game) {
     this.game = game;
@@ -41,6 +95,8 @@ export class HUD {
       <div class="big"></div>
       <div class="radio"></div>
       <div class="fps hidden"></div>
+      <div class="online hidden"><span class="dot on"></span><span class="n">0</span> online</div>
+      <div class="chat"><div class="log"></div><input class="chat-in interactive hidden" maxlength="140" placeholder="Nachricht … (Enter senden, Esc abbrechen)"></div>
     </div>`);
     document.getElementById('ui-root').appendChild(this.el);
     this.$ = (s) => this.el.querySelector(s);
@@ -50,6 +106,39 @@ export class HUD {
     document.getElementById('ui-root').appendChild(this.bigMap);
   }
   show(v) { this.el.classList.toggle('hidden', !v); }
+
+  /** Chat line from the multiplayer room (text is escaped). */
+  chatMessage(name, text, mine) {
+    const log = this.$('.chat .log');
+    const d = document.createElement('div');
+    d.innerHTML = `<b style="color:${mine ? 'var(--orange)' : 'var(--cyan)'}">${esc(name)}:</b> ${esc(text)}`;
+    log.appendChild(d);
+    while (log.children.length > 7) log.firstChild.remove();
+    setTimeout(() => d.classList.add('old'), 15000);
+  }
+
+  /** Opens the chat input; resolves when sent or cancelled. */
+  openChat(onSend) {
+    const inp = this.$('.chat-in');
+    if (!inp.classList.contains('hidden')) return;
+    const g = this.game;
+    g.input.enabled = false; g.input.keys.clear();
+    g._ignoreUnlock = true; g.input.unlock();
+    inp.classList.remove('hidden'); inp.value = ''; this.$('.chat').classList.add('open');
+    setTimeout(() => inp.focus(), 0);
+    const close = () => {
+      inp.classList.add('hidden'); this.$('.chat').classList.remove('open'); inp.onkeydown = null; inp.blur();
+      g.input.enabled = true; g.input.keys.clear();
+      setTimeout(() => { g._ignoreUnlock = false; }, 300);
+      if (g.mode === 'playing') g.input.lock();
+    };
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { const t = inp.value.trim(); if (t) onSend(t); close(); }
+      if (e.key === 'Escape') close();
+    };
+  }
+  get chatOpen() { return !this.$('.chat-in').classList.contains('hidden'); }
 
   notify(html, ms = 4500) {
     const d = document.createElement('div'); d.innerHTML = html; this.$('.notify').appendChild(d);
@@ -98,6 +187,9 @@ export class HUD {
   _update(dt) {
     const g = this.game, p = g.player, st = g.state;
     this.$('.money').textContent = formatMoney(st.money);
+    const mp = g.mp, on = mp && mp.status === 'online';
+    this.$('.online').classList.toggle('hidden', !on);
+    if (on) this.$('.online .n').textContent = mp.count;
     const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this.$('.clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const w = g.police.wanted;
@@ -145,7 +237,7 @@ export class Menu {
         <button class="menu-btn" data-a="controls">Steuerung</button>
         <button class="menu-btn" data-a="credits">Credits</button>
       </nav>
-      <div class="footer"><span><span class="dot"></span><span class="net">Offline-Modus</span></span><span class="ver">v0.1</span></div>
+      <div class="footer"><span><span class="dot"></span><span class="net">Offline-Modus</span></span><span class="acct"></span><span class="ver">v0.2</span></div>
     </div></div>`);
     this.root.appendChild(this.el);
     this.panel = null;
@@ -167,6 +259,11 @@ export class Menu {
     const online = this.game.api.online;
     this.el.querySelector('.dot').classList.toggle('on', online);
     this.el.querySelector('.net').textContent = online ? 'Online · Cloudflare D1 verbunden' : 'Offline-Modus (lokale Spielstände)';
+    const acct = this.el.querySelector('.acct');
+    const u = this.game.api.user;
+    acct.innerHTML = u ? `Angemeldet als <b>${esc(u.username)}</b> · <a href="#" class="logout interactive" style="color:var(--cyan)">Abmelden</a>` : '';
+    acct.querySelector('.logout')?.addEventListener('click', async (e) => { e.preventDefault(); await this.game.api.logout(); location.reload(); });
+    this.game.api.onlinePlayers().then((r) => { if (r && r.multiplayer) this.el.querySelector('.net').textContent = `Online · ${r.online} Spieler in Port Solana`; });
   }
   hideMain() { this.el.classList.add('hidden'); this.closePanel(); }
   showPause(v) { this.pauseEl.classList.toggle('hidden', !v); if (!v) this.closePanel(); }
@@ -241,9 +338,11 @@ export class Menu {
     const s = this.game.settings;
     const chars = Object.entries(CHARACTER_DEFS).filter(([k]) => k !== 'officer');
     const p = this._panel(`<h2>Charakter</h2><div class="chars">${chars.map(([k, d]) => `<button class="char-card ${s.get('character') === k ? 'sel' : ''}" data-c="${k}"><b>${d.label}</b><span>${d.gender === 'f' ? 'Weiblich' : 'Männlich'} · ${d.height.toFixed(2)} m</span></button>`).join('')}</div>
-      <h3>Spielername</h3><div class="row"><label>Name (Bestenliste)</label><input type="text" maxlength="20" value="${(s.get('playerName') || '').replace(/"/g, '')}" data-name placeholder="Dein Name"></div>`);
-    p.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { s.set('character', b.dataset.c); p.querySelectorAll('.char-card').forEach((x) => x.classList.toggle('sel', x === b)); }));
-    p.querySelector('[data-name]').addEventListener('change', (e) => { s.set('playerName', e.target.value.trim()); this.game.api.register(e.target.value.trim()); });
+      <h3>Konto</h3><p style="font-size:13px;color:var(--muted)">${this.game.api.user ? 'Dein Name in Bestenliste und Multiplayer: <b style="color:#fff">' + esc(this.game.api.user.username) + '</b>' : 'Offline-Modus – nicht angemeldet.'}</p>`);
+    p.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => {
+      s.set('character', b.dataset.c); p.querySelectorAll('.char-card').forEach((x) => x.classList.toggle('sel', x === b));
+      this.game.api.setCharacter(b.dataset.c); this.game.mp?.sendChar(b.dataset.c);
+    }));
   }
 
   async openLeaderboard() {

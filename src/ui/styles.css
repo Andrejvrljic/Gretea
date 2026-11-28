@@ -130,3 +130,26 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
   #speedo .v { font-size: 44px; }
   #hud .money { font-size: 26px; }
 }
+
+/* ---------- Login / Registration ---------- */
+#auth { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; background: linear-gradient(90deg, rgba(8,4,18,.9) 0%, rgba(8,4,18,.6) 45%, rgba(8,4,18,.35) 100%); }
+#auth .left { width: min(520px, 100vw); padding: 7vh 4vw; }
+#auth .auth-panel { position: fixed; right: 6vw; top: 50%; transform: translateY(-50%); width: min(420px, 92vw); }
+#auth .tabs { display: flex; gap: 6px; margin-bottom: 18px; }
+#auth .tab { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 10px; border-radius: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; font-size: 13px; color: var(--muted); background: rgba(255,255,255,.05); }
+#auth .tab.sel { color: #fff; background: rgba(255,61,139,.22); box-shadow: inset 0 0 0 1px rgba(255,61,139,.6); }
+#auth label { display: block; font-size: 13px; color: #e6e0f7; margin: 12px 0 0; }
+#auth input { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.07); color: #fff; font: 600 16px var(--font-ui); user-select: text; }
+#auth input:focus { outline: none; border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255,61,139,.25); }
+#auth .err { min-height: 20px; margin-top: 12px; color: #ff8a8a; font-size: 13px; }
+#auth .hint-small, #auth .offline p { font-size: 12px; color: var(--muted); line-height: 1.5; }
+#auth .btn[disabled] { opacity: .6; pointer-events: none; }
+@media (max-width: 720px) { #auth { align-items: flex-end; } #auth .left { display: none; } #auth .auth-panel { position: static; transform: none; margin: 0 auto 6vh; } }
+
+/* ---------- Chat & online ---------- */
+#hud .online { position: absolute; left: calc(2.2vw + min(250px, 35vw)); bottom: calc(3vh + 40px); font-size: 12px; font-weight: 700; color: #cfe; text-shadow: 0 1px 2px #000; }
+#hud .chat { position: absolute; left: 2.2vw; bottom: calc(3vh + min(250px, 35vw)); width: min(420px, 70vw); font-size: 14px; }
+#hud .chat .log div { background: rgba(10,6,20,.55); padding: 4px 10px; border-radius: 6px; margin-top: 4px; text-shadow: 0 1px 2px #000; transition: opacity 1s; word-wrap: break-word; }
+#hud .chat .log div.old { opacity: 0; }
+#hud .chat.open .log div.old { opacity: 1; }
+#hud .chat-in { width: 100%; margin-top: 6px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--pink); background: rgba(10,6,20,.85); color: #fff; font: 600 14px var(--font-ui); user-select: text; }

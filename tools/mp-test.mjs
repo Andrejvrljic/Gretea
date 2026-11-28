@@ -1,0 +1,38 @@
+// Backend test: accounts + two multiplayer clients. node tools/mp-test.mjs [base]
+const base = process.argv[2] || 'http://localhost:8788';
+const post = async (p, body, tok) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify(body) }); return [r.status, await r.json()]; };
+const suffix = Math.floor(Math.random() * 1e5);
+const A = 'alice_' + suffix, B = 'bob_' + suffix;
+console.log('register A', ...(await post('/api/auth/register', { username: A, password: 'geheim123' })).map((x) => JSON.stringify(x).slice(0, 120)));
+console.log('register dup', ...(await post('/api/auth/register', { username: A.toUpperCase(), password: 'geheim123' })));
+console.log('register bad', ...(await post('/api/auth/register', { username: 'a b', password: '1' })));
+console.log('register B', (await post('/api/auth/register', { username: B, password: 'passwort1' }))[0]);
+console.log('login wrong', ...(await post('/api/auth/login', { username: A, password: 'falsch' })));
+const [, la] = await post('/api/auth/login', { username: A, password: 'geheim123' });
+const [, lb] = await post('/api/auth/login', { username: B, password: 'passwort1' });
+console.log('login ok', !!la.token, la.user?.username);
+const me = await (await fetch(base + '/api/auth/me', { headers: { authorization: 'Bearer ' + la.token } })).json();
+console.log('me', JSON.stringify(me));
+const save = await fetch(base + '/api/save/' + la.user.id, { method: 'PUT', headers: { authorization: 'Bearer ' + la.token, 'content-type': 'application/json' }, body: JSON.stringify({ money: 999 }) });
+console.log('save with session', save.status);
+// multiplayer
+const ws = (tok) => new Promise((res, rej) => { const w = new WebSocket(base.replace('http', 'ws') + '/api/mp', ['nc', tok]); const msgs = []; w.onmessage = (e) => msgs.push(JSON.parse(e.data)); w.onopen = () => res({ w, msgs }); w.onerror = (e) => rej(new Error('ws error ' + (e.message || ''))); });
+const wa = await ws(la.token);
+await new Promise((r) => setTimeout(r, 300));
+const wb = await ws(lb.token);
+await new Promise((r) => setTimeout(r, 300));
+wa.w.send(JSON.stringify({ t: 's', x: 10, y: 0.15, z: 20, h: 1.5, sp: 3.2, f: 0 }));
+wb.w.send(JSON.stringify({ t: 's', x: 12, y: 0.6, z: 25, h: 0.2, sp: 15, v: 'sports', c: 0xff0000, q: [0, 0.1, 0, 0.99], f: 1 }));
+wa.w.send(JSON.stringify({ t: 'chat', m: 'Hallo <b>Welt</b>' }));
+await new Promise((r) => setTimeout(r, 500));
+console.log('A got', JSON.stringify(wa.msgs).slice(0, 400));
+console.log('B got', JSON.stringify(wb.msgs).slice(0, 400));
+console.log('online', JSON.stringify(await (await fetch(base + '/api/online')).json()));
+console.log('no token ws', await new Promise((res) => { const w = new WebSocket(base.replace('http', 'ws') + '/api/mp', ['nc']); w.onopen = () => res('opened?!'); w.onerror = () => res('rejected ok'); }));
+wb.w.close(); await new Promise((r) => setTimeout(r, 400));
+console.log('A after B left', JSON.stringify(wa.msgs.slice(-1)));
+console.log('logout', (await post('/api/auth/logout', {}, la.token))[0], 'me after logout', (await fetch(base + '/api/auth/me', { headers: { authorization: 'Bearer ' + la.token } })).status);
+for (let i = 0; i < 5; i++) await post('/api/auth/login', { username: B, password: 'x' + i });
+console.log('lockout', ...(await post('/api/auth/login', { username: B, password: 'passwort1' })));
+wa.w.close();
+process.exit(0);

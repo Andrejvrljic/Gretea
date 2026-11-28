@@ -2,7 +2,7 @@ import { N_ROADS, ROAD_HALF, CITY_MIN, CITY_MAX, BEACH, BAY, roadPos } from '../
 
 // covers the whole drivable world incl. the western and southern suburbs (square: 2700 m)
 const WORLD = { x0: -1800, x1: 900, z0: -900, z1: 1800 };
-const RES = 2560;
+const RES = (/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1) ? 1536 : 2560; // smaller on tablets/phones (memory)
 
 /** Pre-rendered city map with a rotating radar and a full-screen map. */
 export class Minimap {

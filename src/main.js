@@ -10,14 +10,27 @@ async function boot() {
   const settings = new Settings();
   const firstRun = !localStorage.getItem('neoncoast.settings.v1');
   if (q.get('preset')) settings.applyPreset(q.get('preset'));
+  // crash guard: if the last start / server join never finished (the tab was killed, e.g. out of memory
+  // on an iPad), start this time with the lightest graphics
+  const GUARD = 'neoncoast.crashguard';
+  let crashed = false; try { crashed = !!localStorage.getItem(GUARD); localStorage.setItem(GUARD, 'loading'); } catch { /* ignore */ }
+  if (crashed && !q.get('preset')) { settings.applyPreset('low'); settings.set('renderScale', 0.75); }
+  window.__crashGuard = { set: (v) => { try { localStorage.setItem(GUARD, v); } catch { /* ignore */ } }, clear: () => { try { localStorage.removeItem(GUARD); } catch { /* ignore */ } }, crashed };
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  if (mobile) {
+    // tablets/phones have far less memory per tab: no MSAA buffers, max. 1.5x pixels, shadows max. 2048 (before the engine allocates them)
+    if (settings.get('msaa')) settings.set('msaa', 0);
+    if (settings.get('shadowRes') > 2048) settings.set('shadowRes', 2048);
+    if (settings.get('renderScale') === 'uhd' || +settings.get('renderScale') > 1) settings.set('renderScale', 1);
+  }
   await Physics.init();
   const physics = new Physics();
   const engine = new Engine(document.getElementById('app'), settings);
   if (firstRun && !q.get('preset')) settings.applyPreset(autoDetectPreset(engine.renderer));
   if ('ontouchstart' in window) document.body.classList.add('touch-on');
   const assets = new Assets(engine.renderer);
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   if (mobile || settings.get('preset') === 'low') assets.texDir = 'tex1k';
+  if (mobile) { engine.maxPixelRatio = 1.5; engine.resize(); }
 
   if (q.get('test')) return devTest(engine, assets, physics, settings);
 
@@ -87,6 +100,8 @@ async function boot() {
     requestAnimationFrame(loop);
   };
   loop();
+  setTimeout(() => window.__crashGuard.clear(), 15000);
+  if (window.__crashGuard.crashed) setTimeout(() => game.hud?.notify?.('Das Spiel ist zuletzt abgestürzt – Grafik wurde auf <b>Niedrig</b> gestellt (Einstellungen).', 8000), 3000);
   if (maxFrames < 0) window.__ready = true;
 }
 

@@ -300,6 +300,7 @@ export class Game {
   async joinServer(id) {
     if (this._starting || !SERVERS.some((x) => x.id === id)) return;
     this.server = id; this.mp.server = id;
+    window.__crashGuard?.set('joining'); setTimeout(() => window.__crashGuard?.clear(), 20000);
     this.savedGame = await this.api.loadGame(id);
     await this.startGame(!!this.savedGame);
   }
@@ -918,7 +919,7 @@ export class Game {
   }
   hidePreview() {
     if (!this.preview) return;
-    for (const e of Object.values(this.preview.chars)) { e.c.root.removeFromParent(); }
+    for (const e of Object.values(this.preview.chars)) { e.c.root.removeFromParent(); e.c.mixer.stopAllAction(); e.c.root.traverse((o) => { if (o.isMesh) o.material.dispose?.(); }); }
     document.getElementById('menu')?.classList.remove('previewing');
     this.preview = null;
   }

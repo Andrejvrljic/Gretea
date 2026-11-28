@@ -194,7 +194,7 @@ export class Engine {
     const rs = this.settings.get('renderScale') ?? 1;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
-    this.renderer.setPixelRatio(Math.min(Math.max(pr * this.dynScale, 0.35), 3));
+    this.renderer.setPixelRatio(Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3));
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.composer) {

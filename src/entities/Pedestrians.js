@@ -61,6 +61,18 @@ export class Pedestrians {
     this.active.push(ped);
   }
 
+  /** Takes a character from the pool and puts it at (x, z) – e.g. the driver of a car that is stolen. */
+  spawnAt(x, y, z, heading) {
+    if (!this.pool.length && this.created < this.capacity) this._create();
+    const ped = this.pool.pop(); if (!ped) return null;
+    const b = this.layout.blockAt(x, z) || this.layout.blocks[0];
+    Object.assign(ped, { block: b, edge: 0, t: 0.5, dir: 1, x, z, y, heading, speed: 1.3, lateral: 0, state: 'walk', timer: 0, crossing: null, flee: 0, panicFrom: null, hp: 100, lod: 0, updAcc: 0 });
+    ped.char.root.visible = true; ped.char.root.position.set(x, y, z); ped.char.root.rotation.y = heading;
+    ped.anim.play('idle', 0);
+    this.active.push(ped);
+    return ped;
+  }
+
   _despawn(ped) {
     const i = this.active.indexOf(ped); if (i >= 0) this.active.splice(i, 1);
     ped.char.root.visible = false;

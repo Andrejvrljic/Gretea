@@ -512,6 +512,61 @@ export class Game {
     this.radioOn = true; this.hud.radio(this.audio.radio?.name || 'NEON FM 88.3');
   }
 
+  // ------------------------------------------------------------------ carjacking
+  /** Stealing a car with a driver: walk to the door, door opens, driver is pulled out, get in, door closes. */
+  _startCarjack(v) {
+    this.traffic.detach(v); this.registerVehicle(v); v.isTraffic = false;
+    v.setInput(0, 1, 0, 1);
+    // the car stops for the scene (traffic cars keep rolling otherwise)
+    v.phys.body.setLinvel({ x: 0, y: 0, z: 0 }, true); v.phys.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    const paint = v.model.paint || new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.4, roughness: 0.4 });
+    const s = v.spec, L = Math.min(1.2, s.halfExtents[2] * 0.5), H = s.halfExtents[1] * 1.45;
+    const geo = new THREE.BoxGeometry(0.05, H, L); geo.translate(0, 0, -L / 2); // hinge at the front edge
+    const door = new THREE.Mesh(geo, paint); door.castShadow = true;
+    // driver door: hinge just behind the front wheel
+    door.position.set(s.halfExtents[0] + 0.03, s.halfExtents[1] * 0.05, s.wheelBase / 2 - s.wheelRadius - 0.1);
+    door.userData.len = L;
+    v.root.add(door);
+    this._jack = { v, door, t: 0, pulled: false, entered: false };
+    this.freezeControls = true;
+    this.peds.panicAt(v.position.clone(), 20);
+  }
+
+  _updateCarjack(dt) {
+    const j = this._jack, v = j.v, p = this.player;
+    j.t += dt;
+    if (!j.entered) { v.setInput(0, 1, 0, 1); const lv = v.phys.body.linvel(); v.phys.body.setLinvel({ x: lv.x * 0.5, y: lv.y, z: lv.z * 0.5 }, true); }
+    const side = new THREE.Vector3(1, 0, 0).applyQuaternion(v.quaternion); side.y = 0; side.normalize();
+    const fwd = v.forward(new THREE.Vector3()); fwd.y = 0; fwd.normalize();
+    // stand next to the middle of the (closed) door
+    j.door.updateMatrixWorld(true);
+    const doorPt = new THREE.Vector3(0, 0, 0).applyMatrix4(j.door.matrixWorld).addScaledVector(fwd, -j.door.userData.len / 2).addScaledVector(side, 0.85);
+    // door: opens (0-0.5 s), stays open, closes after the player sat down (1.25-1.6 s)
+    const open = j.t < 0.5 ? j.t / 0.5 : j.t < 1.25 ? 1 : Math.max(0, 1 - (j.t - 1.25) / 0.35);
+    j.door.rotation.y = -1.15 * open * (2 - open);
+    if (!j.entered) {
+      // walk to the door and face the car
+      const k = Math.min(1, dt * 8);
+      p.teleport(p.position.x + (doorPt.x - p.position.x) * k, Math.max(p.position.y, v.position.y - 0.6), p.position.z + (doorPt.z - p.position.z) * k, Math.atan2(-side.x, -side.z));
+    }
+    if (!j.pulled && j.t > 0.55) {
+      // grab and throw the driver out
+      j.pulled = true;
+      this.combat.punchT = 0; this.combat.punchHit = true;
+      // the driver appears in the door opening and is thrown out backwards along the car (away from the player)
+      const ped = this.peds.spawnAt(doorPt.x - side.x * 0.7, Math.max(0, v.position.y - 0.7), doorPt.z - side.z * 0.7, Math.atan2(side.x, side.z));
+      if (ped) {
+        const push = side.clone().multiplyScalar(0.7).addScaledVector(fwd, -1).normalize();
+        this.peds.knockDown(ped, { body: { linvel: () => ({ x: push.x * 6, y: 0, z: push.z * 6 }) }, speed: 4, position: v.position, forward: () => fwd });
+      }
+      this.audio.play('punch');
+      this.hud.notify('Du hast ein Auto geklaut!');
+      if (this.r() < 0.5 || this.police.seesPlayer()) this.police.report(1, 'Autodiebstahl');
+    }
+    if (!j.entered && j.t > 1.15) { j.entered = true; this.freezeControls = false; this.enterVehicle(v); this.freezeControls = true; }
+    if (j.t > 1.65) { j.door.removeFromParent(); j.door.geometry.dispose(); this._jack = null; this.freezeControls = false; }
+  }
+
   exitVehicle(force = false) {
     const p = this.player, v = p.vehicle; if (!v) return;
     const fast = v.speed > 9;
@@ -563,6 +618,7 @@ export class Game {
       this._effects(dt, vehicles);
       this.traffic.update(dt);
       this.police.update(dt);
+      if (this._jack) this._updateCarjack(dt);
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);
@@ -596,7 +652,7 @@ export class Game {
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
-      else if (!p.ragdoll) { const v = this.nearestEnterable(); if (v) this.enterVehicle(v); }
+      else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.isTraffic && v.speed < 6) this._startCarjack(v); else this.enterVehicle(v); } }
     }
     const v = p.vehicle;
     if (v) {

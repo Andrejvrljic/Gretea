@@ -71,10 +71,17 @@ async function boot() {
     lastRender = tc;
     const now = performance.now(); const raw = (now - last) / 1000; const dt = Math.min(raw, 0.1); last = now;
     if (!q.get('frames')) adapt(raw);
-    game.update(q.get('frames') ? 1 / 30 : dt);
-    // while paused the scene is frozen: draw it once and then stop rendering (saves battery and heat)
-    if (game.mode === 'paused') game.pausedFrames = (game.pausedFrames || 0) + 1; else game.pausedFrames = 0;
-    if (game.pausedFrames < 3) engine.render(dt);
+    // an error in one frame must never freeze the game: log it and keep the loop running
+    try {
+      game.update(q.get('frames') ? 1 / 30 : dt);
+      // while paused the scene is frozen: draw it once and then stop rendering (saves battery and heat)
+      if (game.mode === 'paused') game.pausedFrames = (game.pausedFrames || 0) + 1; else game.pausedFrames = 0;
+      if (game.pausedFrames < 3) engine.render(dt);
+    } catch (e) {
+      if (!loop.errors) console.error('frame error', e);
+      loop.errors = (loop.errors || 0) + 1;
+      try { game.input.endFrame(); } catch { /* ignore */ }
+    }
     frames++;
     if (frames === maxFrames) { window.__ready = true; return; }
     requestAnimationFrame(loop);

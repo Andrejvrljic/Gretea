@@ -84,7 +84,7 @@ function assets(engine) {
   _assets = {
     metal, grip,
     flashMat: new THREE.SpriteMaterial({ map: flashTex, color: new THREE.Color(4, 3, 1.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }),
-    puffMat: new THREE.SpriteMaterial({ map: puffTex, color: 0xb0aaa0, depthWrite: false, transparent: true, opacity: 0.8 }),
+    puffMat: new THREE.SpriteMaterial({ map: puffTex, color: 0xb0aaa0, depthWrite: false, transparent: true, opacity: 0.8, fog: false }),
     tracerMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.6, 1.4), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
     tracerGeo: new THREE.BoxGeometry(0.012, 0.012, 1).translate(0, 0, 0.5),
   };

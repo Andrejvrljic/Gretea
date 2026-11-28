@@ -313,7 +313,7 @@ export class Game {
     const s = continueSave ? this.savedGame : null;
     this.audio.start();
     if (s) {
-      Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], stats: { ...this.state.stats, ...(s.stats || {}) } });
+      Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) } });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
       if (this.player.vehicle) this.exitVehicle(true);
@@ -334,7 +334,7 @@ export class Game {
       this.sky.setHour(9.5);
       if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
-      this.state.money = 1500; this.state.collected = []; this.player.health = 100; this.player.armor = 0;
+      this.state.money = 1500; this.state.collected = []; this.state.cars = []; this.player.health = 100; this.player.armor = 0;
       this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character

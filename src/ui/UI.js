@@ -268,6 +268,7 @@ export class Menu {
         <button class="menu-btn" data-a="leaderboard">Bestenliste<small>Online-Rennzeiten</small></button>
         <button class="menu-btn" data-a="controls">Steuerung</button>
         <button class="menu-btn" data-a="credits">Credits</button>
+        <button class="menu-btn" data-a="logout">Abmelden<small>Mit einem anderen Konto anmelden</small></button>
       </nav>
       <div class="footer"><span><span class="dot"></span><span class="net">Offline-Modus</span></span><span class="acct"></span><span class="ver">v0.2</span></div>
     </div></div>`);
@@ -281,7 +282,8 @@ export class Menu {
       <button class="menu-btn" data-p="save">Spiel speichern</button>
       <button class="menu-btn" data-p="settings">Einstellungen</button>
       <button class="menu-btn" data-p="controls">Steuerung</button>
-      <button class="menu-btn" data-p="quit">Server verlassen / Hauptmenü</button></nav></div></div>`);
+      <button class="menu-btn" data-p="quit">Server verlassen / Hauptmenü</button>
+      <button class="menu-btn" data-p="logout">Abmelden</button></nav></div></div>`);
     this.root.appendChild(this.pauseEl);
     this.pauseEl.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { game.audio.play('ui'); this.pauseAction(b.dataset.p); }));
   }
@@ -290,6 +292,7 @@ export class Menu {
     this.el.classList.remove('hidden');
     this.el.querySelector('[data-a=continue]').toggleAttribute('disabled', !hasSave);
     this.el.querySelector('[data-a=servers]').classList.toggle('hidden', !(this.game.api.online && this.game.api.loggedIn));
+    this.el.querySelector('[data-a=logout]').classList.toggle('hidden', !this.game.api.loggedIn);
     const online = this.game.api.online;
     this.el.querySelector('.dot').classList.toggle('on', online);
     this.el.querySelector('.net').textContent = online ? 'Online · Cloudflare D1 verbunden' : 'Offline-Modus (lokale Spielstände)';
@@ -307,6 +310,7 @@ export class Menu {
     if (a === 'new') return g.startSingle(false);
     if (a === 'continue') return g.startSingle(true);
     if (a === 'servers') return this.openServers();
+    if (a === 'logout') return this.logout();
     if (a === 'settings') return this.openSettings();
     if (a === 'character') return this.openCharacter();
     if (a === 'leaderboard') return this.openLeaderboard();
@@ -322,6 +326,7 @@ export class Menu {
     if (a === 'settings') return this.openSettings();
     if (a === 'controls') return this.openControls();
     if (a === 'quit') return g.quitToMenu();
+    if (a === 'logout') return this.logout();
   }
 
   /** Server list: Neon 1 / 2 / 3 with players online and the own save game on each server. */
@@ -390,6 +395,14 @@ export class Menu {
       }
       this.closePanel(); g.resume(); g.spawnCar(t);
     }));
+  }
+
+  /** Saves (when playing), ends the session and reloads to the login screen. */
+  async logout() {
+    const g = this.game;
+    try { if (g.mode === 'playing' || g.mode === 'paused') await g.save(false); } catch { /* ignore */ }
+    await g.api.logout();
+    location.reload();
   }
 
   closePanel() { this.panel?.remove(); this.panel = null; }

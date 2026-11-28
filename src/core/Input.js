@@ -16,7 +16,7 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     addEventListener('mousemove', (e) => { if (this.locked) { this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; } });
-    addEventListener('mousedown', (e) => { if (e.button === 0) { this.mouse.left = true; this.pressed.add('Mouse0'); } if (e.button === 2) this.mouse.right = true; });
+    addEventListener('mousedown', (e) => { if (!this.enabled) return; if (e.button === 0) { this.mouse.left = true; this.pressed.add('Mouse0'); } if (e.button === 2) this.mouse.right = true; });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
     addEventListener('wheel', (e) => { this.mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
     addEventListener('contextmenu', (e) => { if (this.locked) e.preventDefault(); });
@@ -91,6 +91,13 @@ export class Input {
       case 'lights': return this.hit('KeyL');
       case 'siren': return this.hit('KeyG');
       case 'chat': return this.hit('KeyT') || this.hit('KeyY');
+      // combat (on foot): 1 fist, 2 pistol, Q switch, left click / RT fire, right mouse / LT aim, R reload
+      case 'weapon1': return this.hit('Digit1') || this.hit('Numpad1');
+      case 'weapon2': return this.hit('Digit2') || this.hit('Numpad2');
+      case 'weaponNext': return this.hit('KeyQ') || padHit(5);
+      case 'fire': return (this.hit('Mouse0') && (this.locked || document.body.classList.contains('touch-on'))) || padHit(7);
+      case 'aim': return this.mouse.right || (p?.buttons[6]?.value || 0) > 0.4;
+      case 'reload': return this.hit('KeyR') || padHit(2);
       case 'lookBehind': return this.down('KeyX') || !!p?.buttons[4]?.pressed;
       default: return false;
     }

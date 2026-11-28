@@ -2,7 +2,7 @@ import { Minimap } from './Minimap.js';
 import { formatMoney, formatTime } from '../core/utils.js';
 import { PRESETS } from '../core/Settings.js';
 import { CHARACTER_DEFS } from '../entities/Characters.js';
-import { esc } from '../net/Multiplayer.js';
+import { esc, SERVERS as SERVER_LIST } from '../net/Multiplayer.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const LOGO = `<div class="logo"><div class="l1">NEON COAST</div><div class="l2">Port Solana</div><div class="sub">Open World · Physics · Day &amp; Night</div></div>`;
@@ -95,7 +95,9 @@ export class HUD {
       <div class="big"></div>
       <div class="radio"></div>
       <div class="fps hidden"></div>
-      <div class="online hidden"><span class="dot on"></span><span class="n">0</span> online</div>
+      <div class="online hidden"><span class="dot on"></span><span class="srv"></span> · <span class="n">0</span> online</div>
+      <div class="crosshair hidden"><i></i><b></b></div>
+      <div class="weapon"><span class="wn">Faust</span><span class="ammo"></span></div>
       <div class="chat"><div class="log"></div><input class="chat-in interactive hidden" maxlength="140" placeholder="Nachricht … (Enter senden, Esc abbrechen)"></div>
     </div>`);
     document.getElementById('ui-root').appendChild(this.el);
@@ -107,11 +109,22 @@ export class HUD {
   }
   show(v) { this.el.classList.toggle('hidden', !v); }
 
+  /** Short flash of the crosshair when a shot or punch hit someone. */
+  hitMarker() {
+    const ch = this.$('.crosshair'); ch.classList.remove('hit'); void ch.offsetWidth; ch.classList.add('hit');
+    this.game.audio.play('hitmark');
+  }
+
+  /** Kill feed line ("A hat B erledigt"). */
+  killFeed(killer, victim) {
+    this.chatMessage('', killer ? `${killer} hat ${victim} erledigt` : `${victim} ist gestorben`, false, true);
+  }
+
   /** Chat line from the multiplayer room (text is escaped). */
-  chatMessage(name, text, mine) {
+  chatMessage(name, text, mine, system = false) {
     const log = this.$('.chat .log');
     const d = document.createElement('div');
-    d.innerHTML = `<b style="color:${mine ? 'var(--orange)' : 'var(--cyan)'}">${esc(name)}:</b> ${esc(text)}`;
+    d.innerHTML = system ? `<i style="color:#ff8a8a">☠ ${esc(text)}</i>` : `<b style="color:${mine ? 'var(--orange)' : 'var(--cyan)'}">${esc(name)}:</b> ${esc(text)}`;
     log.appendChild(d);
     while (log.children.length > 7) log.firstChild.remove();
     setTimeout(() => d.classList.add('old'), 15000);
@@ -195,7 +208,18 @@ export class HUD {
     this._txt('.money', formatMoney(st.money));
     const mp = g.mp, on = !!mp && mp.status === 'online';
     this._hide('.online', !on);
-    if (on) this._txt('.online .n', String(mp.count));
+    if (on) { this._txt('.online .n', String(mp.count)); this._txt('.online .srv', mp.serverName || ''); }
+    // weapon / crosshair
+    const cb = g.combat, onFoot = !p.vehicle && !p.dead;
+    if (cb) {
+      const pistol = cb.weapon === 1;
+      this._hide('.weapon', !onFoot);
+      this._txt('.weapon .wn', pistol ? 'PISTOLE' : 'FAUST');
+      this._txt('.weapon .ammo', pistol ? (cb.reloadT > 0 ? 'lädt …' : `${cb.ammo} / ${cb.magazine}`) : '');
+      this._hide('.crosshair', !(onFoot && pistol));
+      const ch = this._els['.crosshair'] || (this._els['.crosshair'] = this.$('.crosshair'));
+      if (onFoot && pistol) ch.classList.toggle('aim', !!cb.aiming);
+    }
     const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this._txt('.clock', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
     const w = g.police.wanted;
@@ -234,8 +258,9 @@ export class Menu {
     this.root = document.getElementById('ui-root');
     this.el = h(`<div id="menu" class="interactive hidden"><div class="left">${LOGO}
       <nav>
-        <button class="menu-btn" data-a="continue">Weiterspielen<small>Letzten Spielstand laden</small></button>
-        <button class="menu-btn" data-a="new">Neues Spiel<small>Starte in Port Solana</small></button>
+        <button class="menu-btn" data-a="servers">Online spielen<small>Server Neon 1 · Neon 2 · Neon 3</small></button>
+        <button class="menu-btn" data-a="continue">Einzelspieler: Weiterspielen<small>Letzten Spielstand laden</small></button>
+        <button class="menu-btn" data-a="new">Einzelspieler: Neues Spiel<small>Starte in Port Solana</small></button>
         <button class="menu-btn" data-a="character">Charakter<small>Wähle deine Spielfigur</small></button>
         <button class="menu-btn" data-a="settings">Einstellungen<small>Grafik bis 4K, Audio, Steuerung</small></button>
         <button class="menu-btn" data-a="leaderboard">Bestenliste<small>Online-Rennzeiten</small></button>
@@ -253,7 +278,7 @@ export class Menu {
       <button class="menu-btn" data-p="save">Spiel speichern</button>
       <button class="menu-btn" data-p="settings">Einstellungen</button>
       <button class="menu-btn" data-p="controls">Steuerung</button>
-      <button class="menu-btn" data-p="quit">Hauptmenü</button></nav></div></div>`);
+      <button class="menu-btn" data-p="quit">Server verlassen / Hauptmenü</button></nav></div></div>`);
     this.root.appendChild(this.pauseEl);
     this.pauseEl.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { game.audio.play('ui'); this.pauseAction(b.dataset.p); }));
   }
@@ -261,6 +286,7 @@ export class Menu {
   showMain(hasSave) {
     this.el.classList.remove('hidden');
     this.el.querySelector('[data-a=continue]').toggleAttribute('disabled', !hasSave);
+    this.el.querySelector('[data-a=servers]').classList.toggle('hidden', !(this.game.api.online && this.game.api.loggedIn));
     const online = this.game.api.online;
     this.el.querySelector('.dot').classList.toggle('on', online);
     this.el.querySelector('.net').textContent = online ? 'Online · Cloudflare D1 verbunden' : 'Offline-Modus (lokale Spielstände)';
@@ -275,8 +301,9 @@ export class Menu {
 
   action(a) {
     const g = this.game;
-    if (a === 'new') return g.startGame(false);
-    if (a === 'continue') return g.startGame(true);
+    if (a === 'new') return g.startSingle(false);
+    if (a === 'continue') return g.startSingle(true);
+    if (a === 'servers') return this.openServers();
     if (a === 'settings') return this.openSettings();
     if (a === 'character') return this.openCharacter();
     if (a === 'leaderboard') return this.openLeaderboard();
@@ -291,6 +318,29 @@ export class Menu {
     if (a === 'settings') return this.openSettings();
     if (a === 'controls') return this.openControls();
     if (a === 'quit') return g.quitToMenu();
+  }
+
+  /** Server list: Neon 1 / 2 / 3 with players online and the own save game on each server. */
+  async openServers() {
+    const g = this.game;
+    const card = (sv) => `<button class="server-card" data-s="${sv.id}"><b>${sv.name}</b><span class="on">… online</span><span class="me">…</span><em>Beitreten</em></button>`;
+    const p = this._panel(`<h2>Server wählen</h2><p style="font-size:13px;color:var(--muted)">Jeder Server hat seine eigene Welt und deinen eigenen Spielstand (Geld, Position, Auto). Spieler auf demselben Server sehen sich gegenseitig.</p>
+      <div class="servers">${SERVER_LIST.map(card).join('')}</div>`);
+    p.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
+      if (b.disabled) return;
+      p.querySelectorAll('[data-s]').forEach((x) => { x.disabled = true; });
+      b.querySelector('em').textContent = 'Verbinde …';
+      g.audio.play('ui'); g.joinServer(b.dataset.s);
+    }));
+    const [online, saves] = await Promise.all([g.api.onlinePlayers(), g.api.serverSaves()]);
+    if (this.panel !== p) return;
+    for (const sv of SERVER_LIST) {
+      const el = p.querySelector(`[data-s=${sv.id}]`);
+      const o = online?.servers?.find((x) => x.id === sv.id);
+      el.querySelector('.on').textContent = `${o ? o.online : 0} / 64 online`;
+      const me = saves.find((x) => x.server === sv.id);
+      el.querySelector('.me').textContent = me ? `Dein Stand: $${Number(me.money).toLocaleString('de-DE')}` : 'Neu: Start mit $1.500';
+    }
   }
 
   closePanel() { this.panel?.remove(); this.panel = null; }
@@ -366,7 +416,9 @@ export class Menu {
     this._panel(`<h2>Steuerung</h2><div class="keys">
       <kbd>W A S D</kbd><span>Laufen / Fahren</span><kbd>Maus</kbd><span>Kamera</span><kbd>Shift</kbd><span>Sprinten</span><kbd>C / Alt</kbd><span>Gehen</span>
       <kbd>Leertaste</kbd><span>Springen / Handbremse</span><kbd>F / Enter</kbd><span>Ein- / Aussteigen (Autos klauen)</span>
-      <kbd>H / Q</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
+      <kbd>1 / 2 / Q</kbd><span>Faust / Pistole / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen</span>
+      <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
+      <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
       <kbd>E</kbd><span>Mission starten (am Marker)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);

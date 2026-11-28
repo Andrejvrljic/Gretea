@@ -14,7 +14,8 @@ import { Missions } from '../gameplay/Missions.js';
 import { Audio } from '../audio/Audio.js';
 import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
-import { Multiplayer } from '../net/Multiplayer.js';
+import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
+import { Combat } from '../gameplay/Combat.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
 import { Smoke } from '../world/Particles.js';
@@ -78,6 +79,8 @@ export class Game {
     this._setupLights();
     this.rain = new Rain(this.engine.scene);
     this.smoke = new Smoke(this.engine.scene);
+    this.combat = new Combat(this);
+    this.server = null; // 'neon1' | 'neon2' | 'neon3' while playing on a server, null = single player
     this._smokeLight = new THREE.Color();
     this._setupPhysicsEvents();
     this._spawnParked();
@@ -92,6 +95,8 @@ export class Game {
     this.toMenu();
     L.hide();
     this._authGate();
+    addEventListener('pagehide', () => this._saveOnExit());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this._saveOnExit(); });
     this.input.onLockChange = (locked) => { if (!locked && this.mode === 'playing' && !this._ignoreUnlock) this.pause(); };
     this.engine.renderer.domElement.addEventListener('click', () => { if (this.mode === 'playing') this.input.lock(); });
   }
@@ -227,6 +232,7 @@ export class Game {
       ped.anim.play('walk', 0); ped.char.mixer.update(0.1); shown.push(ped);
     }
     const pl = this.player.char.root; pl.visible = true; pl.position.set(554, CURB_H, 60);
+    this.combat.fx.warm(new THREE.Vector3(553, 1.5, 56)); this.combat.pistol.visible = true; this.combat.pistol.position.set(553, 1.2, 58);
     this.rain.mesh.visible = true; this.rain.mat.uniforms.amount.value = 0.5;
     const L = this.lampLights; L.forEach((l) => { l.intensity = 1; l.position.set(556, 6, 50); });
     culling.forceAll(cam);
@@ -238,6 +244,7 @@ export class Game {
       if (!this.traffic.pool.has(v.type)) this.traffic.pool.set(v.type, []); this.traffic.pool.get(v.type).push(v); }
     for (const p of shown) p.char.root.visible = false;
     pl.visible = false;
+    this.combat.pistol.visible = false; this.combat.fx.update(1);
     this.rain.mesh.visible = false; this.rain.mat.uniforms.amount.value = 0;
     L.forEach((l) => { l.intensity = 0; });
     cam.position.copy(camPos); cam.quaternion.copy(camQ); cam.updateMatrixWorld();
@@ -277,9 +284,25 @@ export class Game {
     this.hud.show(false);
     if (this.authDone) this.menu.showMain(!!this.savedGame);
     this.mp?.disconnect();
+    if (this.combat) { this.combat.pistol.visible = false; this.player.aiming = false; }
     this.sky.setHour(18.4);
     this.cine = { t: 0, shot: 0 };
     this.input.unlock();
+  }
+
+  /** Join Neon 1 / 2 / 3: loads this server's save game (money, position, car …) and connects to its room. */
+  async joinServer(id) {
+    if (this._starting || !SERVERS.some((x) => x.id === id)) return;
+    this.server = id; this.mp.server = id;
+    this.savedGame = await this.api.loadGame(id);
+    await this.startGame(!!this.savedGame);
+  }
+
+  /** Single player (own save, no multiplayer room). */
+  async startSingle(continueSave) {
+    this.server = null;
+    this.savedGame = await this.api.loadGame(null);
+    await this.startGame(continueSave && !!this.savedGame);
   }
 
   async startGame(continueSave) {
@@ -291,14 +314,26 @@ export class Game {
       Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], stats: { ...this.state.stats, ...(s.stats || {}) } });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
+      if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(p.x, p.y + 0.3, p.z, p.heading || 0);
+      this.player.health = clamp(s.health ?? 100, 1, 100); this.player.armor = clamp(s.armor ?? 0, 0, 100);
+      this.combat.load(s);
+      // back into the car the player was driving when leaving
+      if (s.vehicle && s.vehicle.type) {
+        try {
+          const v = this.vehicles.create(s.vehicle.type, { x: p.x, y: p.y + 0.6, z: p.z }, p.heading || 0, s.vehicle.color != null ? { color: s.vehicle.color } : {});
+          this.registerVehicle(v); this.enterVehicle(v);
+        } catch (e) { console.warn('could not restore vehicle', e); }
+      }
       // remove already collected flamingos
       const got = new Set(this.state.collected);
       for (const c of [...this.missions.collectibles]) if (got.has(c.id)) { c.mesh.removeFromParent(); this.missions.collectibles.splice(this.missions.collectibles.indexOf(c), 1); }
     } else {
       this.sky.setHour(9.5);
+      if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
-      this.state.money = 1500;
+      this.state.money = 1500; this.state.collected = []; this.player.health = 100; this.player.armor = 0;
+      this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character
     if (this.player.char.key !== this.settings.get('character')) {
@@ -316,24 +351,34 @@ export class Game {
     this.mode = 'playing';
     this.input.lock();
     this.touch?.show(true);
-    this.mp.connect();
-    this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
+    if (this.server) this.mp.connect(this.server);
+    if (s && this.server) this.hud.notify('<b>Willkommen zurück auf ' + this.mp.serverName + '!</b><br>Dein Spielstand ($' + this.state.money.toLocaleString('de-DE') + ') wurde geladen.', 7000);
+    else this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
     this.hud.notify('Cyan-Marker = Straßenrennen · Orange = Kurierjobs · <kbd>M</kbd> Karte', 7000);
     this.lastSave = performance.now();
   }
 
   pause() { if (this.mode !== 'playing') return; this.mode = 'paused'; this.menu.showPause(true); this.input.unlock(); this.touch?.show(false); }
   resume() { this.menu.showPause(false); this.mode = 'playing'; this.input.lock(); this.touch?.show(true); }
-  quitToMenu() { this.save(false); this.menu.showPause(false); this.toMenu(); this.savedGame = this._saveData(); }
+  quitToMenu() { this.save(false); this.menu.showPause(false); this.toMenu(); this.savedGame = null; }
+
+  /** Last save when the tab/window is closed or hidden (mobile browsers may kill hidden tabs). */
+  _saveOnExit() { if (this.mode === 'playing' || this.mode === 'paused') this.api.saveOnExit(this._saveData(), this.server); }
 
   _saveData() {
-    const p = this.player;
-    const pos = p.vehicle ? p.vehicle.position : p.position;
-    return { ...this.state, hour: this.sky.hour, position: { x: pos.x, y: Math.max(pos.y, 0.2), z: pos.z, heading: p.heading }, character: this.settings.get('character') };
+    const p = this.player, v = p.vehicle;
+    const pos = v ? v.position : p.position;
+    const heading = v ? Math.atan2(v.forward().x, v.forward().z) : p.heading;
+    return {
+      ...this.state, hour: this.sky.hour, position: { x: pos.x, y: Math.max(pos.y, 0.2), z: pos.z, heading }, character: this.settings.get('character'),
+      // the car the player sits in (type + colour) is restored when re-joining
+      vehicle: v ? { type: v.type, color: typeof v.color === 'number' ? v.color : null } : null,
+      health: Math.round(p.dead ? 100 : p.health), armor: Math.round(p.armor), ...this.combat.saveData(),
+    };
   }
   async save(manual) {
-    const where = await this.api.saveGame(this._saveData());
-    if (manual) this.hud.notify(where === 'cloud' ? 'Spiel in der Cloud gespeichert (Cloudflare D1).' : 'Spiel lokal gespeichert.');
+    const where = await this.api.saveGame(this._saveData(), this.server);
+    if (manual) this.hud.notify(where === 'cloud' ? (this.server ? 'Spielstand auf <b>' + this.mp.serverName + '</b> gespeichert.' : 'Spiel in der Cloud gespeichert (Cloudflare D1).') : 'Spiel lokal gespeichert.');
   }
 
   addMoney(n) { this.state.money = Math.max(0, this.state.money + n); }
@@ -357,7 +402,9 @@ export class Game {
     if (this.player.dead) return;
     this.player.dead = true;
     if (!this.player.ragdoll && !this.player.vehicle) this.player.ragdoll = new Ragdoll(this.physics, this.player.char);
-    this.hud.big('Wasted', 'wasted', cause === 'fall' ? 'Sturz aus großer Höhe' : '', 4000);
+    const killer = cause === 'player' ? this.combat.killer() : null;
+    this.hud.big('Wasted', 'wasted', killer ? 'Erledigt von ' + killer.name.replace(/</g, '&lt;') : cause === 'fall' ? 'Sturz aus großer Höhe' : '', 4000);
+    this.mp?.sendDied(killer?.id);
     this.audio.play('wasted');
     this.engine.finish.uniforms.wasted.value = 1;
     this.police.clear(); this.missions.active && this.missions.fail('Du bist gestorben.');
@@ -453,6 +500,7 @@ export class Game {
       // time of day
       this.sky.advance(dt * this.settings.get('timeScale') / 120);
       this._playerControls(dt);
+      this.combat.update(dt, input);
       // physics (fixed step)
       const vehicles = this.allVehicles();
       this.physics.step(dt, (fdt) => {
@@ -478,7 +526,7 @@ export class Game {
       this._dynamicLights(dt);
       this._audio(dt);
       // autosave
-      if (performance.now() - this.lastSave > 60000) { this.lastSave = performance.now(); this.save(false); }
+      if (performance.now() - this.lastSave > (this.server ? 20000 : 60000)) { this.lastSave = performance.now(); this.save(false); } // on a server every 20 s
       // stats
       if (this.player.vehicle) this.state.stats.distance += this.player.vehicle.speed * dt;
     } else {

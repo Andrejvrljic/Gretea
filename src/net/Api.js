@@ -71,27 +71,49 @@ export class Api {
     try { await this._req('/auth/character', { method: 'POST', body: JSON.stringify({ char }) }); this.user.charKey = char; } catch { /* ignore */ }
   }
 
-  _localKey() { return SKEY + (this.user ? '.' + this.user.id : ''); }
+  _localKey(server) { return SKEY + (this.user ? '.' + this.user.id : '') + (server ? '.' + server : ''); }
 
-  async loadGame() {
-    let local = null; try { local = JSON.parse(localStorage.getItem(this._localKey()) || 'null'); } catch { /* ignore */ }
+  /** Loads the save game: per server (Neon 1/2/3) when `server` is given, otherwise the single-player save. */
+  async loadGame(server = null) {
+    let local = null; try { local = JSON.parse(localStorage.getItem(this._localKey(server)) || 'null'); } catch { /* ignore */ }
     if (this.online && this.loggedIn) {
       try {
-        const r = await this._req('/save/' + this.user.id);
+        const r = await this._req('/save/' + this.user.id + (server ? '?server=' + server : ''));
         if (r.save && (!local || (r.save.savedAt || 0) >= (local.savedAt || 0))) return r.save;
+        if (server) return r.save || local; // the server copy wins unless the local one is newer
       } catch (e) { console.warn('cloud load failed', e); }
     }
     return local;
   }
 
-  async saveGame(data) {
+  async saveGame(data, server = null) {
     data.savedAt = Date.now();
-    try { localStorage.setItem(this._localKey(), JSON.stringify(data)); } catch { /* ignore */ }
+    try { localStorage.setItem(this._localKey(server), JSON.stringify(data)); } catch { /* ignore */ }
     if (this.online && this.loggedIn) {
-      try { await this._req('/save/' + this.user.id, { method: 'PUT', body: JSON.stringify(data) }); return 'cloud'; } catch (e) { console.warn('cloud save failed', e); }
+      try { await this._req('/save/' + this.user.id + (server ? '?server=' + server : ''), { method: 'PUT', body: JSON.stringify(data) }); return 'cloud'; } catch (e) { console.warn('cloud save failed', e); }
     }
     return 'local';
   }
+
+  /** Last-chance save when the tab is closed (keepalive request survives the page unload). */
+  saveOnExit(data, server = null) {
+    data.savedAt = Date.now();
+    try { localStorage.setItem(this._localKey(server), JSON.stringify(data)); } catch { /* ignore */ }
+    if (!this.online || !this.loggedIn) return;
+    try {
+      fetch(this.base + '/save/' + this.user.id + (server ? '?server=' + server : ''), {
+        method: 'PUT', keepalive: true, body: JSON.stringify(data),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + this.token },
+      });
+    } catch { /* ignore */ }
+  }
+
+  /** Money / last played per server for the server list. */
+  async serverSaves() {
+    if (!this.online || !this.loggedIn) return [];
+    try { return (await this._req('/save/' + this.user.id + '?server=all')).saves || []; } catch { return []; }
+  }
+
 
   async submitTime(raceId, timeMs) {
     const key = 'neoncoast.best.' + raceId;
@@ -115,8 +137,8 @@ export class Api {
   async event(type, data) { if (!this.online || !this.loggedIn) return; try { await this._req('/events', { method: 'POST', body: JSON.stringify({ type, data }) }); } catch { /* ignore */ } }
 
   /** WebSocket URL of the multiplayer room. */
-  wsUrl() {
+  wsUrl(server = 'neon1') {
     const b = this.base.startsWith('http') ? this.base : location.origin + this.base;
-    return b.replace(/^http/, 'ws') + '/mp';
+    return b.replace(/^http/, 'ws') + '/mp?server=' + encodeURIComponent(server);
   }
 }

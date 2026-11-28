@@ -1,0 +1,341 @@
+import * as THREE from 'three';
+import { GROUP, groups } from '../physics/Physics.js';
+import { makeCanvas, canvasTexture, clamp } from '../core/utils.js';
+
+/**
+ * Melee and pistol combat (local player) plus the shared visuals that remote players use too:
+ * procedural arm poses on the skeleton (there are no punch/aim clips), a pistol model, muzzle flash,
+ * tracers and impact puffs. Hits on other players are sent to the server, which decides the damage.
+ */
+export const WEAPON = { FIST: 0, PISTOL: 1 };
+const MAG = 12, RELOAD = 1.3, FIRE_GAP = 0.22, RANGE = 150, PUNCH_TIME = 0.5, PUNCH_HIT_AT = 0.16, PUNCH_RANGE = 1.75;
+
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+
+// ------------------------------------------------------------------ skeleton helpers
+const norm = (n) => n.replace(/^mixamorig:?/i, '').replace(/[^A-Za-z]/g, '');
+/** Finds the arm bones of a character instance (cached on the character). */
+export function armRig(char) {
+  if (char._armRig !== undefined) return char._armRig;
+  const want = { RightArm: 1, RightForeArm: 1, RightHand: 1, LeftArm: 1, LeftForeArm: 1, LeftHand: 1, Spine2: 1, Spine1: 1 };
+  const b = {};
+  char.mesh.traverse((o) => { if (o.isBone) { const k = norm(o.name); if (want[k] && !b[k]) b[k] = o; } });
+  char._armRig = b.RightArm && b.RightForeArm && b.RightHand ? b : null;
+  return char._armRig;
+}
+
+/** Rotates `bone` (in world space) so that the direction bone→child points along `dir`, blended by w. */
+function pointBone(bone, child, dir, w) {
+  if (w <= 0.001) return;
+  bone.updateWorldMatrix(true, false); child.updateWorldMatrix(false, false);
+  _v.setFromMatrixPosition(bone.matrixWorld); _v2.setFromMatrixPosition(child.matrixWorld).sub(_v).normalize();
+  _q.setFromUnitVectors(_v2, dir);
+  if (w < 1) _q.slerp(_qi.identity(), 1 - w);
+  bone.getWorldQuaternion(_q2);
+  _q2.premultiply(_q);
+  bone.parent.getWorldQuaternion(_pq);
+  bone.quaternion.copy(_pq.invert().multiply(_q2));
+  bone.updateWorldMatrix(false, true);
+}
+
+/**
+ * Applies the combat pose after the animation mixer ran.
+ * aim: 0..1 (right arm stretched along `aimDir`), punch: 0..1 phase of a punch along `fwd`.
+ */
+export function applyArmPose(char, { aim = 0, aimDir = null, punch = -1, fwd = null } = {}) {
+  const r = armRig(char); if (!r) return;
+  if (aim > 0 && aimDir) {
+    pointBone(r.RightArm, r.RightForeArm, aimDir, aim);
+    pointBone(r.RightForeArm, r.RightHand, aimDir, aim);
+    // support hand comes up a little for a two-handed grip
+    if (r.LeftArm && r.LeftForeArm && r.LeftHand) {
+      const side = new THREE.Vector3(-aimDir.z, 0, aimDir.x).normalize(); // right of the aim direction
+      const sup = new THREE.Vector3().copy(aimDir).addScaledVector(side, 0.55).normalize();
+      pointBone(r.LeftArm, r.LeftForeArm, sup, aim * 0.8);
+      pointBone(r.LeftForeArm, r.LeftHand, aimDir, aim * 0.8);
+    }
+  }
+  if (punch >= 0 && fwd) {
+    // quick jab: wind-up, extend (fast), retract
+    const p = punch;
+    const ext = p < 0.12 ? 0.25 * (p / 0.12) : p < 0.32 ? 0.25 + 0.75 * ((p - 0.12) / 0.2) : Math.max(0, 1 - (p - 0.32) / 0.68);
+    const dir = new THREE.Vector3().copy(fwd).setY(0.12).normalize();
+    pointBone(r.RightArm, r.RightForeArm, dir, Math.min(1, ext * 1.1));
+    pointBone(r.RightForeArm, r.RightHand, dir, ext);
+  }
+}
+
+// ------------------------------------------------------------------ meshes / effects
+let _assets = null;
+function assets(engine) {
+  if (_assets) return _assets;
+  const metal = engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0x1a1b1e, metalness: 0.8, roughness: 0.35 }));
+  const grip = engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0x0d0d0e, metalness: 0.1, roughness: 0.8 }));
+  const c = makeCanvas(64, 64), g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,230,1)'); gr.addColorStop(0.25, 'rgba(255,210,90,0.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const flashTex = canvasTexture(c, { mipmaps: false });
+  const c2 = makeCanvas(64, 64), g2 = c2.getContext('2d');
+  const gr2 = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr2.addColorStop(0, 'rgba(255,255,255,0.9)'); gr2.addColorStop(1, 'rgba(255,255,255,0)');
+  g2.fillStyle = gr2; g2.fillRect(0, 0, 64, 64);
+  const puffTex = canvasTexture(c2, { mipmaps: false });
+  _assets = {
+    metal, grip,
+    flashMat: new THREE.SpriteMaterial({ map: flashTex, color: new THREE.Color(4, 3, 1.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }),
+    puffMat: new THREE.SpriteMaterial({ map: puffTex, color: 0xb0aaa0, depthWrite: false, transparent: true, opacity: 0.8 }),
+    tracerMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.6, 1.4), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+    tracerGeo: new THREE.BoxGeometry(0.012, 0.012, 1).translate(0, 0, 0.5),
+  };
+  return _assets;
+}
+
+/** A compact semi-automatic pistol (~20 cm), muzzle along +Z. */
+export function createPistol(engine) {
+  const A = assets(engine);
+  const gun = new THREE.Group(); gun.name = 'pistol';
+  const slide = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.034, 0.19), A.metal); slide.position.set(0, 0.022, 0.035);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.02, 0.15), A.metal); frame.position.set(0, -0.002, 0.03);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.1, 0.045), A.grip); grip.position.set(0, -0.05, -0.03); grip.rotation.x = -0.25;
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.004, 4, 10, Math.PI), A.metal); guard.position.set(0, -0.018, 0.035); guard.rotation.set(Math.PI, Math.PI / 2, 0);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.022, 0.13);
+  gun.add(slide, frame, grip, guard, muzzle);
+  gun.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  gun.userData.muzzle = muzzle;
+  return gun;
+}
+
+/** Pool of short-lived effects (tracers, muzzle flashes, impact puffs). */
+export class CombatFx {
+  constructor(engine) {
+    this.engine = engine; const A = assets(engine);
+    this.items = [];
+    this.group = new THREE.Group(); this.group.name = 'combat-fx'; engine.scene.add(this.group);
+    for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(A.tracerGeo, A.tracerMat.clone()); m.visible = false; m.frustumCulled = false; this.group.add(m); this.items.push({ o: m, kind: 'tracer', t: 0, life: 0 }); }
+    for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(A.flashMat.clone()); s.visible = false; this.group.add(s); this.items.push({ o: s, kind: 'flash', t: 0, life: 0 }); }
+    for (let i = 0; i < 12; i++) { const s = new THREE.Sprite(A.puffMat.clone()); s.visible = false; this.group.add(s); this.items.push({ o: s, kind: 'puff', t: 0, life: 0 }); }
+  }
+  _get(kind) {
+    let best = null;
+    for (const it of this.items) if (it.kind === kind) { if (!it.o.visible) return it; if (!best || it.t / it.life > best.t / best.life) best = it; }
+    return best;
+  }
+  shot(from, to) {
+    const tr = this._get('tracer'); const len = from.distanceTo(to);
+    tr.o.position.copy(from); tr.o.lookAt(to); tr.o.scale.set(1, 1, len); tr.o.visible = true; tr.t = 0; tr.life = 0.07; tr.o.material.opacity = 0.85;
+    const fl = this._get('flash'); fl.o.position.copy(from); fl.o.scale.setScalar(0.32 + Math.random() * 0.12); fl.o.material.rotation = Math.random() * 6.28; fl.o.visible = true; fl.t = 0; fl.life = 0.05;
+  }
+  impact(at, blood = false) {
+    const p = this._get('puff'); p.o.position.copy(at); p.o.visible = true; p.t = 0; p.life = blood ? 0.35 : 0.5;
+    p.o.material.color.set(blood ? 0x8a1010 : 0xb8b0a4); p.o.scale.setScalar(0.15); p.grow = blood ? 0.9 : 1.4;
+  }
+  /** Makes all effect materials compile during the loading screen (no hitch at the first shot). */
+  warm(pos) { for (const it of this.items) { it.o.visible = true; it.o.position.copy(pos); it.t = 0; it.life = 0.01; } }
+  update(dt) {
+    for (const it of this.items) {
+      if (!it.o.visible) continue;
+      it.t += dt; const k = it.t / it.life;
+      if (k >= 1) { it.o.visible = false; continue; }
+      if (it.kind === 'tracer') it.o.material.opacity = 0.85 * (1 - k);
+      else if (it.kind === 'flash') it.o.material.opacity = 1 - k;
+      else { it.o.material.opacity = 0.75 * (1 - k); it.o.scale.setScalar(0.15 + k * (it.grow || 1)); }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ ray helpers
+/** Distance along a ray (origin o, unit dir d) to a vertical capsule, or Infinity. */
+function rayCapsule(o, d, x, y0, y1, z, r) {
+  // closest points between the ray and the capsule axis segment (vertical)
+  const wx = o.x - x, wy = o.y - y0, wz = o.z - z;
+  const segL = y1 - y0;
+  const b = d.y;                    // dot(d, axis) with axis = (0,1,0)
+  const dd = d.dot(_v3.set(wx, wy, wz)), e = wy;
+  const den = 1 - b * b;
+  let t = den > 1e-6 ? (b * e - dd) / den : 0;
+  t = Math.max(0, t);
+  let s = clamp(e + b * t, 0, segL);
+  // recompute t for the clamped s
+  t = Math.max(0, -(dd) + b * s);
+  const px = o.x + d.x * t - x, py = o.y + d.y * t - (y0 + s), pz = o.z + d.z * t - z;
+  if (px * px + py * py + pz * pz > r * r) return Infinity;
+  return t;
+}
+
+// ------------------------------------------------------------------ local player combat
+export class Combat {
+  constructor(game) {
+    this.game = game;
+    this.weapon = WEAPON.FIST; this.ammo = MAG; this.reloadT = 0; this.cool = 0;
+    this.punchT = -1; this.punchHit = false; this.aimHold = 0; this.aiming = false; this.aimK = 0;
+    this.lastAttacker = null; this.lastAttackerT = 0;
+    this.fx = new CombatFx(game.engine);
+    this.pistol = createPistol(game.engine); this.pistol.visible = false; game.engine.scene.add(this.pistol);
+  }
+
+  get weaponName() { return this.weapon === WEAPON.PISTOL ? 'Pistole' : 'Faust'; }
+  setWeapon(w) {
+    if (this.weapon === w) return;
+    this.weapon = w; this.reloadT = 0; this.punchT = -1;
+    this.game.audio.play('reload', { vol: 0.5 });
+  }
+
+  /** Called every frame while playing (after the player controls). */
+  update(dt, input) {
+    const g = this.game, p = g.player;
+    this.fx.update(dt);
+    this.cool = Math.max(0, this.cool - dt); this.aimHold = Math.max(0, this.aimHold - dt);
+    if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = MAG; } }
+    const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen;
+    if (!able) {
+      this.aiming = false; p.aiming = false; this.punchT = -1;
+      // the pose (and with it the pistol placement) is not updated in a car / as ragdoll: hide the gun
+      if (p.vehicle || p.ragdoll || p.dead || p.swimming || g.mode !== 'playing') this.pistol.visible = false;
+      return;
+    }
+    if (input.action('weapon1')) this.setWeapon(WEAPON.FIST);
+    if (input.action('weapon2')) this.setWeapon(WEAPON.PISTOL);
+    if (input.action('weaponNext')) this.setWeapon(this.weapon === WEAPON.FIST ? WEAPON.PISTOL : WEAPON.FIST);
+    const fire = input.action('fire');
+    if (this.weapon === WEAPON.PISTOL) {
+      if (input.action('reload') && this.ammo < MAG && this.reloadT <= 0) this._reload();
+      if (fire && this.cool <= 0 && this.reloadT <= 0) {
+        if (this.ammo > 0) this._shoot(); else { this.game.audio.play('empty'); this._reload(); }
+      }
+      this.aiming = input.action('aim') || this.aimHold > 0;
+    } else {
+      this.aiming = false;
+      if (fire && this.punchT < 0) { this.punchT = 0; this.punchHit = false; g.mp?.sendFx('punch'); }
+    }
+    if (this.punchT >= 0) {
+      this.punchT += dt;
+      if (!this.punchHit && this.punchT >= PUNCH_HIT_AT) { this.punchHit = true; this._resolvePunch(); }
+      if (this.punchT >= PUNCH_TIME) this.punchT = -1;
+    }
+    p.aiming = this.aiming;
+  }
+
+  _reload() { this.reloadT = RELOAD; this.game.audio.play('reload'); }
+
+  /** Pose + pistol placement; runs right after the player's animation mixer. */
+  pose(dt) {
+    const g = this.game, p = g.player;
+    const show = this.weapon === WEAPON.PISTOL && !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.char.root.visible;
+    this.aimK += ((this.aiming ? 1 : 0) - this.aimK) * Math.min(1, dt * 14);
+    const cam = g.engine.camera;
+    const aimDir = cam.getWorldDirection(new THREE.Vector3());
+    const fwd = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
+    applyArmPose(p.char, { aim: show ? this.aimK : 0, aimDir, punch: this.punchT, fwd });
+    placePistol(this.pistol, p.char, show, this.aimK > 0.5 ? aimDir : null);
+  }
+
+  _muzzle() {
+    this.pistol.updateMatrixWorld(true);
+    return this.pistol.userData.muzzle.getWorldPosition(new THREE.Vector3());
+  }
+
+  _shoot() {
+    const g = this.game, p = g.player, cam = g.engine.camera;
+    this.ammo--; this.cool = FIRE_GAP; this.aimHold = Math.max(this.aimHold, 0.7);
+    // make sure the arm/pistol already point at the target for the muzzle position
+    this.aimK = Math.max(this.aimK, 0.85); this.pose(0);
+    const origin = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+    // ignore everything between the camera and the player (the camera sits behind the shoulder)
+    const chest = _v.set(p.position.x, p.position.y + 1.3, p.position.z);
+    const tMin = Math.max(0, chest.clone().sub(origin).dot(dir) - 0.3);
+    const start = origin.clone().addScaledVector(dir, tMin);
+    let best = { t: RANGE, kind: 'none' };
+    const wh = g.physics.raycast(start, dir, RANGE, groups(0xffff, GROUP.STATIC | GROUP.VEHICLE));
+    if (wh) best = { t: wh.toi, kind: 'world', collider: wh.collider, normal: wh.normal };
+    // pedestrians
+    for (const ped of g.peds.active) {
+      if (ped.ragdoll || !ped.char.root.visible) continue;
+      const t = rayCapsule(start, dir, ped.x, ped.y + 0.15, ped.y + 1.65, ped.z, 0.3);
+      if (t < best.t) best = { t, kind: 'ped', ped };
+    }
+    // other players on foot
+    if (g.mp) for (const r of g.mp.remotes.values()) {
+      if (!r.avatar || !r.avatar.root.visible || r.car) continue;
+      const t = rayCapsule(start, dir, r.pos.x, r.pos.y + 0.15, r.pos.y + 1.65, r.pos.z, 0.32);
+      if (t < best.t) best = { t, kind: 'player', remote: r };
+    }
+    const hit = start.clone().addScaledVector(dir, best.t);
+    const muzzle = this._muzzle();
+    this.fx.shot(muzzle, hit);
+    g.audio.play('shot');
+    g.cameraRig.shake += 0.015;
+    g.mp?.sendFx('shot', hit);
+    g.peds.panicAt(p.position.clone(), 45);
+    if (best.kind === 'world') {
+      this.fx.impact(hit.clone().addScaledVector(dir, -0.05));
+      const v = g.allVehicles().find((veh) => veh.phys.body.handle === best.collider.parent()?.handle);
+      if (v) { v.phys.health = Math.max(0, v.phys.health - 40); try { v.phys.body.applyImpulseAtPoint({ x: dir.x * 60, y: dir.y * 60, z: dir.z * 60 }, hit, true); } catch { /* ignore */ } }
+    } else if (best.kind === 'ped') {
+      this.fx.impact(hit, true);
+      g.peds.knockDown(best.ped, bulletPusher(dir, 7));
+      g.police.report(2, 'Schüsse auf Passanten');
+      g.hud.hitMarker?.();
+    } else if (best.kind === 'player') {
+      this.fx.impact(hit, true);
+      g.mp.sendHit(best.remote.id, 'pistol');
+      g.hud.hitMarker?.();
+    }
+  }
+
+  _resolvePunch() {
+    const g = this.game, p = g.player;
+    const fwd = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
+    let best = null, bd = PUNCH_RANGE;
+    const consider = (x, y, z, obj) => {
+      const dx = x - p.position.x, dz = z - p.position.z, d = Math.hypot(dx, dz);
+      if (d > bd || Math.abs(y - p.position.y) > 1.2) return;
+      if ((dx * fwd.x + dz * fwd.z) / (d || 1) < 0.35) return;
+      bd = d; best = obj;
+    };
+    for (const ped of g.peds.active) if (!ped.ragdoll) consider(ped.x, ped.y, ped.z, { ped });
+    if (g.mp) for (const r of g.mp.remotes.values()) if (r.avatar && !r.car) consider(r.pos.x, r.pos.y, r.pos.z, { remote: r });
+    if (!best) { g.audio.play('swing'); return; }
+    g.audio.play('punch');
+    g.cameraRig.shake += 0.01;
+    if (best.ped) { g.peds.knockDown(best.ped, bulletPusher(fwd, 3.2)); g.police.report(1, 'Körperverletzung'); }
+    else { g.mp.sendHit(best.remote.id, 'fist'); g.hud.hitMarker?.(); }
+  }
+
+  /** Damage from another player (already validated by the server). */
+  onHurt(m) {
+    const g = this.game, p = g.player;
+    if (p.dead || p.vehicle) return;
+    this.lastAttacker = m.from; this.lastAttackerT = performance.now(); this.lastAttackerName = m.name;
+    if (m.k === 'fist') p.knockTimer = Math.max(p.knockTimer, 0.25);
+    p.damage(m.d, 'player');
+  }
+
+  /** The player who caused our death (if attacked in the last 6 s). */
+  killer() { return this.lastAttacker && performance.now() - this.lastAttackerT < 6000 ? { id: this.lastAttacker, name: this.lastAttackerName } : null; }
+
+  /** Save-game fields. */
+  saveData() { return { weapon: this.weapon, ammo: this.ammo }; }
+  load(s) { if (s) { this.weapon = s.weapon === WEAPON.PISTOL ? WEAPON.PISTOL : WEAPON.FIST; this.ammo = clamp(s.ammo ?? MAG, 0, MAG); } }
+  get magazine() { return MAG; }
+}
+
+/** Duck-typed "vehicle" so a pedestrian falls like after an impact (bullet or punch push). */
+function bulletPusher(dir, power) {
+  return { body: { linvel: () => ({ x: dir.x * power, y: 0, z: dir.z * power }) }, speed: power * 0.6, position: new THREE.Vector3(), forward: () => dir };
+}
+
+/** Puts the pistol into the right hand (aligned with the aim direction or the forearm). */
+export function placePistol(gun, char, show, aimDir) {
+  gun.visible = show; if (!show) return;
+  const r = armRig(char); if (!r) { gun.visible = false; return; }
+  r.RightHand.updateWorldMatrix(true, false);
+  const hand = new THREE.Vector3().setFromMatrixPosition(r.RightHand.matrixWorld);
+  let dir = aimDir;
+  if (!dir) {
+    const elbow = new THREE.Vector3().setFromMatrixPosition(r.RightForeArm.matrixWorld);
+    dir = hand.clone().sub(elbow).normalize();
+  }
+  gun.position.copy(hand).addScaledVector(dir, 0.05);
+  gun.lookAt(_v.copy(gun.position).add(dir));
+}

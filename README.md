@@ -21,12 +21,15 @@ und Cloud-Spielständen. Gebaut mit **three.js** (WebGL2) und der Physik-Engine 
 | **Fahrzeuge** | 8 Typen: Sportwagen, Elektro-Concept, Limousine, Taxi, Polizei, SUV, Pickup, Van |
 | **Gameplay** | Autos klauen, Fahndungslevel (1–5 Sterne) mit Polizei-KI, Festnahme/Wasted, 3 Straßenrennen, Kurierjobs mit GPS, 25 Sammelobjekte, Geld, Stunt-Sprünge, Lackiererei, prozedurales Radio (3 Sender) |
 | **Konten** | Registrierung & Anmeldung (Benutzername + Passwort, PBKDF2-Hash, Sitzungen, Sperre nach Fehlversuchen) |
-| **Multiplayer** | Cloudflare Durable Object + WebSockets: andere Spieler live zu Fuß und im Auto, Namensschilder, Minikarte, Chat (`T`) |
+| **Multiplayer** | 3 Server (**Neon 1 · Neon 2 · Neon 3**, je bis 64 Spieler) als Cloudflare Durable Objects mit WebSockets: andere Spieler live zu Fuß und im Auto mit ihrem Skin, Namensschilder, Minikarte, Chat (`T`), Abschussmeldungen |
+| **Kampf** | Faustschläge und Pistole (Zielen über die Schulter, Mündungsfeuer, Leuchtspur, Nachladen); Treffer bei Passanten (Ragdoll, Fahndung) und Spielern – Schaden, Reichweite und Schussrate prüft der Server |
+| **Spielstand pro Server** | Geld, Position, das Auto, in dem man sitzt, Gesundheit und Waffe werden je Server gespeichert (alle 20 s, beim Verlassen und beim Schließen des Tabs) und beim Wiederbeitreten hergestellt |
 | **Datenbank** | Cloudflare D1: Konten, Sitzungen, Cloud-Spielstände, Bestenliste, Statistiken; lokaler Fallback offline |
 
 ## Steuerung
 
 `WASD` laufen und fahren · `Maus` Kamera · `Shift` sprinten · `Leertaste` springen und Handbremse · `F` ein- und aussteigen ·
+`1`/`2`/`Q` Faust/Pistole/Wechseln · `Linke Maus` schlagen/schießen · `Rechte Maus` zielen · `R` nachladen · `T` Chat ·
 `H` hupen · `L` Licht · `N` Radio · `V` Kamera · `X` zurückschauen · `R` Auto aufrichten · `E` Mission starten · `M` Karte · `Esc` Pause.
 Gamepads werden unterstützt.
 
@@ -46,6 +49,8 @@ npx wrangler d1 migrations apply neon-coast-db --local
 (cd worker && npx wrangler dev --port 8787)   # Multiplayer-Server (Durable Object)
 npx wrangler pages dev dist                   # http://localhost:8788 inkl. /api
 node tools/mp-test.mjs                        # Backend-Test: Konten + 2 Multiplayer-Clients
+node tools/server-test.mjs                    # Server Neon 1–3, Kampf-Prüfung, Spielstände je Server
+node tools/e2e-servers.mjs                    # 2 Browser: beitreten, schießen, Abschuss, wieder beitreten
 ```
 
 ## Deployment über GitHub → Cloudflare
@@ -74,9 +79,9 @@ Die URL erscheint im Workflow-Log, z. B. `https://neon-coast.pages.dev`.
 | GET | `/api/health` | Status und Datenbank-Check |
 | POST | `/api/auth/register` · `/api/auth/login` · `/api/auth/logout` | Konto anlegen, anmelden, abmelden (Sitzungstoken, 30 Tage) |
 | GET | `/api/auth/me` | angemeldeter Spieler |
-| GET (WebSocket) | `/api/mp` | Multiplayer-Raum (Durable Object `GameRoom`) |
-| GET | `/api/online` | Spieler online |
-| GET/PUT | `/api/save/:id` | Cloud-Spielstand laden und speichern (nur mit Token) |
+| GET (WebSocket) | `/api/mp?server=neon1` | Multiplayer-Raum des Servers (Durable Object `GameRoom`, einer je Server) |
+| GET | `/api/online` | Spieler online je Server und gesamt |
+| GET/PUT | `/api/save/:id[?server=neon1]` | Spielstand laden/speichern – Einzelspieler oder je Server; `?server=all` = Übersicht |
 | GET/POST | `/api/leaderboard` | Bestzeiten je Rennen (Plausibilitätsprüfung) |
 | GET | `/api/stats` | globale Zahlen |
 | POST | `/api/events` | Gameplay-Telemetrie (Whitelist) |

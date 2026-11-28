@@ -150,6 +150,15 @@ export class Audio {
         break;
       }
       case 'thud': noiseHit(90, 1, 0.5, 0.25, 'lowpass'); break;
+      case 'shot': { // pistol: sharp crack + low body; quieter when it is someone else's shot far away
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(2600, 0.6, 0.55 * v, 0.09, 'highpass'); noiseHit(900, 0.9, 0.5 * v, 0.14); noiseHit(150, 1, 0.6 * v, 0.22, 'lowpass');
+        setTimeout(() => noiseHit(400, 0.7, 0.12 * v, 0.5, 'lowpass'), 60); break; } // short echo between the buildings
+      case 'punch': noiseHit(260, 1.3, 0.45 * (opts.vol ?? 1), 0.08, 'lowpass'); noiseHit(1200, 1, 0.12 * (opts.vol ?? 1), 0.04); break;
+      case 'swing': noiseHit(700, 0.8, 0.06, 0.12); break;
+      case 'reload': noiseHit(3000, 3, 0.12 * (opts.vol ?? 1), 0.03); setTimeout(() => noiseHit(2200, 3, 0.14 * (opts.vol ?? 1), 0.04), 180); break;
+      case 'empty': noiseHit(3500, 4, 0.12, 0.02); break;
+      case 'hitmark': { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 1900; const g = ctx.createGain(); o.connect(g); g.connect(this.sfx); env(g, 0.002, 0.05, 0.05); o.start(t); o.stop(t + 0.08); break; }
       case 'horn': {
         const g = ctx.createGain(); g.connect(this.sfx);
         const dur = opts.short ? 0.35 : 0.6;

@@ -3,10 +3,13 @@ import { RAPIER, GROUP, groups } from '../physics/Physics.js';
 import { AnimState, CHARACTER_DEFS } from '../entities/Characters.js';
 import { VEHICLE_SPECS } from '../entities/VehiclePhysics.js';
 import { makeCanvas, canvasTexture, clamp, lerp, angleDiff } from '../core/utils.js';
+import { Player } from '../entities/Player.js';
+import { applyArmPose, createPistol, placePistol } from '../gameplay/Combat.js';
 
 const SEND_HZ = 10;
 const DELAY = 0.12;          // interpolation delay (s)
-const F_BRAKE = 1, F_SIREN = 2, F_LIGHTS = 4, F_REVERSE = 8;
+const F_BRAKE = 1, F_SIREN = 2, F_LIGHTS = 4, F_REVERSE = 8, F_AIM = 16;
+export const SERVERS = [{ id: 'neon1', name: 'Neon 1' }, { id: 'neon2', name: 'Neon 2' }, { id: 'neon3', name: 'Neon 3' }];
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 function nameTag(text) {
@@ -35,10 +38,11 @@ class Remote {
     if (this.avatar && this.avatar.key === key) return;
     this._disposeAvatar();
     const c = lib.create(key, { seed: 5000 + this.id.charCodeAt(0), variation: false });
+    Player.styleOutfit(c); // exactly the skin the other player sees on himself
     this.avatar = c; this.anim = new AnimState(c); this.anim.play('idle', 0);
     this.mp.game.engine.scene.add(c.root);
   }
-  _disposeAvatar() { if (this.avatar) { this.avatar.root.removeFromParent(); this.avatar = null; } }
+  _disposeAvatar() { if (this.avatar) { this.avatar.root.removeFromParent(); this.avatar = null; } if (this.pistol) this.pistol.visible = false; }
 
   _ensureCar(type, color) {
     if (this.car && this.car.type === type) { if (this.car.color !== color && this.car.model.paint) { this.car.model.paint.color.set(color); this.car.color = color; } return; }
@@ -132,7 +136,19 @@ class Remote {
       if (sp < 0.3) this.anim.play('idle', 0.25);
       else if (sp < 2.6) this.anim.play('walk', 0.25, sp / 1.45);
       else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.85));
-      if (a.root.visible) a.mixer.update(dt);
+      if (a.root.visible) {
+        a.mixer.update(dt);
+        // combat pose: pistol in hand, aiming (or right after a shot), punches
+        this.aimT = Math.max(0, (this.aimT || 0) - dt);
+        const pistol = s.w === 1, aiming = pistol && (!!(s.f & F_AIM) || this.aimT > 0);
+        this.aimK = (this.aimK || 0) + ((aiming ? 1 : 0) - (this.aimK || 0)) * Math.min(1, dt * 12);
+        const fwd = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+        const aimDir = this.aimT > 0 && this.aimAt ? this.aimAt.clone().sub(this.pos.clone().setY(this.pos.y + 1.4)).normalize() : fwd;
+        if (this.punchT >= 0) { this.punchT += dt; if (this.punchT > 0.5) this.punchT = -1; }
+        applyArmPose(a, { aim: pistol ? this.aimK : 0, aimDir, punch: this.punchT ?? -1, fwd });
+        if (pistol && !this.pistol) { this.pistol = createPistol(this.mp.game.engine); this.mp.game.engine.scene.add(this.pistol); }
+        if (this.pistol) placePistol(this.pistol, a, pistol && dist < 120, this.aimK > 0.5 ? aimDir : null);
+      } else if (this.pistol) this.pistol.visible = false;
       this.tag.position.set(this.pos.x, this.pos.y + 2.2, this.pos.z);
     }
     this.tag.visible = dist < 250;
@@ -151,7 +167,19 @@ class Remote {
     };
   }
 
-  dispose() { this._disposeCar(); this._disposeAvatar(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
+  /** Another player fired or punched: show it (tracer from their pistol, sound by distance). */
+  fx(m, camPos) {
+    const g = this.mp.game, d = this.pos.distanceTo(camPos), vol = clamp(1 - d / 260, 0, 1);
+    if (m.k === 'shot') {
+      this.aimT = 0.7; this.aimAt = new THREE.Vector3(m.x, m.y, m.z);
+      const from = this.pistol?.visible ? this.pistol.userData.muzzle.getWorldPosition(new THREE.Vector3()) : this.pos.clone().setY(this.pos.y + 1.4);
+      g.combat?.fx.shot(from, this.aimAt); g.combat?.fx.impact(this.aimAt);
+      g.audio.play('shot', { vol: vol * vol });
+      if (d < 60) g.peds.panicAt(this.pos.clone(), 40);
+    } else if (m.k === 'punch') { this.punchT = 0; if (d < 25) g.audio.play('punch', { vol: vol * 0.7 }); }
+  }
+
+  dispose() { this._disposeCar(); this._disposeAvatar(); this.pistol?.removeFromParent(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
 }
 
 /** Client side of the multiplayer room. */
@@ -160,19 +188,24 @@ export class Multiplayer {
     this.game = game; this.api = game.api;
     this.remotes = new Map(); this.ws = null; this.status = 'offline';
     this.sendT = 0; this.lastSent = ''; this.retry = 0; this.wanted = false; this.me = null;
+    this.server = 'neon1';
   }
+
+  get serverName() { return SERVERS.find((x) => x.id === this.server)?.name || ''; }
 
   get count() { return this.remotes.size + (this.status === 'online' ? 1 : 0); }
 
-  connect() {
+  connect(server = this.server) {
+    if (server !== this.server && this.ws) this.disconnect();
+    this.server = server;
     if (!this.api.online || !this.api.loggedIn) { this.status = 'offline'; return; }
     this.wanted = true;
     if (this.ws && this.ws.readyState <= 1) return;
     this.status = 'connecting';
     let ws;
-    try { ws = new WebSocket(this.api.wsUrl(), ['nc', this.api.token]); } catch { this._scheduleRetry(); return; }
+    try { ws = new WebSocket(this.api.wsUrl(this.server), ['nc', this.api.token]); } catch { this._scheduleRetry(); return; }
     this.ws = ws;
-    ws.onopen = () => { this.status = 'online'; this.retry = 0; this.game.hud?.notify('<b>Online:</b> mit dem Multiplayer-Server verbunden.'); this._pingT = setInterval(() => { try { ws.send('{"t":"ping"}'); } catch { /* ignore */ } }, 25000); };
+    ws.onopen = () => { this.status = 'online'; this.retry = 0; this.game.hud?.notify(`<b>Online:</b> verbunden mit <b>${this.serverName}</b>.`); this._pingT = setInterval(() => { try { ws.send('{"t":"ping"}'); } catch { /* ignore */ } }, 25000); };
     ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } this._onMessage(m); };
     ws.onclose = (e) => {
       clearInterval(this._pingT);
@@ -226,12 +259,20 @@ export class Multiplayer {
       }
       case 's': { const r = this.remotes.get(m.id) || this._remote(m.id, '…', 'man_beard'); r.push(m, now); break; }
       case 'chat': this.game.hud?.chatMessage(m.name, m.m, m.id === this.me); break;
+      case 'fx': { const r = this.remotes.get(m.id); if (r) r.fx(m, this.game.engine.camera.position); break; }
+      case 'hurt': this.game.combat?.onHurt(m); break;
+      case 'kill': this.game.hud?.killFeed(m.killer, m.victim); break;
       default: break;
     }
   }
 
   sendChat(text) { if (this.ws?.readyState === 1 && text.trim()) this.ws.send(JSON.stringify({ t: 'chat', m: text.slice(0, 140) })); }
   sendChar(char) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'char', char })); }
+  _send(o) { if (this.ws?.readyState === 1) try { this.ws.send(JSON.stringify(o)); } catch { /* reconnect handles it */ } }
+  /** Combat: effect for everybody, hit for the server (which validates it and tells the victim). */
+  sendFx(k, at) { this._send(at ? { t: 'fx', k, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2) } : { t: 'fx', k }); }
+  sendHit(id, k) { this._send({ t: 'hit', id, k }); }
+  sendDied(by) { this._send(by ? { t: 'died', by } : { t: 'died' }); }
 
   update(dt) {
     const now = performance.now() / 1000;
@@ -252,7 +293,8 @@ export class Multiplayer {
       s.v = v.type; s.c = typeof v.color === 'number' ? v.color : 0xcccccc;
       s.f = (v.phys.input.brake > 0.1 && !v.phys.reverse ? F_BRAKE : 0) | (v.siren ? F_SIREN : 0) | (v.lightsOn ? F_LIGHTS : 0) | (v.phys.reverse ? F_REVERSE : 0);
     } else {
-      s.x = r2(p.position.x); s.y = r2(p.position.y); s.z = r2(p.position.z); s.h = r2(p.heading); s.sp = r2(p.speed || 0); s.f = 0;
+      s.x = r2(p.position.x); s.y = r2(p.position.y); s.z = r2(p.position.z); s.h = r2(p.heading); s.sp = r2(p.speed || 0);
+      const cb = this.game.combat; s.w = cb ? cb.weapon : 0; s.f = cb?.aiming ? F_AIM : 0;
     }
     const key = JSON.stringify(s);
     if (key === this.lastSent && (this._idleT = (this._idleT || 0) + 1 / SEND_HZ) < 1) return;

@@ -59,6 +59,7 @@ export class Player {
     if (input.action('sprint')) target = SPRINT;
     if (input.action('walk')) target = WALK;
     if (this.swimming) target = SWIM * (input.action('sprint') ? 1.6 : 1);
+    if (this.aiming) target = Math.min(target, 3.2); // careful steps while aiming
     if (this.knockTimer > 0) target = 0;
     // camera-relative direction: camera looks along (sin yaw, cos yaw) on XZ
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
@@ -70,7 +71,8 @@ export class Player {
     const tvx = dx * desired, tvz = dz * desired;
     this.velocity.x += (tvx - this.velocity.x) * Math.min(1, accel * dt);
     this.velocity.z += (tvz - this.velocity.z) * Math.min(1, accel * dt);
-    if (len > 0.05 && this.knockTimer <= 0) this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
+    if (this.aiming && this.knockTimer <= 0) this.heading = dampAngle(this.heading, camYaw, 18, dt); // face the crosshair (strafe)
+    else if (len > 0.05 && this.knockTimer <= 0) this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
     // vertical
     if (this.swimming) {
       const waterY = SEA_LEVEL - 1.25; // capsule centre floats with head above water
@@ -125,6 +127,7 @@ export class Player {
     else if (sp < 2.6) this.anim.play('walk', 0.25, sp / 1.45);
     else this.anim.play('run', 0.2, clamp(sp / 5.2, 0.7, 1.85)); // playback follows the speed (no foot sliding)
     this.char.mixer.update(dt);
+    this.game.combat?.pose(dt); // punch / aim pose on top of the animation
     // footsteps
     if (this.grounded && sp > 0.5) {
       const cyc = sp < 2.6 ? 1.05 * 1.45 / Math.max(1.45, sp) : 0.72 / clamp(sp / 5.2, 0.7, 1.85);

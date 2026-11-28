@@ -20,7 +20,7 @@ export class CameraRig {
   addShake(a) { this.shake = Math.min(1.5, this.shake + a); }
 
   update(dt, input, player) {
-    const sens = 0.0022 * this.settings.get('mouseSensitivity');
+    const sens = 0.0022 * this.settings.get('mouseSensitivity') * (1 - 0.45 * (this.aimK || 0)); // finer while aiming
     const { dx, dy } = input.lookDelta();
     const inv = this.settings.get('invertY') ? -1 : 1;
     if (Math.abs(dx) + Math.abs(dy) > 0.5) this.idleLook = 0; else this.idleLook += dt;
@@ -66,11 +66,14 @@ export class CameraRig {
       this.shake += Math.max(0, speed - 45) * 0.0006;
     } else {
       const head = this.target.set(player.position.x, player.position.y + (player.swimming ? 0.4 : 1.55), player.position.z);
-      const d = this.dist;
+      // aiming: closer over-the-shoulder view with a narrower field of view
+      this.aimK = (this.aimK || 0) + ((player.aiming ? 1 : 0) - (this.aimK || 0)) * Math.min(1, dt * 10);
+      const d = this.dist + (1.55 - this.dist) * this.aimK;
       const cy = Math.cos(this.pitch);
       // shoulder offset to the right
       const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
-      const shoulder = right.multiplyScalar(0.45);
+      const shoulder = right.multiplyScalar(0.45 + 0.2 * this.aimK);
+      fovTarget -= 14 * this.aimK;
       const want = new THREE.Vector3(head.x - Math.sin(this.yaw) * cy * d, head.y + Math.sin(this.pitch) * d, head.z - Math.cos(this.yaw) * cy * d).add(shoulder);
       const focus = head.clone().add(shoulder);
       this._collide(focus, want, null);

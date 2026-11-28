@@ -115,7 +115,20 @@ function assets(engine) {
   gr2.addColorStop(0, 'rgba(255,255,255,0.9)'); gr2.addColorStop(1, 'rgba(255,255,255,0)');
   g2.fillStyle = gr2; g2.fillRect(0, 0, 64, 64);
   const puffTex = canvasTexture(c2, { mipmaps: false });
+  const c3 = makeCanvas(64, 64), g3 = c3.getContext('2d');
+  const gr3 = g3.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr3.addColorStop(0, 'rgba(200,10,10,1)'); gr3.addColorStop(0.6, 'rgba(150,0,0,0.95)'); gr3.addColorStop(1, 'rgba(90,0,0,0)');
+  g3.fillStyle = gr3; g3.fillRect(0, 0, 64, 64);
+  // irregular pool for the ground
+  const c4 = makeCanvas(128, 128), g4 = c4.getContext('2d');
+  for (let i = 0; i < 14; i++) {
+    const x = 64 + (Math.random() - 0.5) * 60, y = 64 + (Math.random() - 0.5) * 60, r = 10 + Math.random() * 26;
+    const gr4 = g4.createRadialGradient(x, y, 0, x, y, r); gr4.addColorStop(0, 'rgba(150,4,6,0.97)'); gr4.addColorStop(0.75, 'rgba(110,0,0,0.9)'); gr4.addColorStop(1, 'rgba(70,0,0,0)');
+    g4.fillStyle = gr4; g4.fillRect(0, 0, 128, 128);
+  }
   _assets = {
+    dropMat: new THREE.SpriteMaterial({ map: canvasTexture(c3, { mipmaps: false }), color: 0xffffff, depthWrite: false, transparent: true, fog: false }),
+    poolMat: new THREE.MeshBasicMaterial({ map: canvasTexture(c4, { mipmaps: false }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: false, opacity: 0.9 }),
     metal, grip,
     flashMat: new THREE.SpriteMaterial({ map: flashTex, color: new THREE.Color(4, 3, 1.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }),
     puffMat: new THREE.SpriteMaterial({ map: puffTex, color: 0xb0aaa0, depthWrite: false, transparent: true, opacity: 0.8, fog: false }),
@@ -149,6 +162,10 @@ export class CombatFx {
     for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(A.tracerGeo, A.tracerMat.clone()); m.visible = false; m.frustumCulled = false; this.group.add(m); this.items.push({ o: m, kind: 'tracer', t: 0, life: 0 }); }
     for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(A.flashMat.clone()); s.visible = false; this.group.add(s); this.items.push({ o: s, kind: 'flash', t: 0, life: 0 }); }
     for (let i = 0; i < 12; i++) { const s = new THREE.Sprite(A.puffMat.clone()); s.visible = false; this.group.add(s); this.items.push({ o: s, kind: 'puff', t: 0, life: 0 }); }
+    // blood: flying drops (gravity) and pools on the ground that fade after a while
+    for (let i = 0; i < 60; i++) { const s = new THREE.Sprite(A.dropMat.clone()); s.visible = false; this.group.add(s); this.items.push({ o: s, kind: 'drop', t: 0, life: 0, v: new THREE.Vector3() }); }
+    const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(poolGeo, A.poolMat.clone()); m.visible = false; m.renderOrder = 2; this.group.add(m); this.items.push({ o: m, kind: 'pool', t: 0, life: 0 }); }
   }
   _get(kind) {
     let best = null;
@@ -164,6 +181,21 @@ export class CombatFx {
     const p = this._get('puff'); p.o.position.copy(at); p.o.visible = true; p.t = 0; p.life = blood ? 0.35 : 0.5;
     p.o.material.color.set(blood ? 0x8a1010 : 0xb8b0a4); p.o.scale.setScalar(0.15); p.grow = blood ? 0.9 : 1.4;
   }
+  /** Blood spray at a hit (dir = direction of the blow) and a pool on the ground below. */
+  blood(at, dir, groundY, amount = 1) {
+    const n = Math.round(18 * amount);
+    for (let i = 0; i < n; i++) {
+      const d = this._get('drop');
+      d.o.position.copy(at); d.o.visible = true; d.t = 0; d.life = 0.5 + Math.random() * 0.5; d.o.material.opacity = 1;
+      d.o.scale.setScalar(0.08 + Math.random() * 0.1);
+      d.v.set(dir.x * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 2.2, dir.z * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.6);
+      d.ground = groundY;
+    }
+    const p = this._get('pool');
+    p.o.position.set(at.x + dir.x * 0.4, groundY + 0.03, at.z + dir.z * 0.4); p.o.rotation.y = Math.random() * 6.28;
+    p.o.visible = true; p.t = 0; p.life = 30; p.size = (1.3 + Math.random() * 0.6) * (0.6 + 0.4 * amount); p.o.scale.setScalar(0.1); p.o.material.opacity = 0.9;
+  }
+
   /** Makes all effect materials compile during the loading screen (no hitch at the first shot). */
   warm(pos) { for (const it of this.items) { it.o.visible = true; it.o.position.copy(pos); it.t = 0; it.life = 0.01; } }
   update(dt) {
@@ -171,7 +203,15 @@ export class CombatFx {
       if (!it.o.visible) continue;
       it.t += dt; const k = it.t / it.life;
       if (k >= 1) { it.o.visible = false; continue; }
-      if (it.kind === 'tracer') it.o.material.opacity = 0.85 * (1 - k);
+      if (it.kind === 'drop') {
+        it.v.y -= 9.8 * dt; it.o.position.addScaledVector(it.v, dt);
+        if (it.o.position.y < it.ground + 0.02) { it.o.position.y = it.ground + 0.02; it.v.set(0, 0, 0); }
+        it.o.material.opacity = 1 - k * k;
+      } else if (it.kind === 'pool') {
+        // spreads in the first second, fades in the last 5 s
+        it.o.scale.setScalar(it.size * Math.min(1, 0.2 + it.t * 0.9));
+        it.o.material.opacity = 0.9 * Math.min(1, (it.life - it.t) / 5);
+      } else if (it.kind === 'tracer') it.o.material.opacity = 0.85 * (1 - k);
       else if (it.kind === 'flash') it.o.material.opacity = 1 - k;
       else { it.o.material.opacity = 0.75 * (1 - k); it.o.scale.setScalar(0.15 + k * (it.grow || 1)); }
     }
@@ -306,12 +346,12 @@ export class Combat {
       const v = g.allVehicles().find((veh) => veh.phys.body.handle === best.collider.parent()?.handle);
       if (v) { v.phys.health = Math.max(0, v.phys.health - 40); try { v.phys.body.applyImpulseAtPoint({ x: dir.x * 60, y: dir.y * 60, z: dir.z * 60 }, hit, true); } catch { /* ignore */ } }
     } else if (best.kind === 'ped') {
-      this.fx.impact(hit, true);
+      this.fx.impact(hit, true); this.fx.blood(hit, dir, best.ped.y, 1);
       g.peds.knockDown(best.ped, bulletPusher(dir, 7));
       g.police.report(2, 'Schüsse auf Passanten');
       g.hud.hitMarker?.();
     } else if (best.kind === 'player') {
-      this.fx.impact(hit, true);
+      this.fx.impact(hit, true); this.fx.blood(hit, dir, best.remote.pos.y, 1);
       g.mp.sendHit(best.remote.id, 'pistol');
       g.hud.hitMarker?.();
     }
@@ -332,6 +372,8 @@ export class Combat {
     if (!best) { g.audio.play('swing'); return; }
     g.audio.play('punch');
     g.cameraRig.shake += 0.01;
+    const tgt = best.ped ? new THREE.Vector3(best.ped.x, best.ped.y + 1.55, best.ped.z) : best.remote.pos.clone().setY(best.remote.pos.y + 1.55);
+    this.fx.blood(tgt, fwd, tgt.y - 1.55, 0.45);
     if (best.ped) { g.peds.knockDown(best.ped, bulletPusher(fwd, 3.2)); g.police.report(1, 'Körperverletzung'); }
     else { g.mp.sendHit(best.remote.id, 'fist'); g.hud.hitMarker?.(); }
   }

@@ -261,8 +261,8 @@ export class Menu {
     this.el = h(`<div id="menu" class="interactive hidden"><div class="left">${LOGO}
       <nav>
         <button class="menu-btn" data-a="servers">Online spielen<small>Server Neon 1 · Neon 2 · Neon 3</small></button>
-        <button class="menu-btn" data-a="continue">Einzelspieler: Weiterspielen<small>Letzten Spielstand laden</small></button>
-        <button class="menu-btn" data-a="new">Einzelspieler: Neues Spiel<small>Starte in Port Solana</small></button>
+        <button class="menu-btn" data-a="continue">Weiterspielen (Solo)<small>Letzten Spielstand laden</small></button>
+        <button class="menu-btn" data-a="new">Neues Spiel (Solo)<small>Starte in Port Solana</small></button>
         <button class="menu-btn" data-a="character">Charakter<small>Wähle deine Spielfigur</small></button>
         <button class="menu-btn" data-a="settings">Einstellungen<small>Grafik bis 4K, Audio, Steuerung</small></button>
         <button class="menu-btn" data-a="leaderboard">Bestenliste<small>Online-Rennzeiten</small></button>

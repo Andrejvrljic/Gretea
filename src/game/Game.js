@@ -85,8 +85,9 @@ export class Game {
     this.savedGame = await this.api.loadGame();
     L.set(1, 'Bereit');
     culling.forceAll(this.engine.camera);
-    // warm up shaders
-    this.engine.renderer.compile(this.engine.scene, this.engine.camera);
+    // warm up shaders (all vehicle types, characters, rain, shadows) behind the loading screen
+    L.set(0.99, 'Bereite Shader vor …');
+    await this._warmup();
     this.toMenu();
     L.hide();
     this.input.onLockChange = (locked) => { if (!locked && this.mode === 'playing' && !this._ignoreUnlock) this.pause(); };
@@ -96,16 +97,19 @@ export class Game {
   // ------------------------------------------------------------------ setup
   _setupLights() {
     // pool of dynamic street lights near the camera (night)
+    // the number of real lamp lights scales with the quality preset (every light is evaluated for every pixel);
+    // the glowing lamp heads and light pools on the ground stay everywhere
     this.lampLights = [];
-    for (let i = 0; i < 8; i++) {
+    const nLamps = { low: 2, medium: 4, high: 6, ultra: 8 }[this.settings.get('preset')] ?? 4;
+    for (let i = 0; i < nLamps; i++) {
       const l = new THREE.PointLight(0xffc98a, 0, 26, 1.6); l.castShadow = false;
       this.engine.scene.add(l); this.lampLights.push(l);
     }
     // player car headlights
-    this.headL = new THREE.SpotLight(0xfff2d8, 0, 70, 0.48, 0.45, 1.4);
-    this.headR = this.headL.clone();
-    this.headL.castShadow = false; // keeps texture-unit usage low on mobile GPUs
-    this.engine.scene.add(this.headL, this.headR, this.headL.target, this.headR.target);
+    // one wide headlight cone covering both lamps (one light less in every shader)
+    this.headL = new THREE.SpotLight(0xfff2d8, 0, 75, 0.62, 0.5, 1.4);
+    this.headL.castShadow = false;
+    this.engine.scene.add(this.headL, this.headL.target);
     this.sirenLight = new THREE.PointLight(0xff0000, 0, 30, 1.5); this.engine.scene.add(this.sirenLight);
   }
 
@@ -171,6 +175,46 @@ export class Game {
         this.removeVehicle(v); sp.vehicle = null;
       }
     }
+  }
+
+  /**
+   * Renders one example of everything that can appear later (every vehicle type, every character model,
+   * rain, sirens, lights) once while the loading screen is up, so no shader has to be compiled mid-game.
+   * The example cars go straight into the traffic pool and the characters into the pedestrian pool,
+   * so nothing is built twice and the compiled programs stay alive for the whole session.
+   */
+  async _warmup() {
+    const e = this.engine, cam = e.camera;
+    const camPos = cam.position.clone(), camQ = cam.quaternion.clone();
+    cam.position.set(556, 7, 75); cam.lookAt(556, 1, 40); cam.updateMatrixWorld();
+    const types = ['sedan', 'taxi', 'police', 'suv', 'pickup', 'van', 'sports', 'concept'];
+    const cars = types.map((t, i) => {
+      const v = this.vehicles.create(t, { x: 547 + (i % 4) * 4.2, y: 0.9, z: 50 - Math.floor(i / 4) * 8 }, 0, { seed: 100 + i });
+      v.siren = t === 'police'; v.lightsOn = true; v.sync(); v.update(0, 1); return v;
+    });
+    const shown = [];
+    for (const key of Object.keys(this.characters.models)) {
+      if (key === 'officer') continue;
+      this.peds._create();
+      const ped = this.peds.pool[this.peds.pool.length - 1];
+      ped.char.root.visible = true; ped.char.root.position.set(548 + shown.length * 1.5, CURB_H, 58);
+      ped.anim.play('walk', 0); ped.char.mixer.update(0.1); shown.push(ped);
+    }
+    const pl = this.player.char.root; pl.visible = true; pl.position.set(554, CURB_H, 60);
+    this.rain.mesh.visible = true; this.rain.mat.uniforms.amount.value = 0.5;
+    const L = this.lampLights; L.forEach((l) => { l.intensity = 1; l.position.set(556, 6, 50); });
+    culling.forceAll(cam);
+    this.city.update(0, this.sky, cam);
+    try { if (e.renderer.compileAsync) await e.renderer.compileAsync(e.scene, cam); } catch { /* optional */ }
+    e.render(1 / 30); e.render(1 / 30);
+    // hand everything over / hide again
+    for (const v of cars) { v.root.visible = false; v.phys.body.setEnabled(false); v.phys.body.setTranslation({ x: 0, y: -120, z: 0 }, false); v.siren = false; v.lightsOn = false;
+      if (!this.traffic.pool.has(v.type)) this.traffic.pool.set(v.type, []); this.traffic.pool.get(v.type).push(v); }
+    for (const p of shown) p.char.root.visible = false;
+    pl.visible = false;
+    this.rain.mesh.visible = false; this.rain.mat.uniforms.amount.value = 0;
+    L.forEach((l) => { l.intensity = 0; });
+    cam.position.copy(camPos); cam.quaternion.copy(camQ); cam.updateMatrixWorld();
   }
 
   registerVehicle(v) { if (!this.vehicles_.includes(v)) this.vehicles_.push(v); }
@@ -510,12 +554,11 @@ export class Game {
     const on = v && (v.lightsOn || night > 0.4);
     if (v && on) {
       const q = v.quaternion, p = v.position, hz = v.spec.halfExtents[2];
-      for (const [l, sx] of [[this.headL, 0.6], [this.headR, -0.6]]) {
-        l.position.copy(new THREE.Vector3(sx, 0.1, hz).applyQuaternion(q).add(p));
-        l.target.position.copy(new THREE.Vector3(sx * 1.5, -1.2, hz + 22).applyQuaternion(q).add(p));
-        l.intensity = 120;
-      }
-    } else { this.headL.intensity = 0; this.headR.intensity = 0; }
+      const l = this.headL;
+      l.position.copy(new THREE.Vector3(0, 0.1, hz).applyQuaternion(q).add(p));
+      l.target.position.copy(new THREE.Vector3(0, -1.2, hz + 22).applyQuaternion(q).add(p));
+      l.intensity = 200;
+    } else { this.headL.intensity = 0; }
     // siren light of the nearest police car
     let nearest = null, nd = 70;
     for (const c of this.police.cars) { const d = c.position.distanceTo(cam); if (c.siren && d < nd) { nd = d; nearest = c; } }
@@ -562,6 +605,8 @@ export class Game {
 
   // ------------------------------------------------------------------ menu cinematic
   _updateMenu(dt) {
+    // idle time in the menu: prepare the rest of the crowd (one character per frame, no downloads)
+    if (this.peds.created < this.peds.capacity) this.peds._create();
     const c = this.cine; c.t += dt;
     const shots = [
       { from: [720, 18, -180], to: [600, 30, 260], look: [300, 60, -100] },

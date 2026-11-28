@@ -145,11 +145,16 @@ export class Engine {
   _setupComposer() {
     const r = this.renderer;
     const size = r.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings.get('msaa') });
+    // the scene render target carries a depth texture so ambient occlusion can reuse the main depth
+    // instead of rendering the whole city a second time
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings.get('msaa'), depthTexture: new THREE.DepthTexture(size.x, size.y) });
     this.composer = new EffectComposer(r, rt);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
     this.gtao = new GTAOPass(this.scene, this.camera, size.x, size.y);
+    // AO is soft and low-frequency: compute it at half resolution (a quarter of the pixels), depth from the main pass
+    const gtaoSetSize = this.gtao.setSize.bind(this.gtao);
+    this.gtao.setSize = (w, h) => gtaoSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
     this.gtao.output = GTAOPass.OUTPUT.Default;
     this.gtao.blendIntensity = 0.85;
     this.gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
@@ -232,6 +237,13 @@ export class Engine {
     this.finish.uniforms.exposure.value = this.renderer.toneMappingExposure;
     this.csm.update();
     this.renderer.info.reset();
+    if (this.gtao.enabled) {
+      const dt0 = this.composer.readBuffer.depthTexture;
+      if (dt0 && this.gtao.depthTexture !== dt0) {
+        this.gtao.setGBuffer(dt0); // normals are reconstructed from depth (no extra geometry pass)
+        if (!this._gtaoShared) { this._gtaoShared = true; this.gtao.gtaoMaterial.needsUpdate = true; this.gtao.pdMaterial.needsUpdate = true; }
+      }
+    }
     this.composer.render(dt);
   }
 }

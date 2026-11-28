@@ -1,0 +1,21 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire('/home/user/Gretea/tools/')('playwright');
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('[' + m.type() + ']', m.text().slice(0, 200)); });
+await page.goto('http://localhost:5173/?autostart=1&frames=1&preset=high', { timeout: 120000 });
+await page.waitForFunction('window.__ready || window.__error', null, { timeout: 400000, polling: 500 });
+const res = await page.evaluate(async () => {
+  const g = window.__game, e = window.__engine, r = e.renderer;
+  g.sky.setHour(15); await g.sky.prepare(15);
+  g.player.teleport(3.6, 0.15, -300, Math.PI);
+  for (let i = 0; i < 60; i++) g.update(1 / 30);
+  g.cameraRig.update = () => {};
+  const cam = e.camera; cam.position.set(-150, 120, -150); cam.lookAt(40, 60, -400); cam.updateMatrixWorld();
+  const time = (n = 6) => { const t = performance.now(); for (let k = 0; k < n; k++) { g.update(1 / 30); e.render(1 / 30); } r.getContext().finish(); return +((performance.now() - t) / n).toFixed(1); };
+  const out = [];
+  for (let k = 0; k < 4; k++) out.push(['base', time(), r.info.programs.length]);
+  return out;
+});
+console.log(JSON.stringify(res));
+await browser.close();

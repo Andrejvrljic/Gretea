@@ -1,18 +1,42 @@
 import * as THREE from 'three';
 import { VehiclePhysics, VEHICLE_SPECS } from './VehiclePhysics.js';
-import { buildProceduralCar, fitGltfCar, PAINTS } from './VehicleModels.js';
+import { buildProceduralCar, fitGltfCar, PAINTS, lightMats } from './VehicleModels.js';
 import { rng } from '../core/utils.js';
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Factory + registry of vehicles. */
 export class VehicleFactory {
-  constructor(engine, assets, physics) { this.engine = engine; this.assets = assets; this.physics = physics; this.gltf = {}; }
+  constructor(engine, assets, physics) { this.engine = engine; this.assets = assets; this.physics = physics; this.gltf = {}; this.templates = {}; }
   async load() {
     const [sports, concept] = await Promise.all([this.assets.model('vehicles/sports.glb'), this.assets.model('vehicles/concept.glb')]);
     this.gltf.sports = sports; this.gltf.concept = concept;
   }
+  /**
+   * Each vehicle type is built only once (template); further cars are cheap clones that share the geometry
+   * and only get their own paint and light materials. Avoids 70-150 ms hitches whenever a new car appears.
+   */
   build(type, color) {
+    let t = this.templates[type];
+    if (!t) {
+      t = this.templates[type] = this._buildRaw(type, color);
+      const mark = (o) => o.traverse((m) => { if (m.geometry) m.geometry.userData.shared = true; });
+      mark(t.shell); t.wheels.forEach(mark);
+    }
+    let paint = null;
+    if (t.paint) { paint = t.paint.clone(); paint.userData = {}; this.engine.prepMaterial(paint); paint.color.set(color); }
+    const lights = lightMats();
+    const swap = (root) => root.traverse((m) => {
+      if (!m.isMesh) return;
+      if (t.paint && m.material === t.paint) m.material = paint;
+      else if (m.material === t.lights.material) m.material = lights.material;
+    });
+    const shell = t.shell.clone(); swap(shell);
+    const wheels = t.wheels.map((w) => { const c = w.clone(); swap(c); return c; });
+    return { shell, wheels, lights, paint, height: t.height, wheelRadius: t.wheelRadius };
+  }
+
+  _buildRaw(type, color) {
     const spec = VEHICLE_SPECS[type];
     if (type === 'sports') return fitGltfCar(this.gltf.sports, ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'], spec, this.engine, { color, paintMatch: /^Body_Color$/ });
     if (type === 'concept') return fitGltfCar(this.gltf.concept, ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], spec, this.engine, { color, paintMatch: /^Paint 1/ });

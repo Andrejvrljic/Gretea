@@ -46,7 +46,7 @@ function tmesh(geo, key, engine) {
 
 const LIGHT_SLOTS = { head: 0, tail: 1, reverse: 2, sirenR: 3, sirenB: 4, sign: 5 };
 /** All lights of one vehicle share one material; each light keeps its own colour (uniform array). */
-function lightMats() {
+export function lightMats() {
   const colors = [new THREE.Color(0.9, 0.9, 0.85), new THREE.Color(0.5, 0.02, 0.02), new THREE.Color(0.3, 0.3, 0.3),
     new THREE.Color(0.3, 0.02, 0.02), new THREE.Color(0.02, 0.05, 0.3), new THREE.Color(1.6, 1.4, 0.7)];
   const material = new THREE.MeshBasicMaterial({ color: 0xffffff });

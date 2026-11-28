@@ -897,13 +897,11 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ character preview (menu)
-  /** Shows a character big on the promenade; it turns with the mouse / finger and slowly by itself. */
+  /** Shows a character big on the promenade, slowly turning by itself. */
   showPreview(key) {
     const P = PREVIEW_SPOT;
     if (!this.preview) {
       this.preview = { yaw: 0.35, spin: 0, chars: {}, cur: null, t: 0 };
-      this._onPreviewMove = (e) => { if (this.preview && e.clientX < innerWidth * 0.62 && (e.pointerType === 'mouse' || e.buttons)) { this.preview.spin += (e.movementX || 0) * 0.012; this.preview.idle = 0; } };
-      addEventListener('pointermove', this._onPreviewMove);
     }
     const pv = this.preview;
     if (pv.cur) pv.cur.c.root.visible = false;
@@ -921,7 +919,6 @@ export class Game {
   hidePreview() {
     if (!this.preview) return;
     for (const e of Object.values(this.preview.chars)) { e.c.root.removeFromParent(); }
-    removeEventListener('pointermove', this._onPreviewMove);
     document.getElementById('menu')?.classList.remove('previewing');
     this.preview = null;
   }
@@ -930,9 +927,8 @@ export class Game {
     const P = PREVIEW_SPOT;
     pv.t += dt; pv.idle = (pv.idle || 0) + dt;
     pv.gestureT -= dt; if (pv.gestureT <= 0 && e.anim.current !== 'idle') e.anim.play('idle', 0.4);
-    // drag/hover spin with inertia, slow turntable when untouched
-    pv.yaw += pv.spin; pv.spin *= Math.pow(0.02, dt);
-    if (pv.idle > 2) pv.yaw += dt * 0.35;
+    // slow turntable
+    pv.yaw += dt * 0.4;
     e.c.root.rotation.set(0, Math.PI / 2 + pv.yaw, 0);
     e.c.mixer.update(dt);
     // camera glides in, character on the left of the screen (panel on the right)

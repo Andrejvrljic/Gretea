@@ -458,7 +458,6 @@ export class Menu {
     const p = this._panel(`<h2>Charakter</h2><div class="chars">${chars.map(([k, d]) => `<button class="char-card ${s.get('character') === k ? 'sel' : ''}" data-c="${k}"><b>${d.label}</b><span>${d.gender === 'f' ? 'Weiblich' : 'Männlich'} · ${d.height.toFixed(2)} m</span></button>`).join('')}</div>
       <h3>Konto</h3><p style="font-size:13px;color:var(--muted)">${this.game.api.user ? 'Dein Name in Bestenliste und Multiplayer: <b style="color:#fff">' + esc(this.game.api.user.username) + '</b>' : 'Offline-Modus – nicht angemeldet.'}</p>`);
     this.game.showPreview(s.get('character'));
-    p.insertAdjacentHTML('afterbegin', '<div class="preview-hint">◀ Figur drehen: mit der Maus darüberstreichen oder wischen</div>');
     p.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => {
       s.set('character', b.dataset.c); p.querySelectorAll('.char-card').forEach((x) => x.classList.toggle('sel', x === b));
       this.game.showPreview(b.dataset.c);

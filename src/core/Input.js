@@ -89,7 +89,8 @@ export class Input {
       case 'radio': return this.hit('KeyN') || this.hit('Period') || padHit(12);
       case 'mission': return this.hit('KeyE') || padHit(1);
       case 'lights': return this.hit('KeyL');
-      case 'siren': return this.hit('KeyG');
+      case 'siren': return this.hit('KeyB');
+      case 'garage': return this.hit('KeyG');
       case 'chat': return this.hit('KeyT') || this.hit('KeyY');
       // combat (on foot): 1 fist, 2 pistol, Q switch, left click / RT fire, right mouse / LT aim, R reload
       case 'weapon1': return this.hit('Digit1') || this.hit('Numpad1');

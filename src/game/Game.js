@@ -25,7 +25,9 @@ import { atmosphere } from '../core/Atmosphere.js';
 import { CURB_H, BEACH, roadPos } from '../world/CityLayout.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
-const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };        // Ocean Drive promenade
+const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
+// garage catalogue (prices in in-game dollars; the sports car is the free starter car)
+export const GARAGE_CARS = { sports: { price: 0 }, sedan: { price: 6000 }, taxi: { price: 9000 }, van: { price: 12000 }, pickup: { price: 18000 }, suv: { price: 25000 }, concept: { price: 90000 } };        // Ocean Drive promenade
 const HOSPITAL = { x: roadPos(6) + 12, y: CURB_H, z: roadPos(4) + 12 };
 const POLICE_HQ = { x: roadPos(4) + 12, y: CURB_H, z: roadPos(2) - 12 };
 
@@ -358,6 +360,54 @@ export class Game {
     this.lastSave = performance.now();
   }
 
+  // ------------------------------------------------------------------ garage
+  /** Cars the player owns (the sports car is the free starter car). */
+  get ownedCars() { const c = new Set(this.state.cars || []); c.add('sports'); return [...c]; }
+
+  /** G: opens the garage (buy cars with in-game money, spawn owned cars next to the player). */
+  openGarage() {
+    if (this.mode !== 'playing' || this.player.dead) return;
+    this.mode = 'paused'; this.input.unlock(); this.touch?.show(false);
+    this.menu.openGarage();
+  }
+  closeGarage() { if (this.mode === 'paused') { this.menu.closePanel(); this.resume(); } }
+
+  buyCar(type) {
+    const price = GARAGE_CARS[type]?.price ?? Infinity;
+    if (this.ownedCars.includes(type)) return true;
+    if (this.state.money < price) return false;
+    this.addMoney(-price); this.state.cars = [...(this.state.cars || []), type];
+    this.audio.play('cash'); this.save(false);
+    return true;
+  }
+
+  /** Puts an owned car right next to the player (the previous garage car is removed). */
+  spawnCar(type) {
+    if (!this.ownedCars.includes(type)) return;
+    const p = this.player;
+    if (p.vehicle) this.exitVehicle(true);
+    if (this._garageCar && this._garageCar !== p.vehicle) { this.removeVehicle(this._garageCar); this._garageCar.dispose(); }
+    const h = p.heading, right = { x: -Math.cos(h), z: Math.sin(h) };
+    const pos = { x: p.position.x + right.x * 3.2, y: p.position.y + 0.9, z: p.position.z + right.z * 3.2 };
+    const v = this.vehicles.create(type, pos, h, { color: this.state.carColors?.[type] });
+    this.registerVehicle(v); this._garageCar = v;
+    this.audio.play('door');
+    this.hud.notify(`<b>${v.spec.name}</b> steht neben dir – <kbd>F</kbd> zum Einsteigen.`);
+  }
+
+  /** Back to the spawn point (Ocean Drive). */
+  respawnAtSpawn() {
+    const p = this.player;
+    if (p.vehicle) this.exitVehicle(true);
+    if (p.ragdoll) { p.ragdoll.dispose(); p.ragdoll = null; p.char.mesh.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.pose(); }); p.anim.current = null; }
+    p.dead = false; p.knockTimer = 0;
+    p.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
+    this.cameraRig.yaw = SPAWN.heading;
+    this.police.clear();
+    this.menu.showPause(false); this.resume();
+    this.hud.notify('Zurück am Spawnpunkt.');
+  }
+
   pause() { if (this.mode !== 'playing') return; this.mode = 'paused'; this.menu.showPause(true); this.input.unlock(); this.touch?.show(false); }
   resume() { this.menu.showPause(false); this.mode = 'playing'; this.input.lock(); this.touch?.show(true); }
   quitToMenu() { this.save(false); this.menu.showPause(false); this.toMenu(); this.savedGame = null; }
@@ -542,6 +592,7 @@ export class Game {
   _playerControls(dt) {
     const input = this.input, p = this.player;
     if (p.dead) return;
+    if (input.action('garage')) { this.openGarage(); return; }
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();

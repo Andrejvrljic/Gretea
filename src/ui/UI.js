@@ -3,6 +3,8 @@ import { formatMoney, formatTime } from '../core/utils.js';
 import { PRESETS } from '../core/Settings.js';
 import { CHARACTER_DEFS } from '../entities/Characters.js';
 import { esc, SERVERS as SERVER_LIST } from '../net/Multiplayer.js';
+import { GARAGE_CARS } from '../game/Game.js';
+import { VEHICLE_SPECS } from '../entities/VehiclePhysics.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const LOGO = `<div class="logo"><div class="l1">NEON COAST</div><div class="l2">Port Solana</div><div class="sub">Open World · Physics · Day &amp; Night</div></div>`;
@@ -274,6 +276,7 @@ export class Menu {
     this.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { game.audio.start(); game.audio.play('ui'); this.action(b.dataset.a); }));
     this.pauseEl = h(`<div id="pause" class="interactive hidden"><div><div class="logo" style="margin-bottom:30px"><div class="l1" style="font-size:72px">PAUSE</div></div><nav style="display:flex;flex-direction:column;gap:6px">
       <button class="menu-btn" data-p="resume">Fortsetzen</button>
+      <button class="menu-btn" data-p="spawn">Zum Spawnpunkt</button>
       <button class="menu-btn" data-p="map">Karte</button>
       <button class="menu-btn" data-p="save">Spiel speichern</button>
       <button class="menu-btn" data-p="settings">Einstellungen</button>
@@ -313,6 +316,7 @@ export class Menu {
   pauseAction(a) {
     const g = this.game;
     if (a === 'resume') return g.resume();
+    if (a === 'spawn') return g.respawnAtSpawn();
     if (a === 'map') { this.showPause(false); g.hud.toggleMap(true); g.mapOpen = true; return; }
     if (a === 'save') return g.save(true);
     if (a === 'settings') return this.openSettings();
@@ -341,6 +345,28 @@ export class Menu {
       const me = saves.find((x) => x.server === sv.id);
       el.querySelector('.me').textContent = me ? `Dein Stand: $${Number(me.money).toLocaleString('de-DE')}` : 'Neu: Start mit $1.500';
     }
+  }
+
+  /** Garage: owned cars can be spawned, the others bought with in-game money. */
+  openGarage() {
+    const g = this.game;
+    const owned = new Set(g.ownedCars);
+    const rows = Object.entries(GARAGE_CARS).map(([t, c]) => {
+      const name = VEHICLE_SPECS[t].name, have = owned.has(t);
+      return `<div class="row"><label><b>${name}</b><br><small style="color:var(--muted)">${have ? (c.price ? 'Gekauft' : 'Starterauto') : '$' + c.price.toLocaleString('de-DE')}</small></label>
+        <button class="btn ${have ? '' : 'ghost'}" data-car="${t}">${have ? 'Spawnen' : 'Kaufen'}</button></div>`;
+    }).join('');
+    const p = this._panel(`<h2>Garage</h2><p style="font-size:13px;color:var(--muted)">Dein Geld: <b style="color:#fff">$${g.state.money.toLocaleString('de-DE')}</b> · gekaufte Autos bleiben auf diesem Server gespeichert.</p>${rows}`);
+    p.querySelector('[data-close]').addEventListener('click', () => g.closeGarage());
+    p.querySelectorAll('[data-car]').forEach((b) => b.addEventListener('click', () => {
+      const t = b.dataset.car;
+      if (!owned.has(t)) {
+        if (g.buyCar(t)) { g.audio.play('ui'); this.openGarage(); }
+        else { b.textContent = 'Zu wenig Geld'; setTimeout(() => { b.textContent = 'Kaufen'; }, 1500); }
+        return;
+      }
+      this.closePanel(); g.resume(); g.spawnCar(t);
+    }));
   }
 
   closePanel() { this.panel?.remove(); this.panel = null; }
@@ -418,7 +444,7 @@ export class Menu {
       <kbd>Leertaste</kbd><span>Springen / Handbremse</span><kbd>F / Enter</kbd><span>Ein- / Aussteigen (Autos klauen)</span>
       <kbd>1 / 2 / Q</kbd><span>Faust / Pistole / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen</span>
       <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
-      <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
+      <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
       <kbd>E</kbd><span>Mission starten (am Marker)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);

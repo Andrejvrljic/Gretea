@@ -18,7 +18,8 @@ export class TouchControls {
       <div class="tbtn" data-b="pause" style="left:80px;top:16px;width:54px;height:54px">II</div>
       <div class="tbtn" data-b="chat" style="left:144px;top:16px;width:54px;height:54px">CHAT</div>
       <div class="tbtn" data-b="fire" style="right:216px;bottom:120px;background:rgba(255,160,60,.22)">SCHUSS<br>/SCHLAG</div>
-      <div class="tbtn" data-b="weapon" style="right:216px;bottom:210px">WAFFE</div>`;
+      <div class="tbtn" data-b="weapon" style="right:216px;bottom:210px">WAFFE</div>
+      <div class="tbtn" data-b="garage" style="left:208px;top:16px;width:54px;height:54px">GAR.</div>`;
     document.getElementById('ui-root').appendChild(root);
     this.root = root;
     const stick = root.querySelector('.stick'), knob = stick.querySelector('i');
@@ -41,7 +42,7 @@ export class TouchControls {
     const lend = (e) => { if (e.pointerId === lid) lid = null; };
     look.addEventListener('pointerup', lend); look.addEventListener('pointercancel', lend);
     // buttons
-    const codes = { enter: 'KeyF', jump: 'Space', sprint: 'ShiftLeft', horn: 'KeyH', mission: 'KeyE', map: 'KeyM', pause: 'Escape', chat: 'KeyT', fire: 'Mouse0', weapon: 'KeyQ' };
+    const codes = { enter: 'KeyF', jump: 'Space', sprint: 'ShiftLeft', horn: 'KeyH', mission: 'KeyE', map: 'KeyM', pause: 'Escape', chat: 'KeyT', fire: 'Mouse0', weapon: 'KeyQ', garage: 'KeyG' };
     root.querySelectorAll('[data-b]').forEach((b) => {
       const k = b.dataset.b;
       b.addEventListener('pointerdown', (e) => {

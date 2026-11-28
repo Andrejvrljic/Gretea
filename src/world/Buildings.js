@@ -357,7 +357,7 @@ export function generateBuildings(layout, seed = 7) {
     }
   }
 
-  // ---- outer suburbs filling the horizon (no physics; beyond the world boundary)
+  // ---- outer suburbs (drivable: houses have collision boxes, merged into the static trimesh like the city)
   const sub = chunks.length; chunks.push(new GeoBuilder({ color: false, extra: 'bdata' })); colors.push([]);
   const sub2 = chunks.length; chunks.push(new GeoBuilder({ color: false, extra: 'bdata' })); colors.push([]);
   const suburb = (xa, xb, za, zb, ci) => {
@@ -366,7 +366,7 @@ export function generateBuildings(layout, seed = 7) {
       if (r() < 0.18) continue;
       const w = 9 + r() * 6, d = 8 + r() * 5, H = r() < 0.6 ? 3.6 : 6.9, s = r();
       const x0 = x + r() * 4, z0 = z + r() * 4;
-      add(ci, x0, 0, z0, x0 + w, H, z0 + d, S_HOUSE, r.pick(HOUSE_TINTS), 3.45, 3.2, s, { top: false, collide: false });
+      add(ci, x0, 0, z0, x0 + w, H, z0 + d, S_HOUSE, r.pick(HOUSE_TINTS), 3.45, 3.2, s, { top: false });
       hipRoof(ci, x0, z0, x0 + w, z0 + d, H, 1.5 + r(), r.pick(ROOF_TINTS), s);
     }
   };

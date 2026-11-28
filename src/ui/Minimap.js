@@ -1,7 +1,8 @@
 import { N_ROADS, ROAD_HALF, CITY_MIN, CITY_MAX, BEACH, BAY, roadPos } from '../world/CityLayout.js';
 
-const WORLD = { x0: -760, x1: 900, z0: -900, z1: 760 };
-const RES = 2048;
+// covers the whole drivable world incl. the western and southern suburbs (square: 2700 m)
+const WORLD = { x0: -1800, x1: 900, z0: -900, z1: 1800 };
+const RES = 2560;
 
 /** Pre-rendered city map with a rotating radar and a full-screen map. */
 export class Minimap {
@@ -26,6 +27,15 @@ export class Minimap {
     let [a, b] = this.w2m(-3000, BAY.wallZ); g.fillRect(0, b, this.w2m(BEACH.promenadeEnd, 0)[0], RES);
     // beach
     g.fillStyle = '#c9b48a'; [a, b] = this.w2m(BEACH.promenadeEnd, -1400); g.fillRect(a, 0, (680 - BEACH.promenadeEnd) * s, RES);
+    // suburb streets (continuation of the city grid to the west and south)
+    g.fillStyle = '#7d858e';
+    for (let k = -11; k <= 22; k++) {
+      const p = CITY_MIN + k * 110;
+      let [x, z] = this.w2m(-1760, p - 6); if (p > BAY.wallZ && p < 1760) g.fillRect(x, z, (CITY_MIN + 40 + 1760) * s, 12 * s);   // west, E-W
+      [x, z] = this.w2m(p - 6, BAY.wallZ); if (p < CITY_MIN - 40 && p > -1760) g.fillRect(x, z, 12 * s, (1760 - BAY.wallZ) * s); // west, N-S
+      [x, z] = this.w2m(p - 6, CITY_MAX + 40); if (p > CITY_MIN - 40 && p < 600) g.fillRect(x, z, 12 * s, (1760 - CITY_MAX - 40) * s); // south, N-S
+      [x, z] = this.w2m(CITY_MIN - 40, p - 6); if (p > CITY_MAX + 40 && p < 1760) g.fillRect(x, z, (640 - CITY_MIN) * s, 12 * s);        // south, E-W
+    }
     // city blocks
     for (const bl of this.layout.blocks) {
       const [x0, z0] = this.w2m(bl.x0, bl.z0), [x1, z1] = this.w2m(bl.x1, bl.z1);
@@ -49,7 +59,7 @@ export class Minimap {
 
   draw(px, pz, heading, camYaw, zoom = 1, gpsPath = null) {
     const c = this.ctx, W = this.canvas.width;
-    const scale = 1.6 * zoom; // map px per screen px
+    const scale = 1.23 * zoom; // map px per screen px (same metres on screen as before the map grew)
     c.save();
     c.fillStyle = '#163345'; c.fillRect(0, 0, W, W);
     c.translate(W / 2, W / 2);

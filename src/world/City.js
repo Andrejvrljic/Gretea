@@ -118,10 +118,11 @@ export class City {
     if (physics) { const r = physics.flushStatic(); console.log('static physics batched:', r.shapes, 'shapes ->', r.colliders, 'colliders'); }
     // world boundary walls
     if (physics) {
-      physics.addStaticBox(-660, 20, 0, 2, 40, 1500);
-      physics.addStaticBox(0, 20, 680, 1500, 40, 2);
+      // west and south: at the far end of the suburbs, so the outer towns can be driven into
+      physics.addStaticBox(-1760, 20, 0, 2, 40, 1800);
+      physics.addStaticBox(0, 20, 1760, 1800, 40, 2);
       physics.addStaticBox(1000, 20, 0, 2, 40, 1500);
-      physics.addStaticBox(0, 20, -1000, 1500, 40, 2);
+      physics.addStaticBox(0, 20, -1000, 1800, 40, 2);
     }
     return this;
   }

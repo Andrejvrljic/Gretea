@@ -514,22 +514,38 @@ export class Game {
 
   // ------------------------------------------------------------------ carjacking
   /** Stealing a car with a driver: walk to the door, door opens, driver is pulled out, get in, door closes. */
-  _startCarjack(v) {
-    this.traffic.detach(v); this.registerVehicle(v); v.isTraffic = false;
+  /** A thin door panel in the car's paint, hinged at the front edge of the driver door. */
+  _makeDoor(v) {
+    const paint = v.model.paint || new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.4, roughness: 0.4 });
+    const s = v.spec, L = Math.min(1.2, s.halfExtents[2] * 0.5), H = s.halfExtents[1] * 1.45;
+    const geo = new THREE.BoxGeometry(0.05, H, L); geo.translate(0, 0, -L / 2);
+    const door = new THREE.Mesh(geo, paint); door.castShadow = true;
+    door.position.set(s.halfExtents[0] + 0.03, s.halfExtents[1] * 0.05, s.wheelBase / 2 - s.wheelRadius - 0.1);
+    door.userData.len = L; v.root.add(door);
+    return door;
+  }
+
+  /** Door opens and closes again (getting out). */
+  _swingDoor(v) { (this._doors || (this._doors = [])).push({ door: this._makeDoor(v), t: 0 }); }
+  _updateDoors(dt) {
+    if (!this._doors?.length) return;
+    for (const d of [...this._doors]) {
+      d.t += dt; const open = d.t < 0.3 ? d.t / 0.3 : d.t < 0.55 ? 1 : Math.max(0, 1 - (d.t - 0.55) / 0.3);
+      d.door.rotation.y = -1.15 * open * (2 - open);
+      if (d.t > 0.9) { d.door.removeFromParent(); d.door.geometry.dispose(); this._doors.splice(this._doors.indexOf(d), 1); }
+    }
+  }
+
+  /** Getting into a car: walk to the door, door opens, (driver thrown out when stealing), sit down, door closes. */
+  _startCarjack(v, withDriver = true) {
+    if (v.isTraffic) { this.traffic.detach(v); this.registerVehicle(v); v.isTraffic = false; }
     v.setInput(0, 1, 0, 1);
     // the car stops for the scene (traffic cars keep rolling otherwise)
     v.phys.body.setLinvel({ x: 0, y: 0, z: 0 }, true); v.phys.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    const paint = v.model.paint || new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.4, roughness: 0.4 });
-    const s = v.spec, L = Math.min(1.2, s.halfExtents[2] * 0.5), H = s.halfExtents[1] * 1.45;
-    const geo = new THREE.BoxGeometry(0.05, H, L); geo.translate(0, 0, -L / 2); // hinge at the front edge
-    const door = new THREE.Mesh(geo, paint); door.castShadow = true;
-    // driver door: hinge just behind the front wheel
-    door.position.set(s.halfExtents[0] + 0.03, s.halfExtents[1] * 0.05, s.wheelBase / 2 - s.wheelRadius - 0.1);
-    door.userData.len = L;
-    v.root.add(door);
-    this._jack = { v, door, t: 0, pulled: false, entered: false };
+    const door = this._makeDoor(v);
+    this._jack = { v, door, t: 0, pulled: !withDriver, entered: false };
     this.freezeControls = true;
-    this.peds.panicAt(v.position.clone(), 20);
+    if (withDriver) this.peds.panicAt(v.position.clone(), 20);
   }
 
   _updateCarjack(dt) {
@@ -578,6 +594,7 @@ export class Game {
     p.teleport(exitPos.x, exitPos.y - 0.4, exitPos.z, Math.atan2(v.forward().x, v.forward().z));
     p.char.root.visible = true;
     this.audio.play('door');
+    if (!fast) this._swingDoor(v);
     if (fast && !force) {
       // bail out: tumble as a ragdoll
       const lv = v.body.linvel();
@@ -619,6 +636,7 @@ export class Game {
       this.traffic.update(dt);
       this.police.update(dt);
       if (this._jack) this._updateCarjack(dt);
+      this._updateDoors(dt);
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);
@@ -652,7 +670,7 @@ export class Game {
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
-      else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.isTraffic && v.speed < 6) this._startCarjack(v); else this.enterVehicle(v); } }
+      else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.speed < 6) this._startCarjack(v, v.isTraffic); else this.enterVehicle(v); } }
     }
     const v = p.vehicle;
     if (v) {

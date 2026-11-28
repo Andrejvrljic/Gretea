@@ -16,6 +16,7 @@ import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
+import { AnimState } from '../entities/Characters.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
 import { Smoke } from '../world/Particles.js';
@@ -27,6 +28,7 @@ import { RAPIER } from '../physics/Physics.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
 const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
+const PREVIEW_SPOT = { x: 590, y: CURB_H, z: 18 }; // promenade lawn, open view to the sunset
 // garage catalogue (prices in in-game dollars; the sports car is the free starter car)
 export const GARAGE_CARS = { sports: { price: 0 }, sedan: { price: 6000 }, taxi: { price: 9000 }, van: { price: 12000 }, pickup: { price: 18000 }, suv: { price: 25000 }, concept: { price: 90000 } };        // Ocean Drive promenade
 const HOSPITAL = { x: roadPos(6) + 12, y: CURB_H, z: roadPos(4) + 12 };
@@ -894,6 +896,52 @@ export class Game {
     return out;
   }
 
+  // ------------------------------------------------------------------ character preview (menu)
+  /** Shows a character big on the promenade; it turns with the mouse / finger and slowly by itself. */
+  showPreview(key) {
+    const P = PREVIEW_SPOT;
+    if (!this.preview) {
+      this.preview = { yaw: 0.35, spin: 0, chars: {}, cur: null, t: 0 };
+      this._onPreviewMove = (e) => { if (this.preview && e.clientX < innerWidth * 0.62 && (e.pointerType === 'mouse' || e.buttons)) { this.preview.spin += (e.movementX || 0) * 0.012; this.preview.idle = 0; } };
+      addEventListener('pointermove', this._onPreviewMove);
+    }
+    const pv = this.preview;
+    if (pv.cur) pv.cur.c.root.visible = false;
+    let e = pv.chars[key];
+    if (!e) {
+      const c = this.characters.create(key, { seed: 7, variation: false });
+      Player.styleOutfit(c); this.engine.scene.add(c.root);
+      e = pv.chars[key] = { c, anim: new AnimState(c) };
+    }
+    e.c.root.visible = true; e.c.root.position.set(P.x, P.y, P.z);
+    e.anim.current = null; e.anim.play('agree', 0.15); pv.gestureT = 1.6; // short greeting when picked
+    pv.cur = e; pv.t = 0;
+    document.getElementById('menu')?.classList.add('previewing');
+  }
+  hidePreview() {
+    if (!this.preview) return;
+    for (const e of Object.values(this.preview.chars)) { e.c.root.removeFromParent(); }
+    removeEventListener('pointermove', this._onPreviewMove);
+    document.getElementById('menu')?.classList.remove('previewing');
+    this.preview = null;
+  }
+  _updatePreview(dt, cam) {
+    const pv = this.preview, e = pv.cur; if (!e) return;
+    const P = PREVIEW_SPOT;
+    pv.t += dt; pv.idle = (pv.idle || 0) + dt;
+    pv.gestureT -= dt; if (pv.gestureT <= 0 && e.anim.current !== 'idle') e.anim.play('idle', 0.4);
+    // drag/hover spin with inertia, slow turntable when untouched
+    pv.yaw += pv.spin; pv.spin *= Math.pow(0.02, dt);
+    if (pv.idle > 2) pv.yaw += dt * 0.35;
+    e.c.root.rotation.set(0, Math.PI / 2 + pv.yaw, 0);
+    e.c.mixer.update(dt);
+    // camera glides in, character on the left of the screen (panel on the right)
+    const k = Math.min(1, pv.t * 1.6), ease = 1 - Math.pow(1 - k, 3);
+    const T = new THREE.Vector3(P.x, P.y + 0.95, P.z);
+    cam.position.set(T.x + 2.6 + (1 - ease) * 6, T.y + 0.15 + (1 - ease) * 2, T.z - 0.15 - (1 - ease) * 3);
+    cam.lookAt(T.x, T.y - 0.1, T.z - 0.55);
+  }
+
   // ------------------------------------------------------------------ menu cinematic
   _updateMenu(dt) {
     // idle time in the menu: prepare the rest of the crowd (one character per frame, no downloads)
@@ -909,6 +957,7 @@ export class Game {
     const s = shots[Math.floor(c.t / dur) % shots.length];
     const k = (c.t % dur) / dur, ks = k * k * (3 - 2 * k);
     const cam = this.engine.camera;
+    if (this.preview) { this._updatePreview(dt, cam); return; }
     cam.position.set(...s.from.map((v, i) => v + (s.to[i] - v) * ks));
     cam.lookAt(...s.look);
     this.sky.advance(dt / 120 * 0.6);

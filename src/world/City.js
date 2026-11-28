@@ -68,6 +68,7 @@ export class City {
     this.group.add(this.ocean);
 
     onStep('Vegetation');
+    this.footprints = b.footprints;
     const palms = this._palmPlacements(b.footprints);
     this.palmCount = palms.length;
     const pv = createPalms(palms, engine, { foliage: this.settings.get('foliage') });

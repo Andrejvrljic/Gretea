@@ -171,17 +171,20 @@ export class Pedestrians {
   }
 
   _move(ped, dt, lights, night) {
-    if (ped.flee > 0) {
-      ped.flee -= dt;
-      const away = new THREE.Vector3(ped.x - ped.panicFrom.x, 0, ped.z - ped.panicFrom.z).normalize();
-      const sp = 5.2;
-      ped.x += away.x * sp * dt; ped.z += away.z * sp * dt;
-      ped.heading = dampAngle(ped.heading, Math.atan2(away.x, away.z), 8, dt);
-      ped.anim.play('run', 0.15, 1.1);
-      ped.y = this.layout.isOnRoad(ped.x, ped.z) ? 0 : CURB_H;
-      if (ped.flee <= 0) { ped.state = 'walk'; this._resnap(ped); }
-      return;
+    // fleeing: run along the sidewalk (never through buildings), away from the danger
+    const fleeing = ped.flee > 0;
+    if (fleeing) {
+      ped.flee -= dt; ped.state = 'walk';
+      if (!ped.crossing && !ped._fleeDir) {
+        const lp = this.layout.walkLoops[ped.block.bj * (N_ROADS - 1) + ped.block.bi];
+        const a = lp.pts[ped.edge], b = lp.pts[(ped.edge + 1) % 4];
+        ped.dir = ((b[0] - a[0]) * (ped.x - ped.panicFrom.x) + (b[1] - a[1]) * (ped.z - ped.panicFrom.z)) >= 0 ? 1 : -1;
+        ped._fleeDir = true;
+      }
+      if (ped.crossing) ped.crossing.waiting = false;
+      if (ped.flee <= 0) ped._fleeDir = false;
     }
+    const spd = fleeing ? 5.0 : ped.speed;
     if (ped.state === 'idle') {
       ped.timer -= dt;
       if (ped.timer <= 0) { ped.state = 'walk'; }
@@ -197,18 +200,18 @@ export class Pedestrians {
         if (c.waitT > 40) c.waiting = false;
         return;
       }
-      const sp = ped.speed * 1.25;
+      const sp = spd * 1.25;
       ped.x += dx / dd * sp * dt; ped.z += dz / dd * sp * dt;
       ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
       ped.y = this.layout.isOnRoad(ped.x, ped.z) ? 0 : CURB_H;
-      ped.anim.play('walk', 0.25, sp / 1.45);
+      if (fleeing) ped.anim.play('run', 0.15, 1.05); else ped.anim.play('walk', 0.25, sp / 1.45);
       if (dd < 0.4) { ped.block = c.block; ped.edge = c.edge; ped.t = c.dir > 0 ? 0 : 1; ped.crossing = null; }
       return;
     }
     const loop = this.layout.walkLoops[ped.block.bj * (N_ROADS - 1) + ped.block.bi];
     const a = loop.pts[ped.edge], b = loop.pts[(ped.edge + 1) % 4];
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    ped.t += ped.dir * ped.speed * dt / L;
+    ped.t += ped.dir * spd * dt / L;
     const tx = b[0] - a[0], tz = b[1] - a[1];
     // lateral offset towards the building side
     const nx = -tz / L, nz = tx / L; // inward normal for clockwise loop
@@ -216,13 +219,13 @@ export class Pedestrians {
     const mvx = lx - ped.x, mvz = lz - ped.z;
     if (Math.abs(mvx) + Math.abs(mvz) > 1e-4) ped.heading = dampAngle(ped.heading, Math.atan2(mvx, mvz), 7, dt);
     ped.x = lx; ped.z = lz; ped.y = CURB_H;
-    ped.anim.play('walk', 0.3, ped.speed / 1.45);
+    if (fleeing) ped.anim.play('run', 0.15, 1.05); else ped.anim.play('walk', 0.3, ped.speed / 1.45);
     if (ped.t > 1 || ped.t < 0) {
       // reached a corner
       const cornerIdx = ped.dir > 0 ? (ped.edge + 1) % 4 : ped.edge;
       const r = this.r();
-      if (r < 0.32) this._startCrossing(ped, cornerIdx);
-      else if (r < 0.42) { ped.state = 'idle'; ped.timer = 3 + this.r() * 6; ped.anim.play(this.r() < 0.5 ? 'agree' : this.r() < 0.5 ? 'headShake' : 'idle', 0.3); ped.dir *= this.r() < 0.5 ? 1 : -1; }
+      if (r < (fleeing ? 0.5 : 0.32)) this._startCrossing(ped, cornerIdx);
+      else if (!fleeing && r < 0.42) { ped.state = 'idle'; ped.timer = 3 + this.r() * 6; ped.anim.play(this.r() < 0.5 ? 'agree' : this.r() < 0.5 ? 'headShake' : 'idle', 0.3); ped.dir *= this.r() < 0.5 ? 1 : -1; }
       if (!ped.crossing) {
         ped.edge = ped.dir > 0 ? (ped.edge + 1) % 4 : (ped.edge + 3) % 4;
         ped.t = ped.dir > 0 ? 0 : 1;

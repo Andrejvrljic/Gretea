@@ -217,13 +217,27 @@ export class Game {
     cam.position.copy(camPos); cam.quaternion.copy(camQ); cam.updateMatrixWorld();
   }
 
-  registerVehicle(v) { if (!this.vehicles_.includes(v)) this.vehicles_.push(v); }
+  registerVehicle(v) { if (!this.vehicles_.includes(v)) this.vehicles_.push(v); this._dirtyVehicles(); }
   removeVehicle(v) {
     const i = this.vehicles_.indexOf(v); if (i >= 0) this.vehicles_.splice(i, 1);
     if (v.isTraffic) this.traffic.detach(v);
+    this._dirtyVehicles();
     v.dispose();
   }
-  allVehicles() { return [...this.vehicles_, ...this.traffic.cars]; }
+  /** All live vehicles. Re-uses one array (rebuilt at most once per frame) to avoid garbage on phones. */
+  allVehicles() {
+    const f = this.engine.time;
+    if (this._allVF !== f || !this._allV) {
+      this._allVF = f;
+      const a = this._allV || (this._allV = []);
+      a.length = 0;
+      for (const v of this.vehicles_) a.push(v);
+      for (const v of this.traffic.cars) a.push(v);
+    }
+    return this._allV;
+  }
+  /** Call after adding/removing vehicles within the same frame. */
+  _dirtyVehicles() { this._allVF = -1; }
   pedestriansOnRoad() {
     const out = this.peds.onRoad();
     if (!this.player.vehicle && this.city.layout.isOnRoad(this.player.position.x, this.player.position.z)) out.push(this.player.position);
@@ -424,7 +438,7 @@ export class Game {
       this.traffic.update(dt);
       this.police.update(dt);
       this.peds.update(dt);
-      this.peds.checkVehicleHits(this.allVehicles().filter((v) => v.speed > 2.5));
+      this.peds.checkVehicleHits(this.allVehicles());
       this._checkPlayerHit();
       this.player.update(dt);
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);
@@ -546,9 +560,30 @@ export class Game {
       this._lampT = (this._lampT || 0) - dt;
       if (this._lampT <= 0) {
         this._lampT = 0.3;
-        this._near = lamps.map((l, i) => [l.distanceToSquared(cam), i]).sort((a, b) => a[0] - b[0]).slice(0, this.lampLights.length);
+        // spatial grid lookup + fixed-size insertion (no per-frame garbage, no full sort)
+        if (!this._lampGrid) {
+          this._lampGrid = new Map();
+          lamps.forEach((l, i) => { const k = Math.floor(l.x / 60) + ',' + Math.floor(l.z / 60); if (!this._lampGrid.has(k)) this._lampGrid.set(k, []); this._lampGrid.get(k).push(i); });
+          this._nearIdx = new Int32Array(this.lampLights.length).fill(-1); this._nearD = new Float64Array(this.lampLights.length);
+        }
+        const N = this.lampLights.length, idx = this._nearIdx, dd = this._nearD;
+        idx.fill(-1); dd.fill(Infinity);
+        const cx = Math.floor(cam.x / 60), cz = Math.floor(cam.z / 60);
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
+          const cell = this._lampGrid.get(gx + ',' + gz); if (!cell) continue;
+          for (const i of cell) {
+            const d = lamps[i].distanceToSquared(cam);
+            if (d >= dd[N - 1]) continue;
+            let k = N - 1; while (k > 0 && dd[k - 1] > d) { dd[k] = dd[k - 1]; idx[k] = idx[k - 1]; k--; }
+            dd[k] = d; idx[k] = i;
+          }
+        }
       }
-      this.lampLights.forEach((l, k) => { const n = this._near?.[k]; if (!n) return; l.position.copy(lamps[n[1]]); l.intensity = night * 45; });
+      for (let k = 0; k < this.lampLights.length; k++) {
+        const l = this.lampLights[k], i = this._nearIdx ? this._nearIdx[k] : -1;
+        if (i < 0) { l.intensity = 0; continue; }
+        l.position.copy(lamps[i]); l.intensity = night * 45;
+      }
     } else this.lampLights.forEach((l) => { l.intensity = 0; });
     const v = this.player.vehicle;
     const on = v && (v.lightsOn || night > 0.4);

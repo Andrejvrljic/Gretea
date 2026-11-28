@@ -86,7 +86,7 @@ export class Pedestrians {
     for (const ped of this.active) {
       if (ped.ragdoll) continue;
       for (const v of vehicles) {
-        const sp = v.speed; if (sp < 2.5) continue;
+        const sp = v.speed; if (sp < 2.5 || !v.root.visible && v.position.distanceToSquared(this.game.player.position) > 10000) continue;
         const dx = ped.x - v.position.x, dz = ped.z - v.position.z;
         if (dx * dx + dz * dz > 30) continue;
         // car local frame
@@ -141,6 +141,9 @@ export class Pedestrians {
       // render
       ped.char.root.position.set(ped.x, ped.y, ped.z);
       ped.char.root.rotation.y = ped.heading;
+      // beyond ~110 m a pedestrian is only a few pixels inside the haze: skip drawing it
+      const camD2 = (ped.x - cam.x) ** 2 + (ped.z - cam.z) ** 2;
+      ped.char.root.visible = camD2 < 110 * 110;
       // animation LOD by camera distance
       const dc = Math.hypot(ped.x - cam.x, ped.z - cam.z);
       const step = dc < 35 ? 0 : dc < 70 ? 1 / 20 : 1 / 10;

@@ -303,9 +303,9 @@ export class Sky {
     // environment map (throttled)
     this._envTimer -= dt;
     // re-filter the environment only when the sky has visibly changed (PMREM is costly on mobile GPUs)
-    const key = ka + kb + (Math.round(f * 40) / 40).toFixed(3) + (Math.round(rotA * 20) / 20).toFixed(2);
+    const key = ka + kb + (Math.round(f * 24) / 24).toFixed(3) + (Math.round(rotA * 20) / 20).toFixed(2);
     if (force || (this._envTimer <= 0 && key !== this._lastEnvKey)) {
-      this._envTimer = 2.0; this._lastEnvKey = key;
+      this._envTimer = 4.0; this._lastEnvKey = key;
       const eu = this.envMat.uniforms;
       eu.envA.value = this.envTex[ka]; eu.envB.value = this.envTex[kb]; eu.blend.value = f;
       eu.gainA.value = A.norm; eu.gainB.value = B.norm; eu.rotA.value = rotA; eu.rotB.value = rotB;

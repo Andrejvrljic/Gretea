@@ -243,6 +243,16 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
       if (paintMatch && paintMatch.test(mm.name || '')) { if (!paint) { paint = mm.clone(); if (color !== undefined) paint.color.set(color); paint.metalness = Math.max(paint.metalness, 0.4); paint.roughness = Math.min(paint.roughness, 0.35); if (paint.isMeshPhysicalMaterial) { paint.clearcoat = 1; paint.clearcoatRoughness = 0.05; } engine.prepMaterial(paint); } return paint; }
       if (/headlight|projector/.test(n)) { o.userData.attrs = { ltype: [[0], 1] }; return lm.material; }
       if (/brakelight|taillight/.test(n)) { o.userData.attrs = { ltype: [[1], 1] }; return lm.material; }
+      // plain (untextured, opaque, non-emissive) parts are baked into the shared trim material:
+      // same colour / roughness / metalness per vertex, but one draw call instead of ~20
+      const plain = (mm.isMeshStandardMaterial) && !mm.map && !mm.normalMap && !mm.roughnessMap && !mm.metalnessMap && !mm.aoMap
+        && !mm.emissiveMap && !mm.alphaMap && !mm.transparent && mm.opacity >= 1 && !(mm.transmission > 0)
+        && (!mm.emissive || mm.emissive.r + mm.emissive.g + mm.emissive.b < 0.01) && mm.side !== THREE.DoubleSide;
+      if (plain && !Array.isArray(o.material)) {
+        const c = mm.color;
+        o.userData.attrs = { color: [[c.r, c.g, c.b], 3], rm: [[mm.roughness, mm.metalness], 2] };
+        return trimMaterial(engine);
+      }
       return cached('glb:' + mm.uuid, () => engine.prepMaterial(mm.clone()));
     });
     o.material = Array.isArray(o.material) ? nm : nm[0];

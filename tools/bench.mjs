@@ -11,7 +11,7 @@ await page.waitForFunction('window.__ready || window.__error', null, { timeout: 
 const res = await page.evaluate(async () => {
   const g = window.__game, e = window.__engine;
   g.sky.setHour(17.5);
-  const v = g.vehicles.create('sports', { x: 110 + 5.4, y: 1, z: 300 }, Math.PI); g.registerVehicle(v); g.enterVehicle(v);
+  const P = (new URLSearchParams(location.search).get('pos') || '115.4,300').split(',').map(Number); const v = g.vehicles.create('sports', { x: P[0], y: 1, z: P[1] }, Math.PI); g.registerVehicle(v); g.enterVehicle(v);
   // warm-up: drive a little so traffic and peds spawn
   for (let i = 0; i < 90; i++) { g.input.keys = new Set(['KeyW']); g.update(1 / 30); }
   for (let i = 0; i < 3; i++) e.render(1 / 30);

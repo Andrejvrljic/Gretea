@@ -42,12 +42,12 @@ export class Traffic {
     v.ai.path = [[seg.b[0], seg.b[1]]];
     v.ai.endsAtStop = true;
     v.phys.body.setLinvel({ x: Math.sin(heading) * 9, y: 0, z: Math.cos(heading) * 9 }, true);
-    this.cars.push(v);
+    this.cars.push(v); this.game._dirtyVehicles?.();
     return v;
   }
 
   release(v) {
-    const i = this.cars.indexOf(v); if (i >= 0) this.cars.splice(i, 1);
+    const i = this.cars.indexOf(v); if (i >= 0) this.cars.splice(i, 1); this.game._dirtyVehicles?.();
     v.ai = null; v.isTraffic = false;
     if (this.game.player.vehicle === v) return; // player took it
     v.root.visible = false; v.phys.body.setEnabled(false);
@@ -57,7 +57,7 @@ export class Traffic {
   }
 
   /** Remove a car from AI control (e.g. carjacked or wrecked) without pooling it. */
-  detach(v) { const i = this.cars.indexOf(v); if (i >= 0) this.cars.splice(i, 1); v.ai = null; v.isTraffic = false; }
+  detach(v) { const i = this.cars.indexOf(v); if (i >= 0) this.cars.splice(i, 1); this.game._dirtyVehicles?.(); v.ai = null; v.isTraffic = false; }
 
   _planNext(v) {
     const ai = v.ai;

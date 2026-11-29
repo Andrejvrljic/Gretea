@@ -361,7 +361,14 @@ export class Menu {
       ${btn('fly', p.flying ? 'Fliegen aus' : 'Fliegen an (K)')}${btn('police', g.policeEnabled ? 'Polizei entfernen' : 'Polizei hinzufügen')}
       ${btn('money', '+ $100.000')}${btn('heal', 'Heilen + Rüstung')}${btn('wanted', 'Fahndung löschen')}
       ${btn('morning', 'Morgen')}${btn('day', 'Mittag')}${btn('evening', 'Abend')}${btn('night', 'Nacht')}
-      ${btn('sun', 'Sonne')}${btn('rain', 'Regen')}${btn('spawn', 'Zum Spawnpunkt')}`);
+      ${btn('sun', 'Sonne')}${btn('rain', 'Regen')}${btn('spawn', 'Zum Spawnpunkt')}
+      <h3>Zu Spieler teleportieren</h3>${[...(g.mp?.remotes?.values() || [])].map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>'}`);
+    panel.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => {
+      const r = g.mp.remotes.get(b.dataset.tp); if (!r) return;
+      if (p.vehicle) g.exitVehicle(true);
+      p.flying = false; p.teleport(r.pos.x + 2, r.pos.y + 0.3, r.pos.z + 2, p.heading);
+      g.hud.notify('Teleportiert zu <b>' + esc(r.name) + '</b>'); this.closePanel(); g.resume();
+    }));
     panel.querySelector('[data-close]').addEventListener('click', () => g.closeGarage());
     panel.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.adm; g.audio.play('ui');

@@ -415,6 +415,15 @@ export class Game {
     if (!on) this.police.clear();
     if (notify) this.hud.notify(on ? 'Polizei ist wieder aktiv' + (by ? ' (Admin ' + by.replace(/</g, '') + ')' : '') : 'Polizei wurde deaktiviert' + (by ? ' (Admin ' + by.replace(/</g, '') + ')' : ''));
   }
+  /** Time + weather from the server (same for all players there). */
+  setWorld(w, by = '') {
+    this.worldClock = { hour: w.hour, t0: w.t0, offset: (w.now || Date.now()) - Date.now() };
+    this._raining = !!w.rain; this._rainT = 1e9;
+    if (by) this.hud.notify('Admin ' + String(by).replace(/</g, '') + ' hat Zeit/Wetter geändert');
+  }
+  /** Admin: time of day / weather (on a server for everybody). */
+  adminTime(hour) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('time', true, { hour }); else this.sky.setHour(hour); }
+  adminWeather(rain) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('weather', rain); else this.setRain(rain); }
   adminPolice(on) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('police', on); else this.setPolice(on); }
   openAdmin() {
     if (this.mode !== 'playing') return;
@@ -669,7 +678,12 @@ export class Game {
       if (input.action('map')) { this.mapOpen = this.hud.toggleMap(); }
       else if (this.mapOpen && input.action('pause')) { this.mapOpen = this.hud.toggleMap(false); }
       // time of day
-      this.sky.advance(dt * this.settings.get('timeScale') / 120);
+      if (this.worldClock && this.server && this.mp.status === 'online') {
+        // same time for everybody on the server: follow the server clock (1 h = 2 min)
+        const c = this.worldClock, want = ((c.hour + (Date.now() + c.offset - c.t0) / 120000) % 24 + 24) % 24;
+        let d = want - this.sky.hour; if (d > 12) d -= 24; if (d < -12) d += 24;
+        if (Math.abs(d) > 0.5) this.sky.setHour(want); else this.sky.advance(d);
+      } else this.sky.advance(dt * this.settings.get('timeScale') / 120);
       this._playerControls(dt);
       this.combat.update(dt, input);
       // physics (fixed step)
@@ -874,7 +888,7 @@ export class Game {
   /** Occasional tropical showers drive road wetness. */
   _wetness(dt) {
     this._rainT = (this._rainT ?? 200) - dt * (this.settings.get('timeScale') || 0.0001);
-    if (this._rainT <= 0) { this._raining = !this._raining; this._rainT = this._raining ? 60 + this.r() * 80 : 300 + this.r() * 400; }
+    if (this._rainT <= 0 && !(this.server && this.worldClock)) { this._raining = !this._raining; this._rainT = this._raining ? 60 + this.r() * 80 : 300 + this.r() * 400; }
     const target = this._raining ? 1 : 0;
     atmosphere.globals.y = damp(atmosphere.globals.y, target, this._raining ? 0.08 : 0.02, dt);
     // falling rain is visible a bit before the roads are soaked; overcast light while it pours

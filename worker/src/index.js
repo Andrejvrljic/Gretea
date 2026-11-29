@@ -44,12 +44,13 @@ export class GameRoom extends DurableObject {
     const admin = request.headers.get('X-Player-Admin') === '1';
     server.serializeAttachment({ id, name, char: charKey, s: null, win: 0, n: 0, admin });
     const police = (await this.ctx.storage.get('police')) ?? true;
+    const world = await this.world();
     const others = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === server) continue;
       const a = ws.deserializeAttachment(); if (a) others.push({ id: a.id, name: a.name, char: a.char, s: a.s });
     }
-    server.send(JSON.stringify({ t: 'welcome', you: id, players: others, world: { police } }));
+    server.send(JSON.stringify({ t: 'welcome', you: id, players: others, world: { police, ...world, now: Date.now() } }));
     this.broadcast({ t: 'join', id, name, char: charKey }, server);
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'nc' } });
   }
@@ -95,6 +96,13 @@ export class GameRoom extends DurableObject {
       this.broadcast(fx, ws);
     } else if (m.t === 'hit' && typeof m.id === 'string' && WEAPONS[m.k]) {
       this.hit(ws, a, m);
+    } else if (m.t === 'admin' && a.admin && (m.cmd === 'time' || m.cmd === 'weather')) {
+      // admin: time of day / weather for the whole server
+      const w = await this.world();
+      if (m.cmd === 'time' && typeof m.hour === 'number' && m.hour >= 0 && m.hour < 24) { w.hour = m.hour; w.t0 = Date.now(); }
+      if (m.cmd === 'weather') w.rain = !!m.on;
+      await this.ctx.storage.put('world', w);
+      this.broadcast({ t: 'world', ...w, now: Date.now(), by: a.name });
     } else if (m.t === 'admin' && a.admin && m.cmd === 'police') {
       // admin: police on/off for the whole server (stored, survives restarts)
       const on = !!m.on;
@@ -106,6 +114,13 @@ export class GameRoom extends DurableObject {
       if (typeof m.by === 'string') for (const w of this.ctx.getWebSockets(m.by)) killer = w.deserializeAttachment()?.name || null;
       this.broadcast({ t: 'kill', victim: a.name, killer });
     }
+  }
+
+  /** Shared clock (hour at t0, advancing 1 game hour per 2 real minutes) and weather of this server. */
+  async world() {
+    let w = await this.ctx.storage.get('world');
+    if (!w) { w = { hour: 9.5, t0: Date.now(), rain: false }; await this.ctx.storage.put('world', w); }
+    return w;
   }
 
   /** A player hit another player: validate and forward the damage to the victim. */

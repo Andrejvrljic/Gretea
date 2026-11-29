@@ -360,7 +360,8 @@ export class Menu {
     const panel = this._panel(`<h2>Admin</h2><p style="font-size:13px;color:var(--muted)">${g.server ? 'Polizei-Schalter gilt für alle auf <b>' + g.mp.serverName + '</b>.' : 'Einzelspieler.'}</p>
       ${btn('fly', p.flying ? 'Fliegen aus' : 'Fliegen an (K)')}${btn('police', g.policeEnabled ? 'Polizei entfernen' : 'Polizei hinzufügen')}
       ${btn('money', '+ $100.000')}${btn('heal', 'Heilen + Rüstung')}${btn('wanted', 'Fahndung löschen')}
-      ${btn('day', 'Mittag')}${btn('night', 'Nacht')}${btn('spawn', 'Zum Spawnpunkt')}`);
+      ${btn('morning', 'Morgen')}${btn('day', 'Mittag')}${btn('evening', 'Abend')}${btn('night', 'Nacht')}
+      ${btn('sun', 'Sonne')}${btn('rain', 'Regen')}${btn('spawn', 'Zum Spawnpunkt')}`);
     panel.querySelector('[data-close]').addEventListener('click', () => g.closeGarage());
     panel.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.adm; g.audio.play('ui');
@@ -369,8 +370,12 @@ export class Menu {
       if (a === 'money') g.addMoney(100000);
       if (a === 'heal') { p.health = 100; p.armor = 100; }
       if (a === 'wanted') g.police.clear();
-      if (a === 'day') g.sky.setHour(12);
-      if (a === 'night') g.sky.setHour(22.5);
+      if (a === 'morning') g.adminTime(7.5);
+      if (a === 'day') g.adminTime(12);
+      if (a === 'evening') g.adminTime(18.6);
+      if (a === 'night') g.adminTime(22.5);
+      if (a === 'sun') g.adminWeather(false);
+      if (a === 'rain') g.adminWeather(true);
       if (a === 'spawn') { this.closePanel(); return g.respawnAtSpawn(); }
       this.closePanel(); g.resume();
     }));

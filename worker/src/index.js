@@ -103,6 +103,11 @@ export class GameRoom extends DurableObject {
       if (m.cmd === 'weather') w.rain = !!m.on;
       await this.ctx.storage.put('world', w);
       this.broadcast({ t: 'world', ...w, now: Date.now(), by: a.name });
+    } else if (m.t === 'admin' && a.admin && m.cmd === 'tp' && typeof m.id === 'string') {
+      // admin: move player `id` to the admin ('me') or to another player
+      let dest = m.to === 'me' || !m.to ? a.s : null;
+      if (!dest) for (const w of this.ctx.getWebSockets(String(m.to))) dest = w.deserializeAttachment()?.s;
+      if (dest) for (const w of this.ctx.getWebSockets(m.id)) { try { w.send(JSON.stringify({ t: 'tp', x: dest.x + 2, y: dest.y + 0.3, z: dest.z + 2, by: a.name })); } catch { /* closing */ } }
     } else if (m.t === 'admin' && a.admin && m.cmd === 'police') {
       // admin: police on/off for the whole server (stored, survives restarts)
       const on = !!m.on;

@@ -362,7 +362,14 @@ export class Menu {
       ${btn('money', '+ $100.000')}${btn('heal', 'Heilen + Rüstung')}${btn('wanted', 'Fahndung löschen')}
       ${btn('morning', 'Morgen')}${btn('day', 'Mittag')}${btn('evening', 'Abend')}${btn('night', 'Nacht')}
       ${btn('sun', 'Sonne')}${btn('rain', 'Regen')}${btn('spawn', 'Zum Spawnpunkt')}
+      <h3>Spieler teleportieren</h3>${(() => { const rs = [...(g.mp?.remotes?.values() || [])]; if (!rs.length) return ''; const o = rs.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
+        return `<div class="row"><select data-tpwho>${o}</select><span>→</span><select data-tpto><option value="me">zu mir</option>${o}</select><button class="btn" data-tpgo>Los</button></div>`; })()}
       <h3>Zu Spieler teleportieren</h3>${[...(g.mp?.remotes?.values() || [])].map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>'}`);
+    panel.querySelector('[data-tpgo]')?.addEventListener('click', () => {
+      const who = panel.querySelector('[data-tpwho]').value, to = panel.querySelector('[data-tpto]').value;
+      if (who !== to) { g.mp.sendAdmin('tp', true, { id: who, to }); g.hud.notify('Spieler wird teleportiert'); }
+      this.closePanel(); g.resume();
+    });
     panel.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => {
       const r = g.mp.remotes.get(b.dataset.tp); if (!r) return;
       if (p.vehicle) g.exitVehicle(true);

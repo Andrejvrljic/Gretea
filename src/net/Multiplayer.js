@@ -263,6 +263,7 @@ export class Multiplayer {
       case 'fx': { const r = this.remotes.get(m.id); if (r) r.fx(m, this.game.engine.camera.position); break; }
       case 'hurt': this.game.combat?.onHurt(m); break;
       case 'tp': { const g = this.game, p = g.player; if (p.vehicle) g.exitVehicle(true); p.flying = false; p.teleport(m.x, m.y, m.z, p.heading); g.hud.notify('Admin ' + esc(m.by || '') + ' hat dich teleportiert'); break; }
+      case 'money': { const g = this.game; g.addMoney(m.amount | 0); g.hud.notify('Admin ' + esc(m.by || '') + ' hat dir <b>$' + (m.amount | 0).toLocaleString('de-DE') + '</b> geschenkt'); g.audio.play('cash'); g.save(false); break; }
       case 'kill': this.game.hud?.killFeed(m.killer, m.victim); break;
       case 'world': if ('police' in m) this.game.setPolice(m.police !== false, true, m.by); if ('hour' in m) this.game.setWorld(m, m.by); break;
       default: break;

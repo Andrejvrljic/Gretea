@@ -28,6 +28,7 @@ import { RAPIER } from '../physics/Physics.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
 const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
+const INTERIOR = { x: 2600, y: 40, z: 2600 }; // shared apartment (far outside the playable city)
 const PREVIEW_SPOT = { x: 590, y: CURB_H, z: 18 }; // promenade lawn, open view to the sunset
 // garage catalogue (prices in in-game dollars; the sports car is the free starter car)
 export const GARAGE_CARS = { sports: { price: 0 }, sedan: { price: 6000 }, taxi: { price: 9000 }, van: { price: 12000 }, pickup: { price: 18000 }, suv: { price: 25000 }, concept: { price: 90000 } };        // Ocean Drive promenade
@@ -447,6 +448,56 @@ export class Game {
     this.menu.openAdmin();
   }
 
+  // ------------------------------------------------------------------ houses
+  /** Door of a building next to the player (any wall of any city building), or the exit door inside. */
+  _houseDoor() {
+    const p = this.player.position;
+    if (this._interior && this.player.position.distanceTo(this._interior.exit) < 1.6) return { inside: true };
+    if (this._interior && Math.abs(p.x - INTERIOR.x) < 20 && Math.abs(p.z - INTERIOR.z) < 20) return null;
+    for (const f of this.city.footprints || []) {
+      const dx = Math.max(f.x0 - p.x, 0, p.x - f.x1), dz = Math.max(f.z0 - p.z, 0, p.z - f.z1);
+      if (dx * dx + dz * dz < 1.6 * 1.6 && (dx > 0 || dz > 0)) return { inside: false };
+    }
+    return null;
+  }
+  _useDoor(h) {
+    const p = this.player;
+    this.audio.play('door');
+    if (h.inside) { const o = this._interior.from; p.teleport(o.x, o.y, o.z, o.h); this.cameraRig.yaw = o.h; this.hud.notify('Draußen'); return; }
+    this._buildInterior();
+    this._interior.from = { x: p.position.x, y: p.position.y + 0.1, z: p.position.z, h: p.heading + Math.PI };
+    p.teleport(INTERIOR.x, INTERIOR.y + 0.05, INTERIOR.z + 3, Math.PI); this.cameraRig.yaw = Math.PI;
+    this.police.clear?.();
+    this.hud.notify('Im Haus · <kbd>E</kbd> an der Tür zum Verlassen');
+  }
+  /** One furnished apartment (built once, far outside the city) used as the inside of every house. */
+  _buildInterior() {
+    if (this._interior) return;
+    const I = INTERIOR, W = 10, D = 9, H = 3.2, g = new THREE.Group(); g.name = 'interior';
+    const mat = (c, r = 0.8, m = 0) => this.engine.prepMaterial(new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }));
+    const box = (w, h, d, x, y, z, m, col = true) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(I.x + x, I.y + y, I.z + z); o.castShadow = o.receiveShadow = true; g.add(o);
+      if (col) this.physics.addStaticBox(I.x + x, I.y + y, I.z + z, w / 2, h / 2, d / 2);
+      return o;
+    };
+    const wall = mat(0xe8e0d2), floor = mat(0x8a5a3a, 0.55), wood = mat(0x5a3a24, 0.6), fabric = mat(0x2f4f6f, 0.95), white = mat(0xf2f2f2, 0.5);
+    box(W, 0.2, D, 0, -0.1, 0, floor); box(W, 0.2, D, 0, H + 0.1, 0, wall);
+    box(0.2, H, D, -W / 2, H / 2, 0, wall); box(0.2, H, D, W / 2, H / 2, 0, wall);
+    box(W, H, 0.2, 0, H / 2, -D / 2, wall); box(W, H, 0.2, 0, H / 2, D / 2, wall);
+    // exit door (on the back wall behind the spawn point)
+    box(1.1, 2.2, 0.08, 0, 1.1, D / 2 - 0.12, wood, false);
+    box(0.08, 0.08, 0.12, 0.4, 1.05, D / 2 - 0.2, mat(0xd4af37, 0.3, 1), false);
+    // furniture
+    box(2.4, 0.45, 0.9, -2.8, 0.25, -3.6, fabric); box(2.4, 0.7, 0.25, -2.8, 0.6, -4.1, fabric);   // sofa
+    box(1.4, 0.45, 0.8, -2.8, 0.25, -2.2, wood);                                                   // coffee table
+    box(2, 0.5, 2.2, 3.2, 0.3, -3.1, white); box(2, 0.25, 0.4, 3.2, 0.9, -4.2, wood);              // bed
+    box(1.6, 0.8, 0.5, 3.6, 0.4, 2.6, wood); box(1.2, 0.7, 0.05, 3.6, 1.35, 2.8, mat(0x111111, 0.2, 0.3), false); // TV
+    box(0.6, 0.05, 0.6, 0, H - 0.05, 0, this.engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d0, emissiveIntensity: 4 })), false); // ceiling lamp
+    box(2.4, 0.02, 1.6, -2.8, 0.01, -2.3, mat(0x9a2f3f, 1), false);                               // rug
+    this.engine.scene.add(g);
+    this._interior = { group: g, exit: new THREE.Vector3(I.x, I.y, I.z + D / 2 - 0.9) };
+  }
+
   /** Back to the spawn point (Ocean Drive). */
   respawnAtSpawn() {
     const p = this.player;
@@ -748,6 +799,7 @@ export class Game {
     const input = this.input, p = this.player;
     if (p.dead) return;
     if (input.action('garage')) { this.openGarage(); return; }
+    if (!p.vehicle && !this.missionHint && input.action('mission')) { const h = this._houseDoor(); if (h) { this._useDoor(h); return; } }
     if (this.isAdmin) {
       if (input.action('fly')) this.toggleFly();
       if (input.action('admin')) { this.openAdmin(); return; }
@@ -836,6 +888,7 @@ export class Game {
       if (v) hint = `<kbd>F</kbd> ${v.isTraffic ? 'Auto klauen' : 'Einsteigen'} · <b>${v.spec.name}</b>`;
     }
     if (!hint && p.vehicle?.phys.isUpsideDown() && p.vehicle.speed < 2) hint = '<kbd>R</kbd> Auto aufrichten';
+    if (!hint && !p.vehicle && !p.dead) { const h = this._houseDoor(); if (h) hint = h.inside ? '<kbd>E</kbd> Haus verlassen' : '<kbd>E</kbd> Haus betreten'; }
     this.hud.hint(hint);
   }
 

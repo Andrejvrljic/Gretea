@@ -109,6 +109,9 @@ export class GameRoom extends DurableObject {
       let dest = m.to === 'me' || !m.to ? (num(m.x) !== null ? { x: m.x, y: num(m.y) ?? 1, z: num(m.z) ?? 0 } : a.s) : null;
       if (!dest) for (const w of this.ctx.getWebSockets(String(m.to))) dest = w.deserializeAttachment()?.s;
       if (dest) for (const w of this.ctx.getWebSockets(m.id)) { try { w.send(JSON.stringify({ t: 'tp', x: dest.x + 2, y: dest.y + 0.3, z: dest.z + 2, by: a.name })); } catch { /* closing */ } }
+    } else if (m.t === 'admin' && a.admin && m.cmd === 'money' && typeof m.id === 'string' && Number.isFinite(m.amount)) {
+      const amount = Math.max(0, Math.min(1e7, Math.round(m.amount)));
+      for (const w of this.ctx.getWebSockets(m.id)) { try { w.send(JSON.stringify({ t: 'money', amount, by: a.name })); } catch { /* closing */ } }
     } else if (m.t === 'admin' && a.admin && m.cmd === 'police') {
       // admin: police on/off for the whole server (stored, survives restarts)
       const on = !!m.on;

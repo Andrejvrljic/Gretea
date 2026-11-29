@@ -363,8 +363,13 @@ export class Menu {
       ${btn('morning', 'Morgen')}${btn('day', 'Mittag')}${btn('evening', 'Abend')}${btn('night', 'Nacht')}
       ${btn('sun', 'Sonne')}${btn('rain', 'Regen')}${btn('spawn', 'Zum Spawnpunkt')}
       <h3>Spieler teleportieren</h3>${(() => { const rs = [...(g.mp?.remotes?.values() || [])]; if (!rs.length) return ''; const o = rs.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
-        return `<div class="row"><select data-tpwho>${o}</select><span>→</span><select data-tpto><option value="me">zu mir</option>${o}</select><button class="btn" data-tpgo>Los</button></div>`; })()}
+        return `<div class="row"><select data-tpwho>${o}</select><span>→</span><select data-tpto><option value="me">zu mir</option>${o}</select><button class="btn" data-tpgo>Los</button></div>
+          <h3>Geld schenken</h3><div class="row"><select data-mwho>${o}</select><button class="btn" data-money="10000">+$10.000</button><button class="btn" data-money="100000">+$100.000</button></div>`; })()}
       <h3>Zu Spieler teleportieren</h3>${[...(g.mp?.remotes?.values() || [])].map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>'}`);
+    panel.querySelectorAll('[data-money]').forEach((b) => b.addEventListener('click', () => {
+      g.mp.sendAdmin('money', true, { id: panel.querySelector('[data-mwho]').value, amount: +b.dataset.money });
+      g.hud.notify('Geld verschenkt: $' + (+b.dataset.money).toLocaleString('de-DE')); g.audio.play('cash');
+    }));
     panel.querySelector('[data-tpgo]')?.addEventListener('click', () => {
       const who = panel.querySelector('[data-tpwho]').value, to = panel.querySelector('[data-tpto]').value;
       if (who !== to) { const pp = g.player.vehicle ? g.player.vehicle.position : g.player.position; g.mp.sendAdmin('tp', true, { id: who, to, x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), z: +pp.z.toFixed(2) }); g.hud.notify('Spieler wird teleportiert'); }

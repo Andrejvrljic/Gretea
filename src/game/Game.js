@@ -393,10 +393,26 @@ export class Game {
     if (!this.ownedCars.includes(type)) return;
     const p = this.player;
     if (p.vehicle) this.exitVehicle(true);
-    if (this._garageCar && this._garageCar !== p.vehicle) { this.removeVehicle(this._garageCar); this._garageCar.dispose(); }
+    // the previous garage car is parked invisibly (disabled body) and reused later; deleting its physics
+    // body while the vehicle controller is alive crashes Rapier
+    const pool = this._garagePool || (this._garagePool = {});
+    const old = this._garageCar;
+    if (old && old !== p.vehicle) {
+      const i = this.vehicles_.indexOf(old); if (i >= 0) this.vehicles_.splice(i, 1); this._dirtyVehicles(); // (removeVehicle would dispose it)
+      old.root.visible = false; old.driver = null;
+      old.phys.body.setEnabled(false); old.phys.body.setTranslation({ x: 0, y: -120, z: 0 }, false); // same order as the warm-up pool
+      pool[old.type] = old;
+    }
     const h = p.heading, right = { x: -Math.cos(h), z: Math.sin(h) };
     const pos = { x: p.position.x + right.x * 3.2, y: p.position.y + 0.9, z: p.position.z + right.z * 3.2 };
-    const v = this.vehicles.create(type, pos, h, { color: this.state.carColors?.[type] });
+    let v = pool[type];
+    if (v) {
+      delete pool[type];
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h);
+      v.phys.body.setEnabled(true); v.phys.body.setTranslation(pos, true); v.phys.body.setRotation(q, true);
+      v.phys.body.setLinvel({ x: 0, y: 0, z: 0 }, true); v.phys.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      v.phys.health = 1000; v.phys.engineOn = true; v.sunk = false; v.resting = false; v.root.visible = true; v.sync(1);
+    } else v = this.vehicles.create(type, pos, h, { color: this.state.carColors?.[type] });
     this.registerVehicle(v); this._garageCar = v;
     this.audio.play('door');
     this.hud.notify(`<b>${v.spec.name}</b> steht neben dir – <kbd>F</kbd> zum Einsteigen.`);

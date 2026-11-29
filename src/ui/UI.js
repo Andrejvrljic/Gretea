@@ -157,13 +157,14 @@ export class HUD {
 
   notify(html, ms = 4500) {
     const d = document.createElement('div'); d.innerHTML = html; this.$('.notify').appendChild(d);
-    setTimeout(() => d.remove(), ms);
+    setTimeout(() => d.remove(), Math.min(ms, 3000));
     while (this.$('.notify').children.length > 4) this.$('.notify').firstChild.remove();
   }
   hint(text) { const e = this.$('.hint'); if (text) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
   objective(html) { this.$('.objective').innerHTML = html || ''; }
   timer(text, label) { const e = this.$('.timer'); if (text == null) e.classList.add('hidden'); else { e.classList.remove('hidden'); e.innerHTML = `${label ? `<small>${label}</small>` : ''}${text}`; } }
-  big(text, cls = 'passed', sub = '', ms = 3500) {
+  big(text, cls = 'passed', sub = '', ms = 3000) {
+    ms = Math.min(ms, 3000); // on-screen texts disappear after 3 s at the latest
     const e = this.$('.big'); e.className = 'big ' + cls; e.innerHTML = text + (sub ? `<small>${sub}</small>` : '');
     requestAnimationFrame(() => e.classList.add('show'));
     clearTimeout(this._bigT); this._bigT = setTimeout(() => e.classList.remove('show'), ms);
@@ -238,7 +239,7 @@ export class HUD {
     } else this._hide('#speedo', true);
     // district name
     const d = g.city.layout.districtAt(p.position.x, p.position.z);
-    if (d !== this._lastDistrict) { this._lastDistrict = d; const e = this.$('.district'); e.textContent = d; e.classList.add('show'); clearTimeout(this._dT); this._dT = setTimeout(() => e.classList.remove('show'), 4000); }
+    if (d !== this._lastDistrict) { this._lastDistrict = d; const e = this.$('.district'); e.textContent = d; e.classList.add('show'); clearTimeout(this._dT); this._dT = setTimeout(() => e.classList.remove('show'), 3000); }
     // minimap
     // fps
     if (g.settings.get('showFps')) {

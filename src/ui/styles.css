@@ -208,7 +208,7 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
 .char-card.sel { animation: nc-pop .3s ease; }
 .preview-hint { font-size: 12px; color: var(--cyan); margin: -6px 0 12px; animation: nc-glow 2.4s ease-in-out infinite; }
 #hud .notify div { animation: nc-notify .35s cubic-bezier(.2,.8,.2,1); }
-#hud .big { animation: nc-pop .5s ease both; }
+#hud .big.show { animation: nc-pop .5s ease; } /* no fill-mode: the fade-out after 3 s must win */
 #pause:not(.hidden) .menu-btn { animation: nc-in-left .35s ease both; }
 #auth .auth-panel { animation: nc-panel-in .5s cubic-bezier(.2,.8,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

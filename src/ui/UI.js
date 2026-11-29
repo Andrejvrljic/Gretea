@@ -367,7 +367,7 @@ export class Menu {
       <h3>Zu Spieler teleportieren</h3>${[...(g.mp?.remotes?.values() || [])].map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>'}`);
     panel.querySelector('[data-tpgo]')?.addEventListener('click', () => {
       const who = panel.querySelector('[data-tpwho]').value, to = panel.querySelector('[data-tpto]').value;
-      if (who !== to) { g.mp.sendAdmin('tp', true, { id: who, to }); g.hud.notify('Spieler wird teleportiert'); }
+      if (who !== to) { const pp = g.player.vehicle ? g.player.vehicle.position : g.player.position; g.mp.sendAdmin('tp', true, { id: who, to, x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), z: +pp.z.toFixed(2) }); g.hud.notify('Spieler wird teleportiert'); }
       this.closePanel(); g.resume();
     });
     panel.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => {

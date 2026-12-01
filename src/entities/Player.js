@@ -86,6 +86,7 @@ export class Player {
     } else {
       if (this.grounded && input.action('jump') && this.knockTimer <= 0) { this.vy = 6.2; this.grounded = false; this.game.audio?.play('jump'); }
       this.vy -= GRAVITY * dt;
+      if (this.parachute) { this.vy = Math.max(this.vy, -5.5); if (this.grounded) { this.parachute = false; this.game.hud?.notify('Gelandet'); } }
       if (this.grounded && this.vy < 0) this.vy = -2;
     }
     const desiredMove = { x: this.velocity.x * dt, y: this.vy * dt, z: this.velocity.z * dt };
@@ -169,7 +170,14 @@ export class Player {
       this.swimSplash = (this.swimSplash || 0) + dt;
       if (!this.diving && amp > 0.3 && this.swimSplash > 0.55) { this.swimSplash = 0; this.game.audio?.play('step', { speed: 0.4 }); }
     }
-    this.game.combat?.pose(dt); // punch / aim pose on top of the animation
+    this.game.combat?.pose(dt);
+    // parachute canopy
+    if (this.parachute && !this._canopy) {
+      const g = new THREE.SphereGeometry(4, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2.6); g.scale(1, 0.5, 1.3);
+      this._canopy = new THREE.Mesh(g, this.game.engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xff3d6b, roughness: 0.8, side: THREE.DoubleSide })));
+      this._canopy.castShadow = true; this.game.engine.scene.add(this._canopy);
+    }
+    if (this._canopy) { this._canopy.visible = !!this.parachute; if (this.parachute) { this._canopy.position.set(this.position.x, this.position.y + 6.5, this.position.z); this._canopy.rotation.y = this.heading; } } // punch / aim pose on top of the animation
     // footsteps
     if (this.grounded && sp > 0.5) {
       const cyc = sp < 2.6 ? 1.05 * 1.45 / Math.max(1.45, sp) : 0.72 / clamp(sp / 5.2, 0.7, 1.85);

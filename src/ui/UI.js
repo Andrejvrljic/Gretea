@@ -405,7 +405,7 @@ export class Menu {
     const g = this.game;
     const owned = new Set(g.ownedCars);
     const rows = Object.entries(GARAGE_CARS).map(([t, c]) => {
-      const name = VEHICLE_SPECS[t].name, have = owned.has(t);
+      const name = VEHICLE_SPECS[t]?.name || c.name || t, have = owned.has(t);
       return `<div class="row"><label><b>${name}</b><br><small style="color:var(--muted)">${have ? (c.price ? 'Gekauft' : 'Starterauto') : '$' + c.price.toLocaleString('de-DE')}</small></label>
         <button class="btn ${have ? '' : 'ghost'}" data-car="${t}">${have ? 'Spawnen' : 'Kaufen'}</button></div>`;
     }).join('');

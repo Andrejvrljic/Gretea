@@ -5,6 +5,7 @@ import { VEHICLE_SPECS } from '../entities/VehiclePhysics.js';
 import { makeCanvas, canvasTexture, clamp, lerp, angleDiff } from '../core/utils.js';
 import { Player } from '../entities/Player.js';
 import { applyArmPose, createPistol, placePistol } from '../gameplay/Combat.js';
+import { buildPlaneMesh } from '../entities/Airplane.js';
 
 const SEND_HZ = 10;
 const DELAY = 0.12;          // interpolation delay (s)
@@ -107,6 +108,16 @@ class Remote {
     this.pos.set(s.x, s.y, s.z); this.heading = s.h; this.speed = s.sp || 0;
     this.vel.copy(this.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     const dist = this.pos.distanceTo(camPos);
+    if (s.v === 'plane') {
+      // another player flies the jumbo jet
+      this._disposeCar(); if (this.avatar) this.avatar.root.visible = false;
+      if (!this.plane) { this.plane = buildPlaneMesh(this.mp.game.engine); this.mp.game.engine.scene.add(this.plane); }
+      this.plane.visible = true; this.plane.position.copy(this.pos); if (s.q) this.plane.quaternion.fromArray(s.q);
+      this.tag.position.set(this.pos.x, this.pos.y + 14, this.pos.z); this.tag.visible = dist < 1500;
+      const sc = clamp(dist * 0.045, 0.9, 30); this.tag.scale.set(1.6 * sc, 0.4 * sc, 1);
+      return;
+    }
+    if (this.plane) this.plane.visible = false;
     if (s.v) {
       this._ensureCar(s.v, s.c ?? 0xcccccc);
       const c = this.car; if (!c) return;
@@ -179,7 +190,7 @@ class Remote {
     } else if (m.k === 'punch') { this.punchT = 0; if (d < 25) g.audio.play('punch', { vol: vol * 0.7 }); }
   }
 
-  dispose() { this._disposeCar(); this._disposeAvatar(); this.pistol?.removeFromParent(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
+  dispose() { this._disposeCar(); this._disposeAvatar(); this.pistol?.removeFromParent(); this.plane?.removeFromParent(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
 }
 
 /** Client side of the multiplayer room. */
@@ -288,10 +299,13 @@ export class Multiplayer {
     this.sendT -= dt;
     if (this.sendT > 0) return;
     this.sendT = 1 / SEND_HZ;
-    const p = this.game.player, v = p.vehicle;
+    const p = this.game.player, v = p.vehicle, pl = this.game.plane;
     const r2 = (x) => Math.round(x * 100) / 100;
     const s = { t: 's' };
-    if (v) {
+    if (pl) {
+      s.x = r2(pl.position.x); s.y = r2(pl.position.y); s.z = r2(pl.position.z); s.h = 0; s.sp = r2(pl.speed); s.v = 'plane'; s.c = 0; s.f = 0;
+      s.q = [pl.quaternion.x, pl.quaternion.y, pl.quaternion.z, pl.quaternion.w].map((x) => Math.round(x * 1000) / 1000);
+    } else if (v) {
       s.x = r2(v.position.x); s.y = r2(v.position.y); s.z = r2(v.position.z);
       s.h = r2(Math.atan2(v.forward().x, v.forward().z)); s.sp = r2(Math.abs(v.forwardSpeed));
       s.q = [v.quaternion.x, v.quaternion.y, v.quaternion.z, v.quaternion.w].map((x) => Math.round(x * 1000) / 1000);

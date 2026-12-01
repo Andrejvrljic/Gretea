@@ -16,6 +16,7 @@ import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
+import { Airplane, buildPlaneMesh } from '../entities/Airplane.js';
 import { AnimState } from '../entities/Characters.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
@@ -31,7 +32,7 @@ const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
 const INTERIOR = { x: 2600, y: 40, z: 2600 }; // shared apartment (far outside the playable city)
 const PREVIEW_SPOT = { x: 590, y: CURB_H, z: 18 }; // promenade lawn, open view to the sunset
 // garage catalogue (prices in in-game dollars; the sports car is the free starter car)
-export const GARAGE_CARS = { sports: { price: 0 }, sedan: { price: 6000 }, taxi: { price: 9000 }, van: { price: 12000 }, pickup: { price: 18000 }, suv: { price: 25000 }, concept: { price: 90000 } };        // Ocean Drive promenade
+export const GARAGE_CARS = { plane: { price: 50000, name: 'Jumbojet (spawnt in der Luft)' }, sports: { price: 0 }, sedan: { price: 6000 }, taxi: { price: 9000 }, van: { price: 12000 }, pickup: { price: 18000 }, suv: { price: 25000 }, concept: { price: 90000 } };        // Ocean Drive promenade
 const HOSPITAL = { x: roadPos(6) + 12, y: CURB_H, z: roadPos(4) + 12 };
 const POLICE_HQ = { x: roadPos(4) + 12, y: CURB_H, z: roadPos(2) - 12 };
 
@@ -391,6 +392,7 @@ export class Game {
 
   /** Puts an owned car right next to the player (the previous garage car is removed). */
   spawnCar(type) {
+    if (type === 'plane') return this.spawnPlane();
     if (!this.ownedCars.includes(type)) return;
     const p = this.player;
     if (p.vehicle) this.exitVehicle(true);
@@ -498,6 +500,53 @@ export class Game {
     this._interior = { group: g, exit: new THREE.Vector3(I.x, I.y, I.z + D / 2 - 0.9) };
   }
 
+  // ------------------------------------------------------------------ airplane
+  /** Spawns the jumbo jet in the air (450 m, in flight) with the player in the cockpit. */
+  spawnPlane() {
+    const p = this.player;
+    if (p.vehicle) this.exitVehicle(true);
+    if (this.plane) this.plane.dispose();
+    const h = this.cameraRig.yaw;
+    this.plane = new Airplane(this, { x: p.position.x, y: Math.max(450, p.position.y + 300), z: p.position.z }, h);
+    p.flying = false; p.parachute = false;
+    this.freezeControls = true;
+    this.hud.notify('<b>Jumbojet</b> · Joystick/WASD: Nase + Rollen · Shift/GAS: mehr Schub · Leertaste/BREMSE: weniger · <kbd>F</kbd> Fallschirm-Absprung', 3000);
+  }
+  _updatePlane(dt) {
+    const pl = this.plane, p = this.player;
+    const st = pl.update(dt, this.input);
+    p.teleport(pl.position.x, pl.position.y - 8, pl.position.z, p.heading);
+    p.char.root.visible = false;
+    // chase camera
+    const cam = this.engine.camera, f = pl.forward, up = new THREE.Vector3(0, 1, 0).applyQuaternion(pl.quaternion);
+    const flat = new THREE.Vector3(f.x, 0, f.z).normalize();
+    const want = pl.position.clone().addScaledVector(flat, -52).add(new THREE.Vector3(0, 11 - f.y * 30, 0));
+    this._planeCam = this._planeCam ? this._planeCam.lerp(want, Math.min(1, dt * 4)) : want;
+    cam.position.copy(this._planeCam);
+    cam.lookAt(pl.position.clone().addScaledVector(f, 25));
+    this.hud.hint(`${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < 200 ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''} · <kbd>F</kbd> Absprung`);
+    if (this.input.action('enter')) { this._leavePlane(true); return; }
+    if (pl.crashed) {
+      const at = pl.position.clone();
+      this.audio.play('crash', { strength: 1 });
+      for (let i = 0; i < 40; i++) this.smoke?.emit?.(at.x + (Math.random() - 0.5) * 20, Math.max(at.y, 1) + Math.random() * 6, at.z + (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 6, 3 + Math.random() * 5, (Math.random() - 0.5) * 6, 4 + Math.random() * 3, 6 + Math.random() * 6, 0.25);
+      this._leavePlane(false);
+      this.onPlayerDeath('crash');
+    }
+  }
+  /** Jump out (with parachute) or remove the plane after a crash. */
+  _leavePlane(jump) {
+    const pl = this.plane, p = this.player; if (!pl) return;
+    this.plane = null; this.freezeControls = false; this._planeCam = null;
+    pl.dispose();
+    if (jump) {
+      p.teleport(pl.position.x, pl.position.y - 10, pl.position.z, p.heading);
+      p.parachute = true; p.char.root.visible = true;
+      this.cameraRig.yaw = Math.atan2(pl.forward.x, pl.forward.z);
+      this.hud.notify('Fallschirm offen – lande mit WASD');
+    }
+  }
+
   /** Back to the spawn point (Ocean Drive). */
   respawnAtSpawn() {
     const p = this.player;
@@ -520,7 +569,7 @@ export class Game {
 
   _saveData() {
     const p = this.player, v = p.vehicle;
-    const pos = v ? v.position : p.position;
+    const pos = this.plane || p.parachute ? SPAWN : v ? v.position : p.position; // never save a position in the air
     const heading = v ? Math.atan2(v.forward().x, v.forward().z) : p.heading;
     return {
       ...this.state, hour: this.sky.hour, position: { x: pos.x, y: Math.max(pos.y, 0.2), z: pos.z, heading }, character: this.settings.get('character'),
@@ -774,7 +823,7 @@ export class Game {
       this.player.update(dt);
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);
       this.missions.update(dt);
-      this.cameraRig.update(dt, input, this.player);
+      if (this.plane) this._updatePlane(dt); else this.cameraRig.update(dt, input, this.player);
       this.hud.update(dt);
       this._hints();
       this._dynamicLights(dt);
@@ -805,6 +854,7 @@ export class Game {
       if (input.action('admin')) { this.openAdmin(); return; }
     }
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
+    if (this.plane) return; // flying the jumbo jet: handled in _updatePlane
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
       else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.speed < 6) this._startCarjack(v, v.isTraffic); else this.enterVehicle(v); } }
@@ -882,6 +932,7 @@ export class Game {
 
   _hints() {
     const p = this.player;
+    if (this.plane) return;
     let hint = this.missionHint;
     if (!hint && !p.vehicle && !p.ragdoll) {
       const v = this.nearestEnterable();

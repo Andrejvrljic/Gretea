@@ -1,4 +1,5 @@
 import { N_ROADS, ROAD_HALF, CITY_MIN, CITY_MAX, BEACH, BAY, roadPos } from '../world/CityLayout.js';
+import { RUNWAY } from '../world/Airport.js';
 
 // covers the whole drivable world incl. the western and southern suburbs (square: 2700 m)
 const WORLD = { x0: -1800, x1: 900, z0: -900, z1: 1800 };
@@ -36,6 +37,9 @@ export class Minimap {
       [x, z] = this.w2m(p - 6, CITY_MAX + 40); if (p > CITY_MIN - 40 && p < 600) g.fillRect(x, z, 12 * s, (1760 - CITY_MAX - 40) * s); // south, N-S
       [x, z] = this.w2m(CITY_MIN - 40, p - 6); if (p > CITY_MAX + 40 && p < 1760) g.fillRect(x, z, (640 - CITY_MIN) * s, 12 * s);        // south, E-W
     }
+    // airport runway
+    { g.fillStyle = '#5c6168'; const [x, z] = this.w2m(RUNWAY.x - RUNWAY.w / 2 - 10, RUNWAY.z0); g.fillRect(x, z, (RUNWAY.w + 20) * s, (RUNWAY.z1 - RUNWAY.z0) * s);
+      g.fillStyle = '#fff'; const [cx] = this.w2m(RUNWAY.x, 0); for (let zz = RUNWAY.z0 + 40; zz < RUNWAY.z1 - 40; zz += 60) { const [, mz] = this.w2m(0, zz); g.fillRect(cx - 1, mz, 2, 25 * s); } }
     // city blocks
     for (const bl of this.layout.blocks) {
       const [x0, z0] = this.w2m(bl.x0, bl.z0), [x1, z1] = this.w2m(bl.x1, bl.z1);

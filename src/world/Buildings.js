@@ -1,3 +1,4 @@
+import { AIRPORT_AREA } from './Airport.js';
 import * as THREE from 'three';
 import { GeoBuilder } from '../core/GeoBuilder.js';
 import { patchMaterial, rng } from '../core/utils.js';
@@ -364,6 +365,7 @@ export function generateBuildings(layout, seed = 7) {
     for (let x = xa; x < xb; x += 26) for (let z = za; z < zb; z += 24) {
       if (((x - CITY_MIN) % SPACING + SPACING) % SPACING < 20 || ((z - CITY_MIN) % SPACING + SPACING) % SPACING < 20) continue; // keep streets free
       if (r() < 0.18) continue;
+      if (x > AIRPORT_AREA.x0 && x < AIRPORT_AREA.x1 && z > AIRPORT_AREA.z0 && z < AIRPORT_AREA.z1) continue; // airport
       const w = 9 + r() * 6, d = 8 + r() * 5, H = r() < 0.6 ? 3.6 : 6.9, s = r();
       const x0 = x + r() * 4, z0 = z + r() * 4;
       add(ci, x0, 0, z0, x0 + w, H, z0 + d, S_HOUSE, r.pick(HOUSE_TINTS), 3.45, 3.2, s, { top: false });

@@ -1,3 +1,4 @@
+import { AIRPORT_AREA } from './Airport.js';
 import * as THREE from 'three';
 import { CityLayout, DISTRICT, SIDEWALK, CURB_H, CITY_MAX, CITY_EDGE, BEACH, BAY, ROAD_HALF } from './CityLayout.js';
 import { createMaterials } from './Materials.js';
@@ -178,6 +179,7 @@ export class City {
     for (let i = 0; i < 120; i++) {
       const side = r() < 0.5;
       const x = side ? -650 - r() * 900 : -600 + r() * 1150, z = side ? -560 + r() * 1700 : 600 + r() * 900;
+      if (x > AIRPORT_AREA.x0 - 40 && x < AIRPORT_AREA.x1 + 40 && z > AIRPORT_AREA.z0 - 300 && z < AIRPORT_AREA.z1) continue; // keep the airport and its approach clear
       out.push({ x, z, scale: 0.8 + r() * 0.5, rot: r() * 6.28, y: 0 });
     }
     // remove any palm standing on a road

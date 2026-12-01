@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeCanvas, canvasTexture, clamp } from '../core/utils.js';
 import { GROUP, groups } from '../physics/Physics.js';
 import { SEA_LEVEL } from '../world/CityLayout.js';
+import { onRunway, GEAR_HEIGHT } from '../world/Airport.js';
 
 /**
  * Wide-body four-engine airliner (own livery "NEON AIR"), ~70 m long, nose along +Z.
@@ -16,6 +17,13 @@ function materials(engine) {
   // after the rotations: u 0 / 0.5 = sides, 0.25 = top, 0.75 = belly (deep blue with thin cheat lines)
   g.fillStyle = '#1b2fa8'; g.fillRect(W * 0.64, 0, W * 0.22, H);
   g.fillStyle = '#3b5cff'; g.fillRect(W * 0.62, 0, W * 0.015, H); g.fillRect(W * 0.865, 0, W * 0.015, H);
+  // panel lines and light grime (makes the paint look like a real airframe)
+  g.strokeStyle = 'rgba(80,90,100,0.18)'; g.lineWidth = 2;
+  for (let v = 0; v < H; v += H / 26) { g.beginPath(); g.moveTo(0, v); g.lineTo(W, v); g.stroke(); }
+  for (let u = 0; u < W; u += W / 16) { g.beginPath(); g.moveTo(u, 0); g.lineTo(u, H); g.stroke(); }
+  const grime = g.createLinearGradient(0, 0, W, 0);
+  grime.addColorStop(0.55, 'rgba(60,60,60,0)'); grime.addColorStop(0.75, 'rgba(60,60,60,0.10)'); grime.addColorStop(0.95, 'rgba(60,60,60,0)');
+  g.fillStyle = grime; g.fillRect(0, 0, W, H);
   // passenger windows on both sides (u ~ 0.17 and 0.83)
   g.fillStyle = '#1c2230';
   for (const u of [0.035, 0.465]) for (let v = 0.12; v < 0.86; v += 0.012) g.fillRect(W * u - 9, H * v, 18, H * 0.006);
@@ -25,7 +33,7 @@ function materials(engine) {
   // airline name on both sides (reads along the body)
   g.save(); g.fillStyle = '#1b2fa8'; g.font = 'italic 900 120px Arial, sans-serif';
   for (const [u, flip] of [[0.975, 1], [0.525, -1]]) {
-    g.save(); g.translate(W * u, H * 0.62); g.rotate(flip * Math.PI / 2); g.scale(-1, 1); g.textAlign = 'center'; g.textBaseline = 'middle'; // the cylinder shows the texture mirrored from outside
+    g.save(); g.translate(W * u, H * 0.62); g.rotate(flip * Math.PI / 2); if (flip > 0) g.scale(-1, 1); g.textAlign = 'center'; g.textBaseline = 'middle'; // the cylinder shows the texture mirrored from outside
     g.fillText('NEON AIR', 0, 0); g.restore();
   }
   g.restore();
@@ -53,9 +61,21 @@ export function buildPlaneMesh(engine) {
   // 747-style upper deck hump
   const hump = new THREE.CylinderGeometry(2.3, 2.3, 18, 32, 1, false, -Math.PI / 2, Math.PI); hump.rotateX(Math.PI / 2); hump.scale(1, 0.9, 1);
   add(hump, M.white, 0, 2.2, 16);
-  // cockpit windows
-  const cw = new THREE.BoxGeometry(2.6, 0.55, 0.9); cw.rotateX(-0.6);
-  add(cw, M.dark, 0, 3.0, 25.5);
+  // cockpit windshield band
+  const cw = new THREE.CylinderGeometry(3.12, 3.12, 1.1, 40, 1, true, -0.75, 1.5); cw.rotateX(Math.PI / 2 - 0.35); cw.rotateY(0);
+  const wsh = add(cw, M.dark, 0, 1.4, 27.2); wsh.rotation.set(-0.35, 0, 0);
+  // navigation lights (red left, green right, white tail) and strobes
+  const nav = (c, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(6) })); m.position.set(x, y, z); root.add(m); return m; };
+  nav(0xff2020, -32.3, -0.6, -11); nav(0x20ff40, 32.3, -0.6, -11); nav(0xffffff, 0, 1.4, -40);
+  root.userData.strobes = [nav(0xffffff, -32.3, -0.3, -12.2), nav(0xffffff, 32.3, -0.3, -12.2), nav(0xff3030, 0, -3.2, 5)];
+  // landing gear (shown near the ground)
+  const gear = new THREE.Group(); gear.name = 'gear';
+  const strut = new THREE.CylinderGeometry(0.25, 0.25, 2.4, 10), tyre = new THREE.CylinderGeometry(0.65, 0.65, 0.5, 18); tyre.rotateZ(Math.PI / 2);
+  for (const [x, z] of [[0, 22], [-3.5, -2], [3.5, -2], [-7, 1], [7, 1]]) {
+    const s1 = new THREE.Mesh(strut, M.metal); s1.position.set(x, -3.8, z); gear.add(s1);
+    for (const dx of [-0.4, 0.4]) { const t = new THREE.Mesh(tyre, M.dark); t.position.set(x + dx, -4.95, z); t.castShadow = true; gear.add(t); }
+  }
+  root.add(gear); root.userData.gear = gear; gear.visible = false;
   // wings: swept trapezoid
   const wing = (side) => {
     const s = new THREE.Shape(); s.moveTo(0, 6); s.lineTo(side * 32, -10); s.lineTo(side * 32, -13); s.lineTo(0, -6); s.closePath();
@@ -72,6 +92,8 @@ export function buildPlaneMesh(engine) {
     add(eng, M.blue, x, -3.1, z);
     const ring = new THREE.TorusGeometry(1.45, 0.18, 10, 28); add(ring, M.metal, x, -3.1, z + 3);
     const fan = new THREE.CircleGeometry(1.3, 24); add(fan, M.dark, x, -3.1, z + 2.9);
+    const spin = new THREE.ConeGeometry(0.45, 0.9, 16); spin.rotateX(Math.PI / 2); add(spin, M.metal, x, -3.1, z + 3.2);
+    const exh = new THREE.CylinderGeometry(0.9, 0.7, 1.2, 20, 1, true); exh.rotateX(Math.PI / 2); add(exh, M.metal, x, -3.1, z - 3.4);
     const pylon = new THREE.BoxGeometry(0.4, 1.8, 4); add(pylon, M.white, x, -1.8, z);
   }
   // horizontal stabilizers
@@ -102,6 +124,10 @@ export class Airplane {
   /** Controls: joystick/WASD = pitch (W nose down) + roll, Shift/GAS = more thrust, Space/BREMSE = less. */
   update(dt, input) {
     const ax = input.moveAxis();
+    this.t = (this.t || 0) + dt;
+    const ud = this.mesh.userData; ud.strobes?.forEach((s, i) => { s.visible = (this.t * 1.1 + i * 0.07) % 1 < 0.06; });
+    if (ud.gear) ud.gear.visible = this.onGround || this.position.y < 160;
+    if (this.onGround) return this._ground(dt, input, ax);
     const more = input.down('ShiftLeft') || input.down('ShiftRight') || input.touch.buttons.has('gas');
     const less = input.down('Space') || input.down('ControlLeft') || input.touch.buttons.has('brake');
     this.throttle = clamp(this.throttle + ((more ? 0.45 : 0) - (less ? 0.45 : 0)) * dt, 0, 1);
@@ -126,9 +152,32 @@ export class Airplane {
     const step = vel.length() * dt;
     const hit = this.game.physics.raycast(this.position, vel.clone().normalize(), step + 8, groups(0xffff, GROUP.STATIC | GROUP.VEHICLE));
     this.position.addScaledVector(vel, dt);
-    if (hit || this.position.y < Math.max(SEA_LEVEL, 0) + 3) this.crashed = true;
+    // touchdown on the runway: flat enough, gentle sink rate, not too fast -> roll out; otherwise crash
+    if (this.position.y < GEAR_HEIGHT + 0.5 && onRunway(this.position.x, this.position.z, 5)) {
+      const r2 = new THREE.Vector3(1, 0, 0).applyQuaternion(q), fw = this.forward;
+      // forgiving limits: playable with a joystick
+      if (Math.abs(r2.y) < 0.4 && vel.y > -11 && fw.y > -0.25 && this.speed < 120) { this.onGround = true; this.position.y = GEAR_HEIGHT; this.landed = true; }
+      else this.crashed = true;
+    } else if ((hit && hit.point.y > 1.5) || (hit && !onRunway(this.position.x, this.position.z, 40)) || this.position.y < Math.max(SEA_LEVEL, 0) + 3) this.crashed = true;
     this._sync();
     return { kmh: Math.round(this.speed * 3.6), alt: Math.round(this.position.y), thr: Math.round(this.throttle * 100) };
+  }
+  /** On the runway: roll, brake (less thrust / BREMSE), steer with left/right, pull up (S) above ~280 km/h to take off. */
+  _ground(dt, input, ax) {
+    const more = input.down('ShiftLeft') || input.down('ShiftRight') || input.touch.buttons.has('gas');
+    const less = input.down('Space') || input.down('ControlLeft') || input.touch.buttons.has('brake');
+    this.throttle = clamp(this.throttle + ((more ? 0.45 : 0) - (less ? 0.6 : 0)) * dt, 0, 1);
+    const heading = Math.atan2(this.forward.x, this.forward.z) - ax.x * clamp(this.speed / 25, 0, 1) * 0.35 * dt;
+    this.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+    this.speed += (this.throttle * 12 - 0.0011 * this.speed * this.speed - (less ? 6 : 0.6)) * dt;
+    this.speed = clamp(this.speed, 0, 120);
+    this.position.addScaledVector(this.forward, this.speed * dt); this.position.y = GEAR_HEIGHT;
+    if (ax.y < -0.3 && this.speed > 78) { // rotate and lift off
+      this.onGround = false; this.position.y += 1;
+      this.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12));
+    } else if (!onRunway(this.position.x, this.position.z, 60) && this.speed > 25) this.crashed = true; // rolled off into the suburbs
+    this.sink = 0; this._sync();
+    return { kmh: Math.round(this.speed * 3.6), alt: 0, thr: Math.round(this.throttle * 100), ground: true };
   }
   dispose() { this.mesh.removeFromParent(); }
 }

@@ -16,7 +16,8 @@ import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
-import { Airplane, buildPlaneMesh } from '../entities/Airplane.js';
+import { Airplane } from '../entities/Airplane.js';
+import { buildAirport } from '../world/Airport.js';
 import { AnimState } from '../entities/Characters.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
@@ -62,6 +63,7 @@ export class Game {
     L.set(base(1), 'Baue Port Solana …');
     this.city = new City(this.engine, this.assets, this.physics, this.settings);
     await this.city.build((s) => L.set(null ?? 0.3, 'Baue Port Solana: ' + s + ' …'));
+    this.airport = buildAirport(this.engine, this.physics);
     L.set(0.55, 'Lade Figuren & Animationen …');
     this.characters = new CharacterLibrary(this.assets, this.engine);
     await this.characters.load();
@@ -506,6 +508,7 @@ export class Game {
     const p = this.player;
     if (p.vehicle) this.exitVehicle(true);
     if (this.plane) this.plane.dispose();
+    if (this.parkedPlane) { this.parkedPlane.dispose(); this.parkedPlane = null; }
     const h = this.cameraRig.yaw;
     this.plane = new Airplane(this, { x: p.position.x, y: Math.max(450, p.position.y + 300), z: p.position.z }, h);
     p.flying = false; p.parachute = false;
@@ -524,8 +527,19 @@ export class Game {
     this._planeCam = this._planeCam ? this._planeCam.lerp(want, Math.min(1, dt * 4)) : want;
     cam.position.copy(this._planeCam);
     cam.lookAt(pl.position.clone().addScaledVector(f, 25));
-    this.hud.hint(`${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < 200 ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''} · <kbd>F</kbd> Absprung`);
-    if (this.input.action('enter')) { this._leavePlane(true); return; }
+    if (pl.landed) { pl.landed = false; this.addMoney(2000); this.hud.big('Gelandet!', 'passed', 'Port Solana International · +$2.000', 3000); this.audio.play('mission'); }
+    this.hud.hint(st.ground ? `${st.kmh} km/h · Am Boden · Schub ${st.thr}% · Lenken links/rechts · BREMSE bremsen · S + Vollgas = Start${st.kmh < 30 ? ' · <kbd>F</kbd> Aussteigen' : ''}`
+      : `${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < 200 ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''} · <kbd>F</kbd> Absprung`);
+    if (this.input.action('enter')) {
+      if (pl.onGround && pl.speed < 8) {
+        // get out on the ground: the plane stays parked and can be boarded again
+        this.plane = null; this.parkedPlane = pl; this.freezeControls = false; this._planeCam = null;
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(pl.quaternion);
+        p.teleport(pl.position.x + side.x * 9, 0.2, pl.position.z + side.z * 9, p.heading); p.char.root.visible = true;
+        this.audio.play('door'); return;
+      }
+      if (!pl.onGround) { this._leavePlane(true); return; }
+    }
     if (pl.crashed) {
       const at = pl.position.clone();
       this.audio.play('crash', { strength: 1 });
@@ -855,6 +869,9 @@ export class Game {
     }
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (this.plane) return; // flying the jumbo jet: handled in _updatePlane
+    if (this.parkedPlane && !p.vehicle && p.position.distanceTo(this.parkedPlane.position) < 22 && input.action('enter')) {
+      this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this.audio.play('door'); return;
+    }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
       else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.speed < 6) this._startCarjack(v, v.isTraffic); else this.enterVehicle(v); } }
@@ -939,6 +956,7 @@ export class Game {
       if (v) hint = `<kbd>F</kbd> ${v.isTraffic ? 'Auto klauen' : 'Einsteigen'} · <b>${v.spec.name}</b>`;
     }
     if (!hint && p.vehicle?.phys.isUpsideDown() && p.vehicle.speed < 2) hint = '<kbd>R</kbd> Auto aufrichten';
+    if (!hint && !p.vehicle && this.parkedPlane && p.position.distanceTo(this.parkedPlane.position) < 22) hint = '<kbd>F</kbd> Einsteigen · <b>Jumbojet</b>';
     if (!hint && !p.vehicle && !p.dead) { const h = this._houseDoor(); if (h) hint = h.inside ? '<kbd>E</kbd> Haus verlassen' : '<kbd>E</kbd> Haus betreten'; }
     this.hud.hint(hint);
   }

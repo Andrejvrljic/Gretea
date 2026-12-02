@@ -484,7 +484,8 @@ export class Game {
       if (col) this.physics.addStaticBox(I.x + x, I.y + y, I.z + z, w / 2, h / 2, d / 2);
       return o;
     };
-    const wall = mat(0xe8e0d2), floor = mat(0x8a5a3a, 0.55), wood = mat(0x5a3a24, 0.6), fabric = mat(0x2f4f6f, 0.95), white = mat(0xf2f2f2, 0.5);
+    const wall = mat(0xe8e0d2), floor = mat(0x8a5a3a, 0.55), wood = mat(0x5a3a24, 0.6), fabric = mat(0x9a7a62, 0.6), white = mat(0xf2f2f2, 0.5);
+    this.assets.pbr('brown_leather', { arm: false }).then((t) => { fabric.map = t.map; fabric.normalMap = t.normalMap; fabric.color.set(0xffffff); fabric.needsUpdate = true; }); // leather sofa
     box(W, 0.2, D, 0, -0.1, 0, floor); box(W, 0.2, D, 0, H + 0.1, 0, wall);
     box(0.2, H, D, -W / 2, H / 2, 0, wall); box(0.2, H, D, W / 2, H / 2, 0, wall);
     box(W, H, 0.2, 0, H / 2, -D / 2, wall); box(W, H, 0.2, 0, H / 2, D / 2, wall);

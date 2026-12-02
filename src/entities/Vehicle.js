@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VehiclePhysics, VEHICLE_SPECS } from './VehiclePhysics.js';
-import { buildProceduralCar, fitGltfCar, PAINTS, lightMats, buildLods, lodGeometries, meshoptReady, LOD_CFG } from './VehicleModels.js';
+import { buildProceduralCar, fitGltfCar, PAINTS, lightMats, buildLods, lodGeometries, meshoptReady, LOD_CFG, carDetail } from './VehicleModels.js';
 import { rng } from '../core/utils.js';
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -11,6 +11,7 @@ export class VehicleFactory {
   async load() {
     const [sports, concept] = await Promise.all([this.assets.model('vehicles/sports.glb'), this.assets.model('vehicles/concept.glb')]);
     this.gltf.sports = sports; this.gltf.concept = concept;
+    carDetail.metal = (await this.assets.pbr('metal_plate_02', { arm: false })).map; // brushed metal for all rims
     await meshoptReady;
   }
   /**

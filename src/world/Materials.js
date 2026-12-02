@@ -69,10 +69,15 @@ export function groundPatch(material, { macroScale = 0.05, macroAmp = 0.12, wet 
   return material;
 }
 
+export const FACADE_SETS = ['red_brick_03', 'white_plaster_02', 'clay_roof_tiles_02', 'gravel_concrete_03', 'corrugated_iron_02', 'granite_tile'];
+
 export async function createMaterials(assets, engine) {
-  const [asphalt, sidewalk, grass, sand, plaster, concrete] = await Promise.all([
+  const [asphalt, sidewalk, grass, sand, plaster, concrete, ...facadeSets] = await Promise.all([
     assets.pbr('asphalt_02'), assets.pbr('concrete_pavement'), assets.pbr('leafy_grass'), assets.pbr('aerial_beach_01'),
     assets.pbr('beige_wall_001', { arm: false }), assets.pbr('concrete_wall_008'),
+    // Poly Haven photo scans for all buildings (atlas tiles 0-5): brick, smooth plaster, clay roof tiles,
+    // gravel roof, corrugated iron, granite
+    ...FACADE_SETS.map((n) => assets.pbr(n, { arm: false })),
   ]);
   const std = (maps, extra = {}) => engine.prepMaterial(new THREE.MeshStandardMaterial({ ...maps, metalness: 0, ...extra }));
 
@@ -84,6 +89,6 @@ export async function createMaterials(assets, engine) {
   m.sand = groundPatch(std(sand, { color: new THREE.Color(0.86, 0.79, 0.67) }), { macroScale: 0.02, macroAmp: 0.1, wet: 0.3, key: 'sand' });
   m.curb = std({ map: concrete.map, normalMap: concrete.normalMap }, { color: new THREE.Color(0.95, 0.94, 0.92), roughness: 0.85 });
   m.concrete = std(concrete, { color: new THREE.Color(0.9, 0.9, 0.9) });
-  m.textures = { asphalt, sidewalk, grass, sand, plaster, concrete };
+  m.textures = { asphalt, sidewalk, grass, sand, plaster, concrete, facadeSets };
   return m;
 }

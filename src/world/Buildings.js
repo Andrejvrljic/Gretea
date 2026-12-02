@@ -17,28 +17,55 @@ const HOUSE_TINTS = [[1.0, 0.97, 0.92], [0.98, 0.86, 0.84], [0.84, 0.95, 0.9], [
 const NEON = [[4, 0.4, 2.2], [0.3, 2.6, 4], [4, 1.2, 0.3], [2.4, 0.4, 4], [0.4, 4, 1.6], [4, 0.3, 0.6]];
 
 const FACADE_GLSL = /* glsl */`
-varying vec2 vBUv; flat varying vec4 vBData; varying vec3 vBColor; varying vec3 vBNormalW;
+varying vec2 vBUv; flat varying vec4 vBData; varying vec3 vBColor; varying vec3 vBNormalW; varying float vBWX;
 uniform sampler2D tConcrete; uniform vec4 worldGlobals;
+uniform sampler2D tAtlasD, tAtlasN;
+// photo texture atlas (3 x 2 tiles): 0 brick, 1 smooth plaster, 2 clay roof tiles, 3 gravel roof, 4 corrugated iron, 5 granite
+vec2 aDx, aDy; float fNTile = -1.0; vec2 fNUv; float fNK = 1.0;
+vec4 atlasTex(sampler2D t, vec2 uv, float tile, float k) {
+  vec2 cell = vec2(mod(tile, 3.0), 1.0 - floor(tile / 3.0));
+  vec2 auv = (cell + fract(uv) * 0.98 + 0.01) / vec2(3.0, 2.0);
+  return textureGrad(t, auv, aDx * k / vec2(3.0, 2.0), aDy * k / vec2(3.0, 2.0));
+}
+vec3 atlasCol(float tile, vec2 m, float k) { fNTile = tile; fNUv = m * k; fNK = k; return atlasTex(tAtlasD, m * k, tile, k).rgb; }
 float bHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 `;
+
+/** Packs the photo texture sets into one colour and one normal atlas (keeps the shader under 16 textures). */
+function buildAtlas(textures, key) {
+  const imgs = textures.map((t) => t[key].image);
+  const T = Math.min(1024, (imgs[0].width || 2048) / 2); // 1024 px tiles from the 2K set, 512 px on phones (1K set)
+  const c = document.createElement('canvas'); c.width = T * 3; c.height = T * 2;
+  const g = c.getContext('2d');
+  imgs.forEach((im, i) => g.drawImage(im, (i % 3) * T, Math.floor(i / 3) * T, T, T));
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = key === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.anisotropy = 8; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+  return tex;
+}
 
 export function createBuildingMaterial(engine, textures) {
   const plasterMap = textures.plaster.map.clone(); plasterMap.repeat.set(0.45, 0.45); plasterMap.needsUpdate = true;
   const plasterNor = textures.plaster.normalMap.clone(); plasterNor.repeat.set(0.45, 0.45); plasterNor.needsUpdate = true;
   const concreteMap = textures.concrete.map.clone();
+  const atlasD = buildAtlas(textures.facadeSets, 'map'), atlasN = buildAtlas(textures.facadeSets, 'normalMap');
   const mat = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: plasterMap, normalMap: plasterNor, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.9, metalness: 0 }));
   patchMaterial(mat, 'facade', (shader) => {
     shader.uniforms.tConcrete = { value: concreteMap };
+    shader.uniforms.tAtlasD = { value: atlasD }; shader.uniforms.tAtlasN = { value: atlasN };
     addNoiseUniform(shader);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 bdata; attribute vec3 bcolor;\nvarying vec2 vBUv; flat varying vec4 vBData; varying vec3 vBColor; varying vec3 vBNormalW;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBUv = uv; vBData = bdata; vBColor = bcolor; vBNormalW = normalize(mat3(modelMatrix) * normal);');
+      .replace('#include <common>', '#include <common>\nattribute vec4 bdata; attribute vec3 bcolor;\nvarying vec2 vBUv; flat varying vec4 vBData; varying vec3 vBColor; varying vec3 vBNormalW; varying float vBWX;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBUv = uv; vBData = bdata; vBColor = bcolor; vBNormalW = normalize(mat3(modelMatrix) * normal); vBWX = (modelMatrix * vec4(position, 1.0)).x;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FACADE_GLSL + NOISE_GLSL + '\nfloat fWall = 1.0; float fRough = 0.9; float fMetal = 0.0; vec3 fEmit = vec3(0.0);')
       .replace('#include <map_fragment>', /* glsl */`
 {
   float style = floor(vBData.x + 0.5); float seed = floor(vBData.y * 4096.0 + 0.5) / 4096.0; float fh = max(vBData.z, 2.5); float modW = max(vBData.w, 1.0);
   vec2 m = vBUv;
+  aDx = dFdx(m); aDy = dFdy(m); // derivatives before any branching (needed for textureGrad)
+  // no brick on the art-deco beach front (Ocean Drive, east of x = 420): pastel stucco there
+  float wallPick = vBWX > 420.0 ? 0.5 + 0.5 * bHash(vec3(seed * 31.0, 5.0, 9.0)) : bHash(vec3(seed * 31.0, 5.0, 9.0));
   float fi = floor(m.y / fh); float fy = fract(m.y / fh);
   float ci = floor(m.x / modW); float fx = fract(m.x / modW);
   float night = worldGlobals.z;
@@ -58,8 +85,10 @@ export function createBuildingMaterial(engine, textures) {
     fRough = mix(0.5, 0.035 + rnd * 0.05 + night * 0.12, win); fMetal = mix(0.6, 0.92, win); fWall = 0.0;
     vec3 interior = warm * (0.9 + 1.1 * rnd) * mix(1.0, 0.45, curtain * smoothstep(0.55, 0.95, fy));
     fEmit = interior * lit * win * night;
-  } else if (style < 1.5) { // plaster with punched windows
-    base = plaster * vBColor * 1.15;
+  } else if (style < 1.5) { // plaster with punched windows (photo brick / smooth plaster / beige plaster)
+    if (wallPick < 0.34) base = atlasCol(0.0, m, 0.42) * mix(vec3(1.0), vBColor, 0.25) * 1.05;
+    else if (wallPick < 0.67) base = atlasCol(1.0, m, 0.35) * vBColor * 1.3;
+    else base = plaster * vBColor * 1.15;
     float ground = 1.0 - step(1.0, fi);
     vec2 wmin = mix(vec2(0.24, 0.3), vec2(0.07, 0.08), ground);
     vec2 wmax = mix(vec2(0.76, 0.84), vec2(0.93, 0.78), ground);
@@ -83,13 +112,13 @@ export function createBuildingMaterial(engine, textures) {
     win = inWin * (1.0 - mull);
     fRough = mix(0.85, 0.05, win); fMetal = mix(0.0, 0.8, win); fWall = 1.0 - inWin;
     fEmit = warm * (1.2 + rnd) * lit * win * night;
-  } else if (style < 3.5) { // roof
+  } else if (style < 3.5) { // flat roof: photo gravel
     float tiles = fbm(m * 0.7 + seed * 10.0);
-    base = mix(conc * 0.55, conc * 0.75, tiles) * vBColor;
+    base = atlasCol(3.0, m, 0.3) * mix(0.75, 0.95, tiles) * mix(vec3(1.0), vBColor, 0.4);
     fRough = 0.95; fWall = 0.4;
   } else if (style < 4.5) { // storefront podium: glass ground floor + concrete above
     float ground = 1.0 - step(1.0, fi);
-    base = conc * vBColor;
+    base = mix(conc * vBColor, atlasCol(5.0, m, 0.6) * 0.9, ground); // granite plinth on the shop floor
     float inWin = ground * step(0.06, fx) * step(fx, 0.94) * step(0.05, fy) * step(fy, 0.82);
     float upper = (1.0 - ground) * step(0.3, fy) * step(fy, 0.8) * step(0.1, fx) * step(fx, 0.9);
     float w = max(inWin, upper);
@@ -99,14 +128,13 @@ export function createBuildingMaterial(engine, textures) {
     float shopOn = step(0.3, bHash(vec3(ci * 3.1, 7.0, seed)));
     float shopGrad = mix(0.25, 1.0, smoothstep(0.15, 0.75, fy)) * (0.65 + 0.35 * step(0.5, fract(fx * 5.0 + seed * 3.0))) * (1.0 - 0.6 * step(0.68, fy) * step(fy, 0.72));
     fEmit = (shop * inWin * mix(0.0, 0.26 * shopOn * shopGrad, night) + warm * upper * lit * night * 0.8);
-  } else if (style < 5.5) { // plain wall
-    base = plaster * vBColor * 1.1; fRough = 0.9; fWall = 1.0;
+  } else if (style < 5.5) { // plain wall: smooth plaster photo
+    base = atlasCol(1.0, m, 0.35) * vBColor * 1.3; fRough = 0.9; fWall = 1.0;
   } else if (style < 6.5) { // industrial corrugated
-    float ribs = 0.5 + 0.5 * sin(m.x * 12.0);
-    base = conc * vBColor * (0.85 + 0.15 * ribs);
+    base = atlasCol(4.0, m, 0.45) * mix(vec3(1.0), vBColor, 0.5);
     fRough = 0.6; fMetal = 0.3; fWall = 0.3;
   } else if (style < 7.5) { // house: small windows with shutters, a door on the ground floor
-    base = plaster * vBColor * 1.38;
+    base = wallPick < 0.3 ? atlasCol(0.0, m, 0.42) * 1.05 : atlasCol(1.0, m, 0.35) * vBColor * 1.32;
     float inWin = step(0.33, fx) * step(fx, 0.67) * step(0.32, fy) * step(fy, 0.8);
     float shutter = (step(0.2, fx) * step(fx, 0.32) + step(0.68, fx) * step(fx, 0.8)) * step(0.32, fy) * step(fy, 0.8);
     float door = (1.0 - step(1.0, fi)) * step(0.5, bHash(vec3(ci, seed, 3.0))) * step(0.36, fx) * step(fx, 0.64) * step(fy, 0.78);
@@ -119,9 +147,7 @@ export function createBuildingMaterial(engine, textures) {
     fRough = mix(0.88, 0.06 + night * 0.15, win); fMetal = mix(0.0, 0.6, win); fWall = 1.0 - inWin - shutter - door;
     fEmit = warm * (0.6 + 0.6 * rnd) * lit * win * night;
   } else { // terracotta tile roof (uv: x along the eave, y up the slope)
-    float col = 0.5 + 0.5 * sin(m.x * 6.2832 / 0.26);
-    float row = smoothstep(0.0, 0.08, fract(m.y / 0.34));
-    base = vBColor * (0.72 + 0.2 * col) * (0.75 + 0.25 * row) * (0.9 + 0.2 * fbm(m * 0.8 + seed * 9.0));
+    base = atlasCol(2.0, m, 0.5) * mix(vec3(0.92), vBColor * 1.3, 0.18) * (0.9 + 0.2 * fbm(m * 0.8 + seed * 9.0));
     fRough = 0.72; fWall = 0.0;
   }
   // grime towards the ground and slight per-building variation
@@ -131,7 +157,10 @@ export function createBuildingMaterial(engine, textures) {
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(nonPerturbedNormal, normal, fWall));')
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
+        'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+        'vec3 mapN = (fNTile >= 0.0 ? atlasTex(tAtlasN, fNUv, fNTile, fNK).xyz : texture2D( normalMap, vNormalMapUv ).xyz) * 2.0 - 1.0;')
+        + '\nnormal = normalize(mix(nonPerturbedNormal, normal, fWall));')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += fEmit;');
   });
   return mat;

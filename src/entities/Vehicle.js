@@ -93,7 +93,7 @@ export class VehicleFactory {
         im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; im.count = 0; this.engine.scene.add(im);
       }
       v.root.updateMatrix();
-      for (const w of v.wheels) { if (im.count >= 512) break; w.updateMatrix(); m.multiplyMatrices(v.root.matrix, w.matrix); im.setMatrixAt(im.count++, m); }
+      v.wheels.forEach((w, i) => { if (im.count >= 512) return; w.updateMatrix(); m.multiplyMatrices(v.root.matrix, w.matrix); const sp = v._spin?.[i]; if (sp && sp !== w) { sp.updateMatrix(); m.multiply(sp.matrix); } im.setMatrixAt(im.count++, m); });
     }
     for (const k in fw) fw[k].instanceMatrix.needsUpdate = true;
   }
@@ -127,6 +127,9 @@ export class Vehicle {
     this.root.add(model.shell);
     this.wheels = model.wheels;
     this.wheels.forEach((w) => this.root.add(w));
+    // the spinning part of each wheel (brake calipers stay outside it); visual spin angles
+    this._spin = this.wheels.map((w) => w.getObjectByName('spin') || w);
+    this._spinAng = [0, 0, 0, 0]; this._spinPrev = [null, null, null, null];
     factory.engine.scene.add(this.root);
     this.lightsOn = false; this.siren = false; this.sirenT = 0;
     this.driver = null; // 'player' | npc object
@@ -154,8 +157,15 @@ export class Vehicle {
       const wp = this.phys.wheelPos[i];
       const len = c.wheelSuspensionLength(i) ?? this.spec.susp.rest;
       w.position.set(wp[0], wp[1] - len, wp[2]);
-      _e.set(c.wheelRotation(i) || 0, c.wheelSteering(i) || 0, 0, 'YXZ');
-      w.quaternion.setFromEuler(_e);
+      // steering turns the whole wheel; only the spinning part rotates about the axle. The visible spin per frame
+      // is capped (~20 deg) so fast wheels never strobe or seem to turn backwards (wagon-wheel effect).
+      const rot = c.wheelRotation(i) || 0, prev = this._spinPrev[i];
+      let d = prev === null ? 0 : rot - prev; this._spinPrev[i] = rot;
+      if (!Number.isFinite(d)) d = 0;
+      this._spinAng[i] = (this._spinAng[i] + Math.max(-0.35, Math.min(0.35, d))) % (Math.PI * 2);
+      const sp = this._spin[i];
+      if (sp === w) { _e.set(this._spinAng[i], c.wheelSteering(i) || 0, 0, 'YXZ'); w.quaternion.setFromEuler(_e); }
+      else { w.rotation.set(0, c.wheelSteering(i) || 0, 0); sp.rotation.x = this._spinAng[i]; }
     }
   }
 

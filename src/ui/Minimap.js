@@ -30,7 +30,7 @@ export class Minimap {
     // beach
     g.fillStyle = '#c9b48a'; [a, b] = this.w2m(BEACH.promenadeEnd, -1400); g.fillRect(a, b, (680 - BEACH.promenadeEnd) * s, RES - b);
     // North Hills (shaded by height) and the Bay Bridge with the hill road
-    for (let x = NORTH.x0; x < NORTH.x1; x += 10) for (let z = NORTH.z0; z < NORTH.z1; z += 10) {
+    for (let x = Math.max(NORTH.x0, WORLD.x0); x < NORTH.x1; x += 10) for (let z = NORTH.z0; z < NORTH.z1; z += 10) {
       const h = terrainHeight(x + 5, z + 5); if (h < 0) continue;
       const k = Math.min(1, h / 90); g.fillStyle = h < 2.5 ? '#b9a67d' : `rgb(${44 + k * 40 | 0},${62 + k * 40 | 0},${42 + k * 22 | 0})`;
       const [mx, mz] = this.w2m(x, z); g.fillRect(mx, mz, 10 * s + 0.6, 10 * s + 0.6);

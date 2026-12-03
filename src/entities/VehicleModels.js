@@ -197,7 +197,9 @@ function wheelMesh(r, engine) {
   const sp = tmesh(mergeGeometries(spokes), 'chrome', engine);
   const hub = tmesh(new THREE.CylinderGeometry(r * 0.17, r * 0.17, 0.27, 10), 'chrome', engine); hub.rotation.z = Math.PI / 2;
   g.add(tire, rim, sp, hub);
-  return mergeByMaterial(g);
+  const spin = mergeByMaterial(g); spin.name = 'spin';
+  const w = new THREE.Group(); w.add(spin);
+  return w;
 }
 
 /** Builds a procedural car. Returns { shell, wheels:[4 groups], lights, paint } with ground at y=0 and axles centred on z=0. */
@@ -267,6 +269,32 @@ export function buildProceduralCar(type, color, engine) {
  * Fit a glTF car to the physics layout: orientation from wheel nodes, scale from wheelbase,
  * wheels detached into pivot groups. wheelNames: [FL, FR, RL, RR].
  */
+/**
+ * Puts a wheel's real axle on the local X axis through the origin: finds the axle as the tyre's direction of
+ * least spread (some models ship with steered or cambered wheels) and its centre from the axle-aligned bounds,
+ * then moves the geometry of the wheel (and of its non-spinning parts) accordingly. Spinning about X is then
+ * perfectly round and straight.
+ */
+function trueAxle(spin, others = []) {
+  const meshes = []; spin.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  let tyre = meshes.filter((m) => /tire|tyre|tread/i.test(m.material.name || ''));
+  if (!tyre.length) tyre = [meshes.reduce((a, b) => (b.geometry.attributes.position.count > a.geometry.attributes.position.count ? b : a))];
+  const pts = []; for (const m of tyre) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) pts.push(p.getX(i), p.getY(i), p.getZ(i)); }
+  const n = pts.length / 3, mean = [0, 0, 0], C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) mean[k] += pts[i * 3 + k] / n;
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) C[a][b] += (pts[i * 3 + a] - mean[a]) * (pts[i * 3 + b] - mean[b]) / n;
+  // smallest-variance eigenvector = power iteration on (trace * I - C)
+  const tr = C[0][0] + C[1][1] + C[2][2]; let v = [1, 0.05, 0.05];
+  for (let it = 0; it < 300; it++) { const w = [0, 1, 2].map((r) => tr * v[r] - (C[r][0] * v[0] + C[r][1] * v[1] + C[r][2] * v[2])); const l = Math.hypot(...w); v = w.map((x) => x / l); }
+  const axle = new THREE.Vector3(...v); if (axle.x < 0) axle.negate();
+  const rot = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(axle, new THREE.Vector3(1, 0, 0)));
+  const all = [...meshes]; for (const g of others) g.traverse((o) => { if (o.isMesh) all.push(o); });
+  for (const m of all) m.geometry.applyMatrix4(rot);
+  const box = new THREE.Box3(); for (const m of tyre) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); }
+  const c = box.getCenter(new THREE.Vector3());
+  for (const m of all) { m.geometry.translate(-c.x, -c.y, -c.z); m.geometry.computeBoundingSphere(); m.geometry.computeBoundingBox(); }
+}
+
 export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch } = {}) {
   const scene = gltf.scene.clone(true);
   scene.updateMatrixWorld(true);
@@ -293,6 +321,7 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
   const mid = wc.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(0.25);
   scene.position.sub(mid).add(new THREE.Vector3(0, radius * sc, 0));
   holder.updateMatrixWorld(true);
+  wc = nodes.map(centre); // the wheel pivots must use the FINAL positions (stale centres made every wheel spin off-axis)
   const lm = lightMats();
   let paint = null;
   scene.traverse((o) => {
@@ -320,14 +349,19 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
   });
   // detach wheels
   const wheels = nodes.map((n, i) => {
-    const pivot = new THREE.Group();
-    pivot.position.copy(wc[i]);
-    holder.add(pivot); pivot.updateMatrixWorld(true);
+    const pivot = new THREE.Group(), fixed = new THREE.Group();
+    pivot.position.copy(wc[i]); fixed.position.copy(wc[i]);
+    holder.add(pivot, fixed); pivot.updateMatrixWorld(true); fixed.updateMatrixWorld(true);
     pivot.attach(n);
-    holder.remove(pivot);
+    // brake calipers do not turn with the wheel (they only steer)
+    const pads = []; n.traverse((o) => { if (o.isMesh && /brakepad|caliper/i.test(o.name)) pads.push(o); });
+    for (const o of pads) fixed.attach(o);
+    holder.remove(pivot, fixed);
     // collapse the wheel's parts into one mesh per material (pivot keeps its transform)
-    const merged = mergeByMaterial(pivot);
-    const w = new THREE.Group(); w.add(merged);
+    const spin = mergeByMaterial(pivot), still = mergeByMaterial(fixed);
+    trueAxle(spin, [still]);
+    spin.name = 'spin';
+    const w = new THREE.Group(); w.add(spin); if (still.children.length) w.add(still);
     return w;
   });
   const height = new THREE.Box3().setFromObject(holder).max.y;

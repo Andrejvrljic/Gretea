@@ -123,7 +123,7 @@ export class City {
     // world boundary walls
     if (physics) {
       // west and south: at the far end of the suburbs, so the outer towns can be driven into
-      physics.addStaticBox(-1760, 20, 0, 2, 40, 1800);
+      physics.addStaticBox(-1760, 20, -170, 2, 160, 1980); // west: tall enough for the hills west of the bay
       physics.addStaticBox(0, 20, 1760, 1800, 40, 2);
       // east and north: behind the beach and behind the North Hills (across the Bay Bridge)
       physics.addStaticBox(1000, 20, -200, 2, 60, 1960);

@@ -110,7 +110,7 @@ float northY(vec2 p) {
 
   // dense grid near the coast, coarse far away
   const near = new THREE.PlaneGeometry(1400, 2400, 280, 480); near.rotateX(-Math.PI / 2); near.translate(BEACH.shoreX - 60 + 700, 0, 0);
-  const bay = new THREE.PlaneGeometry(1800, 790, 240, 102); bay.rotateX(-Math.PI / 2); bay.translate(-300, 0, BAY.wallZ - 395); // reaches the North Hills beach
+  const bay = new THREE.PlaneGeometry(1650, 790, 220, 102); bay.rotateX(-Math.PI / 2); bay.translate(-225, 0, BAY.wallZ - 395); // x -1050..600: ends under the west shore // reaches the North Hills beach
   const far = new THREE.PlaneGeometry(12000, 12000, 40, 40); far.rotateX(-Math.PI / 2);
   const add = (g, y = SEA_LEVEL) => { const m = new THREE.Mesh(g, mat); m.position.y = y; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; };
   add(near); add(bay);

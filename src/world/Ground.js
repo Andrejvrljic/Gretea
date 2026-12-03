@@ -59,7 +59,7 @@ export function buildGround(layout, mats, engine) {
   side.rectUp(P0, BAY.wallZ, BEACH.promenadeEnd, P0, CURB_H, 3);
   colliders.push({ type: 'box', x: (P0 + BEACH.promenadeEnd) / 2, y: (CURB_H - 4) / 2, z: (BAY.wallZ + P0) / 2, hx: (BEACH.promenadeEnd - P0) / 2, hy: (CURB_H + 4) / 2, hz: (P0 - BAY.wallZ) / 2 });
   const wall = new GeoBuilder();
-  wall.quad([BEACH.promenadeEnd, -4, BAY.wallZ], [-FAR, -4, BAY.wallZ], [-FAR, CURB_H, BAY.wallZ], [BEACH.promenadeEnd, CURB_H, BAY.wallZ], [0, 0, -1], [[0, 0], [(BEACH.promenadeEnd + FAR) / 3, 0], [(BEACH.promenadeEnd + FAR) / 3, 1.4], [0, 1.4]]);
+  wall.quad([BEACH.promenadeEnd, -4, BAY.wallZ], [BAY.westX, -4, BAY.wallZ], [BAY.westX, CURB_H, BAY.wallZ], [BEACH.promenadeEnd, CURB_H, BAY.wallZ], [0, 0, -1], [[0, 0], [(BEACH.promenadeEnd - BAY.westX) / 3, 0], [(BEACH.promenadeEnd - BAY.westX) / 3, 1.4], [0, 1.4]]); // west of westX the land continues (North Hills terrain)
 
   // --- beach promenade park (east of Ocean Drive): grass with a walkway
   grass.rectUp(P1, BAY.wallZ, BEACH.promenadeEnd - 8, FAR, CURB_H, 5);

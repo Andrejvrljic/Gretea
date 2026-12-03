@@ -4,14 +4,16 @@ import { CulledInstances } from './Culling.js';
 import { instanceModel } from './Vegetation.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { SEA_LEVEL, BAY, CITY_MIN, SPACING, DISTRICT, SIDEWALK } from './CityLayout.js';
-import { AIRPORT_AREA } from './Airport.js';
+import { AIRPORT_AREA, RUNWAY } from './Airport.js';
 
 /**
  * North Hills: a hilly peninsula across the bay (real terrain with collision, forests of scanned trees,
  * coastal cliffs and rocks) and the cable-stayed Bay Bridge that connects it to the city.
  * Everything uses Poly Haven photo textures / scans (CC0).
  */
-export const NORTH = { x0: -1300, x1: 900, z0: -2120, z1: -1250, shoreZ: -1290 };
+// The terrain also covers the land WEST of the bay (x < westX, from the north shore down to the city edge at
+// BAY.wallZ), so the west suburbs continue into hills instead of ending at a drop into the open sea.
+export const NORTH = { x0: -2400, x1: 900, z0: -2120, z1: BAY.wallZ, shoreZ: -1290, westX: BAY.westX };
 /** Bay Bridge (cable-stayed, on the city's central avenue) and Harbor Arch Bridge (steel arch, west suburbs). */
 export const BRIDGES = [
   { x: 0, z0: -557, z1: -1335, width: 18, hMax: 24, style: 'cable', name: 'Bay Bridge' },
@@ -39,20 +41,35 @@ function fbm(x, z) { let v = 0, a = 0.5, f = 1; for (let i = 0; i < 5; i++) { v 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Natural ground height (before the road is cut in). */
+/** Distance inland from the bay (north shore line and west shore); negative inside the bay. */
+export function shoreDist(x, z) {
+  const dz = NORTH.shoreZ - z, dx = NORTH.westX - x;
+  return dz >= 0 && dx >= 0 ? Math.hypot(dx, dz) : Math.max(dz, dx);
+}
 function naturalHeight(x, z) {
-  const s = NORTH.shoreZ - z; // distance inland from the shore line
+  const s = shoreDist(x, z);
   const edge = Math.min(x - NORTH.x0, NORTH.x1 - x, z - NORTH.z0);
   const land = sstep(0, 160, edge);
   const beach = -3.5 + 5.5 * sstep(-10, 55, s);
   const hills = (fbm(x * 0.0032 + 11.3, z * 0.0032 - 4.1) - 0.32) * 150 * sstep(70, 420, s);
   const ridge = 32 * sstep(250, 700, s) * (0.6 + 0.4 * vnoise(x * 0.004, 7.7));
-  return Math.max(-8, beach + Math.max(0, hills) + ridge) * land + (-8) * (1 - land);
+  let h = Math.max(-8, beach + Math.max(0, hills) + ridge) * land + (-8) * (1 - land);
+  if (s > 0 && z > NORTH.shoreZ) {
+    // west of the bay: the land meets the flat suburbs at the city edge (ground level 0) and rises into hills
+    // further north; the airport's runway axis stays low for a longer stretch (take-off path)
+    const d = BAY.wallZ - z, cw = 1 - sstep(120, 260, Math.abs(x - RUNWAY.x));
+    const f = sstep(0, 220, d) * (1 - cw * (1 - sstep(380, 900, d)));
+    h = h * f;
+  }
+  return h;
 }
 /** Smoothed terrain along a north-south line (gentle grades). */
 function nsHeight(x, z) {
   let sum = 0, n = 0;
   for (let dz = -60; dz <= 60; dz += 10) { sum += naturalHeight(x, z + dz); n++; }
-  return Math.max(2.2, sum / n + 0.4);
+  // soft maximum with the minimum road level: no kink where the road leaves the flat coast and starts to climb
+  const v = sum / n + 0.4, k = 1.6;
+  return (v + 2.2 + Math.sqrt((v - 2.2) * (v - 2.2) + k * k)) / 2;
 }
 function ewRaw(x) {
   let sum = 0, n = 0;
@@ -123,10 +140,11 @@ function terrainMaterial(engine, tex) {
   patchMaterial(m, 'terrain', (sh) => {
     sh.uniforms.tRock = { value: tex.rock.map }; sh.uniforms.tSand = { value: tex.sand.map }; sh.uniforms.tForest = { value: tex.forest.map };
     sh.uniforms.tGrass2 = { value: tex.grass2.map };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec3 vTN;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec3 vTN; attribute float aSand; varying float vSand;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = aSand;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vTN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vTW; varying vec3 vTN; uniform sampler2D tRock, tSand, tForest, tGrass2;
+varying vec3 vTW; varying vec3 vTN; varying float vSand; uniform sampler2D tRock, tSand, tForest, tGrass2;
 float tN(vec2 p) { return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453); }
 float tVN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tN(i), tN(i + vec2(1, 0)), f.x), mix(tN(i + vec2(0, 1)), tN(i + vec2(1, 1)), f.x), f.y); }
@@ -148,7 +166,7 @@ float tRockW = 0.0;`)
   vec3 bw = pow(abs(n), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
   vec3 rock = 0.85 * texture2D(tRock, vTW.zy / 11.0).rgb * bw.x + texture2D(tRock, vTW.xz / 11.0).rgb * bw.y + texture2D(tRock, vTW.xy / 11.0).rgb * bw.z;
   vec3 col = mix(grass, forest, 0.62 * smoothstep(0.5, 0.66, patches) * smoothstep(6.0, 14.0, vTW.y));
-  col = mix(sand, col, smoothstep(1.2, 3.2, vTW.y + (patches - 0.5) * 1.5));
+  col = mix(col, sand, smoothstep(0.3, 0.7, vSand + (patches - 0.5) * 0.35));
   tRockW = smoothstep(0.8, 0.6, n.y + (patches - 0.5) * 0.12);
   rock = mix(vec3(dot(rock, vec3(0.3, 0.59, 0.11))), rock, 0.55) * 0.8; // grey cliff rock
   col = mix(col, rock, tRockW);
@@ -181,8 +199,42 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   geo.computeVertexNormals();
   // uv in metres for the normal map tangent frame (texture coordinates themselves come from world xz in the shader)
   const uv = geo.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 9, -pos.getZ(i) / 9);
-  const terrain = new THREE.Mesh(geo, terrainMaterial(engine, { grass, grass2, forest, rock, sand }));
-  terrain.receiveShadow = true; terrain.castShadow = true; group.add(terrain);
+  // beach sand only along the shore (not on the low, flat land next to the city)
+  const sandA = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) sandA[i] = 1 - sstep(26, 52, shoreDist(pos.getX(i), pos.getZ(i)));
+  geo.setAttribute('aSand', new THREE.BufferAttribute(sandA, 1));
+  // drawn in tiles (~550 m) so the camera and the shadow cascades only draw the parts they actually see;
+  // all tiles share the same vertex buffers, each has its own index list and bounding sphere
+  const tMat = terrainMaterial(engine, { grass, grass2, forest, rock, sand });
+  {
+    const T = 550, idx = geo.index.array, tiles = new Map();
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+      const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+      const key = Math.floor((cx - NORTH.x0) / T) + ',' + Math.floor((cz - NORTH.z0) / T);
+      let t = tiles.get(key); if (!t) tiles.set(key, (t = []));
+      t.push(a, b, c);
+    }
+    const v = new THREE.Vector3();
+    for (const list of tiles.values()) {
+      const g = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'uv', 'aSand']) g.setAttribute(k, geo.attributes[k]);
+      g.setIndex(list);
+      const box = new THREE.Box3(); for (const i of list) box.expandByPoint(v.fromBufferAttribute(pos, i));
+      g.boundingBox = box; g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, tMat); m.receiveShadow = true; m.castShadow = true; group.add(m);
+    }
+  }
+  {
+    // keep only quads that are not entirely deep under water (most of the bay lies inside the terrain's rectangle)
+    const src = geo.index.array, keep = [];
+    for (let i = 0; i < src.length; i += 3) {
+      const a = src[i], b = src[i + 1], c = src[i + 2];
+      if (pos.getY(a) < -7.5 && pos.getY(b) < -7.5 && pos.getY(c) < -7.5) continue;
+      keep.push(a, b, c);
+    }
+    geo.setIndex(keep);
+  }
   physics?.addStaticTrimesh(new Float32Array(pos.array), new Uint32Array(geo.index.array));
 
   // ---- road through the hills (asphalt strip following the road profile) with edge lines
@@ -190,10 +242,10 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   const lineMat = engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xe8e8e0, roughness: 0.6 }));
   const roadGeo = [], lineGeo = [];
   // a strip across road r from offset o0 to o1 (metres from the centre line), between positions a and b along it
-  const strip = (arr, r, o0, o1, a, b, dy, dash) => {
+  const strip = (arr, r, o0, o1, a, b, dy, dash, step = 5) => {
     const dir = Math.sign(b - a);
-    for (let u = a; dir * (b - u) > 0.01; u += dir * 5) {
-      const u2 = dir > 0 ? Math.min(b, u + 5) : Math.max(b, u - 5);
+    for (let u = a; dir * (b - u) > 0.01; u += dir * step) {
+      const u2 = dir > 0 ? Math.min(b, u + step) : Math.max(b, u - step);
       if (dash && Math.floor(Math.abs(u) / 6) % 2) continue;
       const y1 = roadAt(r, u) + dy, y2 = roadAt(r, u2) + dy;
       const P = (o, uu, y) => (r.dir === 'z' ? [r.c + o, y, uu] : [uu, y, r.c + o]);
@@ -206,7 +258,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   for (const r of ROADS) {
     const cut = r.dir === 'x' ? 7 : 0; // the ridge road stops at the edges of the north-south roads
     const a = r.dir === 'x' ? r.a + cut : r.a + 2, b = r.dir === 'x' ? r.b - cut : r.b;
-    strip(roadGeo, r, -7, 7, a, b, 0.02);
+    strip(roadGeo, r, -7, 7, a, b, 0.02, false, 2.5);
     strip(lineGeo, r, -0.12, 0.12, a, b, 0.04, true);
     strip(lineGeo, r, -6.6, -6.4, a, b, 0.04);
     strip(lineGeo, r, 6.4, 6.6, a, b, 0.04);
@@ -218,6 +270,9 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); return m;
   };
   mk(roadGeo, roadMat, 8); mk(lineGeo, lineMat, 1);
+  // the cars drive on the road strip itself (2.5 m segments of the exact road profile), not on the coarser
+  // 8 m terrain grid underneath, so crests and dips are smooth at any speed
+  if (physics) { const idx = new Uint32Array(roadGeo.length / 3); for (let i = 0; i < idx.length; i++) idx[i] = i; physics.addStaticTrimesh(new Float32Array(roadGeo), idx); }
 
   for (const b of BRIDGES) buildBridge(group, engine, physics, { concrete, asphalt, metal }, b);
 
@@ -225,10 +280,21 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   const r = rng(4242);
   const foliage = settings?.get('foliage') ?? 1;
   const slopeAt = (x, z) => { const e = 3; return Math.hypot(terrainHeight(x + e, z) - terrainHeight(x - e, z), terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e); };
+  // random point on land: the original hills at full density, the land west of the bay a little sparser;
+  // vegetation stops shortly beyond the west boundary wall (x = -1760)
+  const XV = -2000;
+  const landPoint = (margin) => {
+    for (;;) {
+      const x = XV + r() * (NORTH.x1 - 60 - XV), z = NORTH.z0 + 60 + r() * (BAY.wallZ - 30 - NORTH.z0 - 60);
+      if (shoreDist(x, z) < margin) continue;
+      if (!(x >= -1240 && z <= NORTH.shoreZ - 40) && r() > 0.45) continue;
+      return [x, z];
+    }
+  };
   const trees = [[], [], []];
-  const nTrees = Math.round(1700 * Math.min(1, foliage));
+  const nTrees = Math.round(2330 * Math.min(1, foliage));
   for (let i = 0, tries = 0; i < nTrees && tries < nTrees * 8; tries++) {
-    const x = NORTH.x0 + 60 + r() * (NORTH.x1 - NORTH.x0 - 120), z = NORTH.z0 + 60 + r() * (NORTH.shoreZ - 40 - NORTH.z0 - 60);
+    const [x, z] = landPoint(40);
     if (nearestRoad(x, z).d < 12 || (x > LOOKOUT.x0 - 8 && x < LOOKOUT.x1 + 8 && z > LOOKOUT.z0 - 8 && z < LOOKOUT.z1 + 8)) continue;
     const y = terrainHeight(x, z); if (y < 3.2 || slopeAt(x, z) > 0.55) continue;
     if (fbm(x * 0.006, z * 0.006) < 0.45 && r() > 0.12) continue; // forests in patches, meadows between
@@ -245,15 +311,21 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   const [cliff, rocks] = await Promise.all([assets.model('nature/coastal_cliff_04.glb'), assets.model('nature/coast_land_rocks_04.glb')]);
   const cliffs = [], stones = [];
   // the cliff scan faces +z (the bay): small random turns only
-  for (let x = NORTH.x0 + 80; x < NORTH.x1 - 80; x += 45 + r() * 35) {
+  for (let x = NORTH.westX + 60; x < NORTH.x1 - 80; x += 45 + r() * 35) {
     const sc = 1.3 + r() * 0.8;
     if (BRIDGES.some((b) => Math.abs(x - b.x) < 44 * sc + 26)) continue; // keep the bridge landings free
     const z = NORTH.shoreZ - 22 - r() * 18;
     cliffs.push({ x, y: Math.min(terrainHeight(x, z), 6) - 3, z, s: sc, rot: (r() - 0.5) * 0.6 });
   }
-  for (let i = 0; i < 160; i++) {
-    const x = NORTH.x0 + 80 + r() * (NORTH.x1 - NORTH.x0 - 160), z = NORTH.z0 + 80 + r() * (NORTH.shoreZ - NORTH.z0 - 80);
-    if (nearestRoad(x, z).d < 14 || (x > LOOKOUT.x0 - 10 && x < LOOKOUT.x1 + 10 && z > LOOKOUT.z0 - 10 && z < LOOKOUT.z1 + 10)) continue;
+  // west shore of the bay: the same cliffs turned to face east (+x), away from the city edge
+  for (let z = NORTH.shoreZ + 70; z < BAY.wallZ - 150; z += 45 + r() * 35) {
+    const sc = 1.3 + r() * 0.8, x = NORTH.westX - 22 - r() * 18;
+    cliffs.push({ x, y: Math.min(terrainHeight(x, z), 6) - 3, z, s: sc, rot: Math.PI / 2 + (r() - 0.5) * 0.6 });
+  }
+  for (let i = 0; i < 220; i++) {
+    const [x, z] = landPoint(0);
+    // scaled rocks reach up to ~9 m from their centre: keep them clear of the 14 m wide hill roads
+    if (nearestRoad(x, z).d < 20 || (x > LOOKOUT.x0 - 10 && x < LOOKOUT.x1 + 10 && z > LOOKOUT.z0 - 10 && z < LOOKOUT.z1 + 10)) continue;
     stones.push({ x, y: terrainHeight(x, z) - 0.35, z, s: 1.0 + r() * 1.6, sy: 1.6 + r() * 1.2, rot: r() * 6.28 });
   }
   instanceLods(group, engine, [cliff.scene], cliffs, [[0, 1600]], { radius: 20, shadowPad: 80 });
@@ -293,8 +365,8 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     }
   }
   const shrubs = [];
-  for (let i = 0, tries = 0; i < Math.round(700 * Math.min(1, foliage)) && tries < 6000; tries++) {
-    const x = NORTH.x0 + 60 + r() * (NORTH.x1 - NORTH.x0 - 120), z = NORTH.z0 + 60 + r() * (NORTH.shoreZ - 50 - NORTH.z0 - 60);
+  for (let i = 0, tries = 0; i < Math.round(960 * Math.min(1, foliage)) && tries < 8000; tries++) {
+    const [x, z] = landPoint(50);
     if (nearestRoad(x, z).d < 9 || (x > LOOKOUT.x0 - 4 && x < LOOKOUT.x1 + 4 && z > LOOKOUT.z0 - 4 && z < LOOKOUT.z1 + 4)) continue;
     const y = terrainHeight(x, z); if (y < 2.5 || slopeAt(x, z) > 0.6) continue;
     shrubs.push({ x, y: y - 0.1, z, scale: 0.8 + r() * 1.0, rot: r() * 6.28 }); i++;

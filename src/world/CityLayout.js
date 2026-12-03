@@ -14,7 +14,7 @@ export const CITY_MIN = -(N_ROADS - 1) / 2 * SPACING;  // -550
 export const CITY_MAX = (N_ROADS - 1) / 2 * SPACING;   //  550
 export const CITY_EDGE = CITY_MAX + ROAD_HALF + SIDEWALK; // 562.5
 export const BEACH = { promenadeEnd: 592, shoreX: 680, sandEnd: 820 };
-export const BAY = { wallZ: -572, waterY: -0.6 };
+export const BAY = { wallZ: -572, waterY: -0.6, westX: -1000 }; // westX: west shore (land beyond it)
 export const SEA_LEVEL = -0.6;
 export const WORLD_BOUNDS = { minX: -660, maxX: 900, minZ: -900, maxZ: 660 };
 
@@ -59,7 +59,7 @@ export class CityLayout {
   }
 
   districtAt(x, z) {
-    if (z < -1250) return 'North Hills';
+    if (z < -1250 || (z < BAY.wallZ && x < BAY.westX)) return 'North Hills';
     if (z < BAY.wallZ - 2 && Math.abs(x) < 14) return 'Bay Bridge';
     if (z < BAY.wallZ - 2 && Math.abs(x + 880) < 13) return 'Harbor Arch Bridge';
     if (x > -1460 && x < -1100 && z > -420 && z < 1720) return 'Airport';

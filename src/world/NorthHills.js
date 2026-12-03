@@ -520,17 +520,17 @@ function buildBridge(group, engine, physics, tex, B) {
       const brace = new THREE.Mesh(new THREE.BoxGeometry(b.x - a.x, 0.7, 0.7), steel); brace.position.set(B.x, a.y, a.z); brace.castShadow = true; group.add(brace);
     }
     // massive abutments where the arches meet the deck
-    for (const t of [t0, t1]) { const p = P(t); const ab = new THREE.Mesh(new THREE.BoxGeometry(W + 3, p.y + 12, 6), concrete); ab.position.set(B.x, (p.y - 13.6) / 2, p.z); ab.castShadow = true; ab.receiveShadow = true; group.add(ab); physics?.addStaticBox(B.x, (p.y - 13.6) / 2 - 0.5, p.z, (W + 3) / 2, (p.y + 12) / 2 - 0.5, 3); }
+    for (const t of [t0, t1]) { const p = P(t); const ab = new THREE.Mesh(uvMetres(new THREE.BoxGeometry(W + 3, p.y + 12, 6)), concrete); ab.position.set(B.x, (p.y - 13.6) / 2, p.z); ab.castShadow = true; ab.receiveShadow = true; group.add(ab); physics?.addStaticBox(B.x, (p.y - 13.6) / 2 - 0.5, p.z, (W + 3) / 2, (p.y + 12) / 2 - 0.5, 3); }
   }
   // two pylons (A-frames from the water to 95 m), cross beams, stay cables
   for (const p of pyl) {
     for (const s of [-1, 1]) {
-      const leg = new THREE.CylinderGeometry(1.5, 2.4, 105, 16); leg.translate(0, 105 / 2 - 10, 0);
+      const leg = uvMetres(new THREE.CylinderGeometry(1.5, 2.4, 105, 16)); leg.translate(0, 105 / 2 - 10, 0);
       const m = new THREE.Mesh(leg, concrete); m.position.set(B.x + s * (half + 2.6), 0, p.z); m.rotation.z = s * 0.045; m.castShadow = true; m.receiveShadow = true; group.add(m);
       physics?.addStaticCylinder(B.x + s * (half + 2.6), -10, p.z, 2.2, 105);
     }
     for (const sd of [-1, 1]) { const l = new THREE.Mesh(WARN_GEO, WARN_MAT); l.position.set(B.x + sd * (half + 2.6 - 95.6 * 0.045), 95.6, p.z); group.add(l); } // aviation warning lights
-    for (const h of [p.y - 2.2, 70, 93]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(W + 6.5 - (h > 60 ? (h - 60) * 0.1 : 0), 2.2, 2.2), concrete); beam.position.set(B.x, h, p.z); beam.castShadow = true; group.add(beam); }
+    for (const h of [p.y - 2.2, 70, 93]) { const beam = new THREE.Mesh(uvMetres(new THREE.BoxGeometry(W + 6.5 - (h > 60 ? (h - 60) * 0.1 : 0), 2.2, 2.2)), concrete); beam.position.set(B.x, h, p.z); beam.castShadow = true; group.add(beam); }
     // fan of stays to both sides along the deck
     for (const dir of [-1, 1]) for (let i = 1; i <= 11; i++) {
       const t = Math.min(1, Math.max(0, (B.z0 - p.z) / L + dir * i * 0.0215)), d = P(t);
@@ -546,11 +546,21 @@ function buildBridge(group, engine, physics, tex, B) {
   for (let d = 30; d < L - 20; d += 45) {
     const t = d / L, p = P(t); if (p.y < 4 || (B.style === 'cable' ? Math.abs(t - 0.27) < 0.04 || Math.abs(t - 0.73) < 0.04 : t > 0.28 && t < 0.72)) continue;
     for (const s of [-1, 1]) {
-      const h = p.y - 1.6 + 10, pier = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.3, h, 12), concrete);
+      const h = p.y - 1.6 + 10, pier = new THREE.Mesh(uvMetres(new THREE.CylinderGeometry(1.0, 1.3, h, 12)), concrete);
       pier.position.set(B.x + s * 5.5, p.y - 1.6 - h / 2, p.z); pier.castShadow = true; pier.receiveShadow = true; group.add(pier);
       physics?.addStaticCylinder(B.x + s * 5.5, -12, p.z, 1.2, p.y - 1.8 + 12);
     }
   }
+}
+/** Texture coordinates in metres (one photo tile = 4 m) for primitive boxes and cylinders. */
+function uvMetres(g, tile = 4) {
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, P = g.parameters;
+  for (let i = 0; i < uv.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
+    if (P.radiusTop !== undefined) uv.setXY(i, uv.getX(i) * Math.PI * 2 * Math.max(P.radiusTop, P.radiusBottom) / tile, y / tile);
+    else if (ax > 0.5) uv.setXY(i, z / tile, y / tile); else if (ay > 0.5) uv.setXY(i, x / tile, z / tile); else uv.setXY(i, x / tile, y / tile);
+  }
+  return g;
 }
 const WARN_GEO = new THREE.SphereGeometry(0.45, 10, 8);
 const WARN_MAT = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.15, 0.08) }); // bright enough for bloom at night

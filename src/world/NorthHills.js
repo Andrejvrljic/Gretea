@@ -167,6 +167,8 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     assets.pbr('metal_plate_02', { arm: false }),
   ]);
   const clone = (t, r) => { const c = t.clone(); c.repeat.set(r, r); c.needsUpdate = true; return c; };
+  // ground textures are seen at grazing angles: full anisotropic filtering where the GPU offers it (not on the 1K/mobile set)
+  if (assets.texDir !== 'tex1k') { const an = engine.renderer.capabilities.getMaxAnisotropy(); for (const t of [grass, grass2, forest, rock, sand, asphalt]) for (const m of [t.map, t.normalMap]) if (m) m.anisotropy = Math.min(16, an); }
 
   // ---- terrain mesh + collider
   const nx = Math.round((NORTH.x1 - NORTH.x0) / STEP), nz = Math.round((NORTH.z1 - NORTH.z0) / STEP);

@@ -445,7 +445,7 @@ function instanceLods(group, engine, scenes, placements, bands, opts) {
 // ---------------------------------------------------------------- bridge
 function buildBridge(group, engine, physics, tex, B) {
   const W = B.width, half = W / 2, seg = 5, L = B.z0 - B.z1;
-  const concrete = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: tex.concrete.map, normalMap: tex.concrete.normalMap, roughness: 0.85 }));
+  const concrete = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: tex.concrete.map, normalMap: tex.concrete.normalMap, color: new THREE.Color(0.86, 0.89, 0.92), roughness: 0.85 })); // cool grey: tones down the warm stains of the photo
   const asphalt = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: tex.asphalt.map, normalMap: tex.asphalt.normalMap, roughness: 0.9 }));
   const steel = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: tex.metal.map, color: 0xd8dde2, roughness: 0.35, metalness: 0.85 }));
   const lineMat = engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xeeeee6, roughness: 0.6 }));

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial, rng } from '../core/utils.js';
 import { CulledInstances } from './Culling.js';
+import { instanceModel } from './Vegetation.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { SEA_LEVEL, BAY } from './CityLayout.js';
 
@@ -150,7 +151,7 @@ normal = normalize(mix(normal, nonPerturbedNormal, tRockW * 0.6));`);
 }
 
 // ---------------------------------------------------------------- build
-export async function buildNorthHills(engine, physics, assets, settings) {
+export async function buildNorthHills(engine, physics, assets, settings, city = null) {
   const group = new THREE.Group(); group.name = 'north-hills';
   const [grass, grass2, forest, rock, sand, concrete, asphalt, metal] = await Promise.all([
     assets.pbr('leafy_grass', { arm: false }), assets.pbr('aerial_grass_rock', { arm: false }), assets.pbr('forest_ground_04', { arm: false }), assets.pbr('rock_face_03', { arm: false }),
@@ -264,8 +265,63 @@ export async function buildNorthHills(engine, physics, assets, settings) {
     for (const list of trees) for (const p of list) physics.addStaticCylinder(p.x, p.y, p.z, 0.16 * p.s, 3 * p.s);
     physics.flushStatic();
   }
+  // ---- street lamps on the bridges and along the hill roads (glow at night like the city's lamps), shrubs on the meadows
+  const lamps = [];
+  for (const b of BRIDGES) {
+    const L = b.z0 - b.z1;
+    for (let d = 15; d < L - 5; d += 32) { const t = d / L, y = deckY(t, b) + 0.2, z = b.z0 - d; for (const s of [-1, 1]) lamps.push({ x: b.x + s * (b.width / 2 - 0.7), y, z, rot: 0 }); }
+  }
+  for (const rd of ROADS) {
+    const dir = Math.sign(rd.b - rd.a);
+    for (let u = rd.a + dir * 20, k = 0; dir * (rd.b - u) > 10; u += dir * 42, k++) {
+      const o = (k % 2 ? 1 : -1) * 8.6, y = roadAt(rd, u);
+      lamps.push(rd.dir === 'z' ? { x: rd.c + o, y: terrainHeight(rd.c + o, u), z: u, rot: 0 } : { x: u, y: terrainHeight(u, rd.c + o), z: rd.c + o, rot: 0 });
+      if (Math.abs(lamps[lamps.length - 1].y - y) > 2) lamps.pop();
+    }
+  }
+  const shrubs = [];
+  for (let i = 0, tries = 0; i < Math.round(700 * Math.min(1, foliage)) && tries < 6000; tries++) {
+    const x = NORTH.x0 + 60 + r() * (NORTH.x1 - NORTH.x0 - 120), z = NORTH.z0 + 60 + r() * (NORTH.shoreZ - 50 - NORTH.z0 - 60);
+    if (nearestRoad(x, z).d < 9) continue;
+    const y = terrainHeight(x, z); if (y < 2.5 || slopeAt(x, z) > 0.6) continue;
+    shrubs.push({ x, y: y - 0.1, z, scale: 0.8 + r() * 1.0, rot: r() * 6.28 }); i++;
+  }
+  const [lampM, shrubM] = await Promise.all([assets.model('props/street_lamp_01.glb'), assets.model('props/shrub_02.glb')]);
+  group.add(instanceModel(lampM, lamps, engine, { cast: true, maxDist: 450 }));
+  group.add(instanceModel(shrubM, shrubs, engine, { alphaFix: true, cast: false, maxDist: 260 }));
+  if (physics) for (const p of lamps) physics.addStaticCylinder(p.x, p.y, p.z, 0.15, 3.8);
+  if (city?.lampGlowMat) {
+    const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 10, 8), city.lampGlowMat, lamps.length), m = new THREE.Matrix4();
+    lamps.forEach((p, i) => im.setMatrixAt(i, m.makeTranslation(p.x, p.y + 3.42, p.z)));
+    im.computeBoundingSphere(); group.add(im);
+  }
+  // warm light pools on the road under each lamp at night (same material as the city's, tilted with the road)
+  const poolMat = city?.streetLights?.poolMat;
+  if (poolMat) {
+    const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+    const pools = new THREE.InstancedMesh(g, poolMat, lamps.length), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    lamps.forEach((p, i) => {
+      const ridge = Math.abs(p.z - RIDGE_Z) < 12 && Math.abs(p.x - nearestRoadC(p)) < 0.01;
+      const cx = ridge ? p.x : p.x - Math.sign(p.x - nearestRoadC(p)) * 2.2, cz = ridge ? p.z - Math.sign(p.z - RIDGE_Z) * 2.2 : p.z;
+      const hx = surfaceAt(cx + 2, cz) - surfaceAt(cx - 2, cz), hz = surfaceAt(cx, cz + 2) - surfaceAt(cx, cz - 2);
+      q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-hx / 4, 1, -hz / 4).normalize());
+      pools.setMatrixAt(i, m.compose(new THREE.Vector3(cx, surfaceAt(cx, cz) + 0.06, cz), q, new THREE.Vector3(11, 1, 11)));
+    });
+    pools.renderOrder = 2; pools.receiveShadow = false; pools.computeBoundingSphere(); group.add(pools);
+  }
   engine.scene.add(group);
   return group;
+}
+
+/** Driving surface (bridge deck or terrain) at x/z. */
+function surfaceAt(x, z) {
+  for (const b of BRIDGES) if (Math.abs(x - b.x) < b.width / 2 + 1 && z <= b.z0 && z >= b.z1) return deckY((b.z0 - z) / (b.z0 - b.z1), b);
+  return terrainHeight(x, z);
+}
+function nearestRoadC(p) {
+  for (const b of BRIDGES) if (Math.abs(p.x - b.x) < 12) return b.x;
+  for (const r of ROADS) if (r.dir === 'z' && Math.abs(p.x - r.c) < 12) return r.c;
+  return p.x; // ridge road: lamps stand north/south of it, pools stay under the lamp
 }
 
 /** Low-poly copy of a scan (positions only) for collisions. */

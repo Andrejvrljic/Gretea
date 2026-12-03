@@ -63,7 +63,7 @@ export function createStreetLights(layout, engine) {
   }
   for (const im of [pole, arm, head, lens, pools]) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); group.add(im); }
   return {
-    group, lights, colliders,
+    group, lights, colliders, poolMat,
     setNight(f) {
       lensMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.4 + f * 6);
       poolMat.opacity = f * 0.32; pools.visible = f > 0.02;

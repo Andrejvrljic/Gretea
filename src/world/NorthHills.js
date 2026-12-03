@@ -508,6 +508,7 @@ function buildBridge(group, engine, physics, tex, B) {
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, archR, 10, false), steel); tube.castShadow = true; tube.receiveShadow = true; group.add(tube);
       for (let i = 1; i < 24; i++) { const u = i / 24, a = archPt(s, u), d = P(t0 + (t1 - t0) * u); cables.push([new THREE.Vector3(a.x, d.y - 0.3, d.z), new THREE.Vector3(a.x, a.y - archR, a.z)]); }
     }
+    for (const sd of [-1, 1]) { const a = archPt(sd, 0.5), l = new THREE.Mesh(WARN_GEO, WARN_MAT); l.position.set(a.x, a.y + archR + 0.2, a.z); group.add(l); }
     // wind bracing between the arches near the crown
     for (let i = 7; i <= 17; i += 2) {
       const a = archPt(-1, i / 24), b = archPt(1, i / 24);
@@ -524,6 +525,7 @@ function buildBridge(group, engine, physics, tex, B) {
       const m = new THREE.Mesh(leg, concrete); m.position.set(B.x + s * (half + 2.6), 0, p.z); m.rotation.z = s * 0.045; m.castShadow = true; m.receiveShadow = true; group.add(m);
       physics?.addStaticCylinder(B.x + s * (half + 2.6), -10, p.z, 2.2, 105);
     }
+    for (const sd of [-1, 1]) { const l = new THREE.Mesh(WARN_GEO, WARN_MAT); l.position.set(B.x + sd * (half + 2.6 - 95.6 * 0.045), 95.6, p.z); group.add(l); } // aviation warning lights
     for (const h of [p.y - 2.2, 70, 93]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(W + 6.5 - (h > 60 ? (h - 60) * 0.1 : 0), 2.2, 2.2), concrete); beam.position.set(B.x, h, p.z); beam.castShadow = true; group.add(beam); }
     // fan of stays to both sides along the deck
     for (const dir of [-1, 1]) for (let i = 1; i <= 11; i++) {
@@ -546,6 +548,9 @@ function buildBridge(group, engine, physics, tex, B) {
     }
   }
 }
+const WARN_GEO = new THREE.SphereGeometry(0.45, 10, 8);
+const WARN_MAT = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.15, 0.08) }); // bright enough for bloom at night
+
 /** Thin rail box between two deck points (side faces only, enough for a rail). */
 function quadBox(arr, x, p0, p1, h, r) {
   const q = (a, b, c, d) => arr.push(...a, ...b, ...c, ...a, ...c, ...d);

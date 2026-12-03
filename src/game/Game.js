@@ -18,6 +18,7 @@ import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
 import { Airplane } from '../entities/Airplane.js';
 import { buildAirport } from '../world/Airport.js';
+import { buildNorthHills } from '../world/NorthHills.js';
 import { AnimState } from '../entities/Characters.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
@@ -64,6 +65,8 @@ export class Game {
     this.city = new City(this.engine, this.assets, this.physics, this.settings);
     await this.city.build((s) => L.set(null ?? 0.3, 'Baue Port Solana: ' + s + ' …'));
     this.airport = buildAirport(this.engine, this.physics);
+    L.set(0.5, 'Baue Nordhügel & Bay Bridge …');
+    this.north = await buildNorthHills(this.engine, this.physics, this.assets, this.settings);
     L.set(0.55, 'Lade Figuren & Animationen …');
     this.characters = new CharacterLibrary(this.assets, this.engine);
     await this.characters.load();

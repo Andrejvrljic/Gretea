@@ -1,8 +1,9 @@
 import { N_ROADS, ROAD_HALF, CITY_MIN, CITY_MAX, BEACH, BAY, roadPos } from '../world/CityLayout.js';
 import { RUNWAY } from '../world/Airport.js';
+import { NORTH, BRIDGES, ROADS, terrainHeight } from '../world/NorthHills.js';
 
-// covers the whole drivable world incl. the western and southern suburbs (square: 2700 m)
-const WORLD = { x0: -1800, x1: 900, z0: -900, z1: 1800 };
+// covers the whole drivable world incl. the suburbs, the airport and the North Hills (square: 4000 m)
+const WORLD = { x0: -2000, x1: 2000, z0: -2200, z1: 1800 };
 const RES = (/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1) ? 1536 : 2560; // smaller on tablets/phones (memory)
 
 /** Pre-rendered city map with a rotating radar and a full-screen map. */
@@ -28,6 +29,20 @@ export class Minimap {
     let [a, b] = this.w2m(-3000, BAY.wallZ); g.fillRect(0, b, this.w2m(BEACH.promenadeEnd, 0)[0], RES);
     // beach
     g.fillStyle = '#c9b48a'; [a, b] = this.w2m(BEACH.promenadeEnd, -1400); g.fillRect(a, 0, (680 - BEACH.promenadeEnd) * s, RES);
+    // North Hills (shaded by height) and the Bay Bridge with the hill road
+    for (let x = NORTH.x0; x < NORTH.x1; x += 10) for (let z = NORTH.z0; z < NORTH.z1; z += 10) {
+      const h = terrainHeight(x + 5, z + 5); if (h < 0) continue;
+      const k = Math.min(1, h / 90); g.fillStyle = h < 2.5 ? '#b9a67d' : `rgb(${44 + k * 40 | 0},${62 + k * 40 | 0},${42 + k * 22 | 0})`;
+      const [mx, mz] = this.w2m(x, z); g.fillRect(mx, mz, 10 * s + 0.6, 10 * s + 0.6);
+    }
+    g.fillStyle = '#9aa3ad';
+    for (const r of ROADS) {
+      const lo = Math.min(r.a, r.b) - 7, len = Math.abs(r.b - r.a) + 14;
+      const [x, z] = r.dir === 'z' ? this.w2m(r.c - 7, lo) : this.w2m(lo, r.c - 7);
+      if (r.dir === 'z') g.fillRect(x, z, 14 * s, len * s); else g.fillRect(x, z, len * s, 14 * s);
+    }
+    g.fillStyle = '#dfe4ea';
+    for (const b of BRIDGES) { const [bx, bz] = this.w2m(b.x - b.width / 2, b.z1); g.fillRect(bx, bz, b.width * s, (b.z0 - b.z1) * s); }
     // suburb streets (continuation of the city grid to the west and south)
     g.fillStyle = '#7d858e';
     for (let k = -11; k <= 22; k++) {
@@ -63,7 +78,7 @@ export class Minimap {
 
   draw(px, pz, heading, camYaw, zoom = 1, gpsPath = null) {
     const c = this.ctx, W = this.canvas.width;
-    const scale = 1.23 * zoom; // map px per screen px (same metres on screen as before the map grew)
+    const scale = 1.297 * zoom * RES / (WORLD.x1 - WORLD.x0); // map px per screen px (1.3 m per screen px, as before)
     c.save();
     c.fillStyle = '#163345'; c.fillRect(0, 0, W, W);
     c.translate(W / 2, W / 2);

@@ -86,9 +86,11 @@ export class City {
 
     onStep('Stadtmobiliar');
     const fp = streetFurniturePlacements(layout, 11);
+    // keep the bridge approach (x = 0, north of the city) free
+    for (const k in fp) if (Array.isArray(fp[k])) fp[k] = fp[k].filter((p) => !(Math.abs(p.x) < 13 && p.z < -556));
     // beach promenade lamps
     for (let z = BAY.wallZ + 20; z < 1200; z += 26) fp.parkLamp.push({ x: BEACH.promenadeEnd - 4, z, y: CURB_H, rot: 0 });
-    for (let x = -540; x < 580; x += 24) fp.parkLamp.push({ x, z: BAY.wallZ + 4, y: CURB_H, rot: 0 });
+    for (let x = -540; x < 580; x += 24) if (Math.abs(x) > 13) fp.parkLamp.push({ x, z: BAY.wallZ + 4, y: CURB_H, rot: 0 });
     const models = await Promise.all([
       assets.model('props/fire_hydrant.glb'), assets.model('props/metal_trash_can.glb'), assets.model('props/painted_wooden_bench.glb'),
       assets.model('props/modular_street_seating.glb'), assets.model('props/planter_box_01.glb'), assets.model('props/concrete_road_barrier.glb'),
@@ -123,8 +125,9 @@ export class City {
       // west and south: at the far end of the suburbs, so the outer towns can be driven into
       physics.addStaticBox(-1760, 20, 0, 2, 40, 1800);
       physics.addStaticBox(0, 20, 1760, 1800, 40, 2);
-      physics.addStaticBox(1000, 20, 0, 2, 40, 1500);
-      physics.addStaticBox(0, 20, -1000, 1800, 40, 2);
+      // east and north: behind the beach and behind the North Hills (across the Bay Bridge)
+      physics.addStaticBox(1000, 20, -200, 2, 60, 1960);
+      physics.addStaticBox(0, 20, -2140, 1800, 60, 2);
     }
     return this;
   }
@@ -151,7 +154,7 @@ export class City {
     // sand palms (clusters near the promenade)
     for (let i = 0; i < 60; i++) out.push({ x: BEACH.promenadeEnd + 4 + r() * 30, z: -500 + r() * 1700, scale: 0.8 + r() * 0.5, rot: r() * 6.28, y: 0.05 });
     // bay promenade
-    for (let x = -540; x < 560; x += 18 + r() * 6) out.push({ x, z: BAY.wallZ + 6 + r(), scale: 0.9 + r() * 0.3, rot: r() * 6.28, y: CURB_H });
+    for (let x = -540; x < 560; x += 18 + r() * 6) { const z = BAY.wallZ + 6 + r(); if (Math.abs(x) > 14) out.push({ x, z, scale: 0.9 + r() * 0.3, rot: r() * 6.28, y: CURB_H }); }
     for (const b of L.blocks) {
       const lx0 = b.x0 + SIDEWALK, lx1 = b.x1 - SIDEWALK, lz0 = b.z0 + SIDEWALK, lz1 = b.z1 - SIDEWALK;
       // sidewalk rows on avenues (east-west avenues every other road + all beachfront blocks)

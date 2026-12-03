@@ -6,6 +6,8 @@
 - **Texturen:** asphalt_02, concrete_pavement, leafy_grass, aerial_beach_01, beige_wall_001, concrete_wall_008, concrete_tile_facade, clean_asphalt,
   red_brick_03, white_plaster_02, clay_roof_tiles_02, gravel_concrete_03, corrugated_iron_02, granite_tile (Gebäude), metal_plate_02 (Felgen, Kennzeichen), brown_leather (Sofa)
 - **Modell old_tyre** (gescannter Reifen) für alle Verkehrsautos
+- **Nordhügel & Brücken:** Texturen aerial_grass_rock, forest_ground_04, rock_face_03, coast_sand_rocks_02 (Gelände), concrete_wall_003 (Brückenpfeiler),
+  Modelle island_tree_01, island_tree_02, tree_small_02 (Bäume, Blätter mit Original-Alphamaske), coastal_cliff_04 (Küstenklippen), coast_land_rocks_04 (Felsen)
 - **Modelle:** street_lamp_01, fire_hydrant, metal_trash_can, painted_wooden_bench, modular_street_seating, planter_box_01,
   concrete_road_barrier, wooden_crate_01, Barrel_01, CoffeeCart_01, shrub_02
 

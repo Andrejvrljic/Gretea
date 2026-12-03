@@ -18,10 +18,13 @@ export function waveHeight(x, z, t) {
   }
   return SEA_LEVEL + h * shoreDamp(x, z);
 }
+/** The bay between the city and the North Hills is sheltered: smaller waves than on the open sea. */
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function bayCalm(x, z) { return 1 - 0.6 * ss(-1150, -900, x) * (z < BAY.wallZ ? 1 : 0) * ss(-1340, -1300, z); }
 function shoreDamp(x, z) {
   const de = (x - BEACH.shoreX) / 120, dn = (BAY.wallZ - z) / 60;
   const d = Math.max(Math.min(de, 1), Math.min(dn, 1));
-  return Math.max(0.12, Math.min(1, d));
+  return Math.max(0.12, Math.min(1, d)) * bayCalm(x, z);
 }
 
 export async function createOcean(assets, engine) {
@@ -54,7 +57,7 @@ vec3 gerstner(vec4 w, vec3 p, inout vec3 tangent, inout vec3 binormal, float dam
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 vec3 wp0 = (modelMatrix * vec4(position, 1.0)).xyz;
 float de = (wp0.x - shoreX) / 120.0, dn = (wallZ - wp0.z) / 60.0;
-float damp = clamp(max(min(de, 1.0), min(dn, 1.0)), 0.12, 1.0);
+float damp = clamp(max(min(de, 1.0), min(dn, 1.0)), 0.12, 1.0) * (1.0 - 0.6 * smoothstep(-1150.0, -900.0, wp0.x) * step(wp0.z, wallZ) * smoothstep(-1340.0, -1300.0, wp0.z));
 vec3 tng = vec3(1.0, 0.0, 0.0), bin = vec3(0.0, 0.0, 1.0); vec3 disp = vec3(0.0);
 for (int i = 0; i < 4; i++) disp += gerstner(waves[i], wp0, tng, bin, damp);
 vCrest = disp.y;

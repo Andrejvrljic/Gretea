@@ -28,7 +28,7 @@ export class Minimap {
     g.fillStyle = '#2c3b2a';
     let [a, b] = this.w2m(-3000, BAY.wallZ); g.fillRect(0, b, this.w2m(BEACH.promenadeEnd, 0)[0], RES);
     // beach
-    g.fillStyle = '#c9b48a'; [a, b] = this.w2m(BEACH.promenadeEnd, -1400); g.fillRect(a, 0, (680 - BEACH.promenadeEnd) * s, RES);
+    g.fillStyle = '#c9b48a'; [a, b] = this.w2m(BEACH.promenadeEnd, -1400); g.fillRect(a, b, (680 - BEACH.promenadeEnd) * s, RES - b);
     // North Hills (shaded by height) and the Bay Bridge with the hill road
     for (let x = NORTH.x0; x < NORTH.x1; x += 10) for (let z = NORTH.z0; z < NORTH.z1; z += 10) {
       const h = terrainHeight(x + 5, z + 5); if (h < 0) continue;
@@ -121,7 +121,7 @@ export class Minimap {
   drawFull(target, px, pz, heading) {
     const c = target.getContext('2d'); const W = target.width, H = target.height;
     c.fillStyle = '#163345'; c.fillRect(0, 0, W, H);
-    const s = Math.min(W, H) / RES * 1.25;
+    const s = Math.min(W, H) / RES * 1.05; // whole world incl. the North Hills
     const ox = (W - RES * s) / 2, oy = (H - RES * s) / 2;
     c.drawImage(this.base, ox, oy, RES * s, RES * s);
     const toS = (x, z) => { const [mx, mz] = this.w2m(x, z); return [ox + mx * s, oy + mz * s]; };
@@ -132,6 +132,8 @@ export class Minimap {
     c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 15px Inter'; c.textAlign = 'center';
     const lbl = (t, wx, wz) => { const [lx, ly] = toS(wx, wz); c.fillText(t, lx, ly); };
     lbl('DOWNTOWN', 0, -380); lbl('OCEAN DRIVE', 560, 0); lbl('SOLANA BEACH', 640, 300); lbl('LITTLE PALMS', -250, 420); lbl('MIDTOWN', 150, 80); lbl('PORT DISTRICT', -440, -440); lbl('BAYSIDE', -100, -640);
+    lbl('NORTH HILLS', -420, -1640); lbl('AIRPORT', -1300, 650); lbl('LOOKOUT', 0, -2030);
+    c.font = '700 12px Inter'; c.textAlign = 'left'; lbl('BAY BRIDGE', 22, -950); lbl('HARBOR ARCH', -858, -950);
     c.textAlign = 'left';
   }
 }

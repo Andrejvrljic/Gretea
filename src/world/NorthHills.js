@@ -21,7 +21,7 @@ export const BRIDGE = BRIDGES[0];
 /** Hill roads: two from the bridges to the north and a ridge road connecting them. */
 const RIDGE_Z = -1880;
 export const ROADS = [
-  { dir: 'z', c: 0, a: BRIDGES[0].z1, b: NORTH.z0 + 120 },
+  { dir: 'z', c: 0, a: BRIDGES[0].z1, b: NORTH.z0 + 172 },
   { dir: 'z', c: -880, a: BRIDGES[1].z1, b: RIDGE_Z - 7 },
   { dir: 'x', c: RIDGE_Z, a: -880, b: 0 },
 ];
@@ -92,11 +92,18 @@ function nearestRoad(x, z) {
   }
   return { d: best, y };
 }
+/** Lookout with parking at the end of the hill road (view over the open sea). */
+export const LOOKOUT = { x0: -22, x1: 22, z0: -1986, z1: -1950 };
+let _lookY = null;
+const lookoutY = () => (_lookY ??= roadAt(ROADS[0], ROADS[0].b));
 export function terrainHeight(x, z) {
   const h = naturalHeight(x, z);
   if (z > NORTH.shoreZ - 40) return h;
   const { d, y } = nearestRoad(x, z);
-  return d > 38 ? h : h + (y - 0.15 - h) * (1 - sstep(8, 38, d));
+  let out = d > 38 ? h : h + (y - 0.04 - h) * (1 - sstep(8, 38, d)); // collider just under the asphalt strip
+  const dl = Math.hypot(Math.max(LOOKOUT.x0 - x, 0, x - LOOKOUT.x1), Math.max(LOOKOUT.z0 - z, 0, z - LOOKOUT.z1));
+  if (dl < 30) out += (lookoutY() - 0.04 - out) * (1 - sstep(2, 30, dl));
+  return out;
 }
 
 // ---------------------------------------------------------------- bridge deck profile
@@ -218,7 +225,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   const nTrees = Math.round(1700 * Math.min(1, foliage));
   for (let i = 0, tries = 0; i < nTrees && tries < nTrees * 8; tries++) {
     const x = NORTH.x0 + 60 + r() * (NORTH.x1 - NORTH.x0 - 120), z = NORTH.z0 + 60 + r() * (NORTH.shoreZ - 40 - NORTH.z0 - 60);
-    if (nearestRoad(x, z).d < 12) continue;
+    if (nearestRoad(x, z).d < 12 || (x > LOOKOUT.x0 - 8 && x < LOOKOUT.x1 + 8 && z > LOOKOUT.z0 - 8 && z < LOOKOUT.z1 + 8)) continue;
     const y = terrainHeight(x, z); if (y < 3.2 || slopeAt(x, z) > 0.55) continue;
     if (fbm(x * 0.006, z * 0.006) < 0.45 && r() > 0.12) continue; // forests in patches, meadows between
     const k = Math.floor(r() * 3); trees[k].push({ x, y: y - 0.2, z, s: (k === 1 ? 2.2 : 1.8) + r() * 1.1, rot: r() * 6.28 });
@@ -242,7 +249,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   }
   for (let i = 0; i < 160; i++) {
     const x = NORTH.x0 + 80 + r() * (NORTH.x1 - NORTH.x0 - 160), z = NORTH.z0 + 80 + r() * (NORTH.shoreZ - NORTH.z0 - 80);
-    if (nearestRoad(x, z).d < 14) continue;
+    if (nearestRoad(x, z).d < 14 || (x > LOOKOUT.x0 - 10 && x < LOOKOUT.x1 + 10 && z > LOOKOUT.z0 - 10 && z < LOOKOUT.z1 + 10)) continue;
     stones.push({ x, y: terrainHeight(x, z) - 0.35, z, s: 1.0 + r() * 1.6, sy: 1.6 + r() * 1.2, rot: r() * 6.28 });
   }
   instanceLods(group, engine, [cliff.scene], cliffs, [[0, 1600]], { radius: 20, shadowPad: 80 });
@@ -284,7 +291,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   const shrubs = [];
   for (let i = 0, tries = 0; i < Math.round(700 * Math.min(1, foliage)) && tries < 6000; tries++) {
     const x = NORTH.x0 + 60 + r() * (NORTH.x1 - NORTH.x0 - 120), z = NORTH.z0 + 60 + r() * (NORTH.shoreZ - 50 - NORTH.z0 - 60);
-    if (nearestRoad(x, z).d < 9) continue;
+    if (nearestRoad(x, z).d < 9 || (x > LOOKOUT.x0 - 4 && x < LOOKOUT.x1 + 4 && z > LOOKOUT.z0 - 4 && z < LOOKOUT.z1 + 4)) continue;
     const y = terrainHeight(x, z); if (y < 2.5 || slopeAt(x, z) > 0.6) continue;
     shrubs.push({ x, y: y - 0.1, z, scale: 0.8 + r() * 1.0, rot: r() * 6.28 }); i++;
   }
@@ -310,6 +317,28 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
       pools.setMatrixAt(i, m.compose(new THREE.Vector3(cx, surfaceAt(cx, cz) + 0.06, cz), q, new THREE.Vector3(11, 1, 11)));
     });
     pools.renderOrder = 2; pools.receiveShadow = false; pools.computeBoundingSphere(); group.add(pools);
+  }
+  // ---- lookout: paved parking area, railing towards the sea, benches and lamps
+  {
+    const L = LOOKOUT, y = lookoutY() + 0.03;
+    const pave = new THREE.PlaneGeometry(L.x1 - L.x0, L.z1 - L.z0); pave.rotateX(-Math.PI / 2);
+    const uvp = pave.attributes.uv; for (let i = 0; i < uvp.count; i++) uvp.setXY(i, uvp.getX(i) * (L.x1 - L.x0) / 8, uvp.getY(i) * (L.z1 - L.z0) / 8);
+    const pm = new THREE.Mesh(pave, roadMat); pm.position.set((L.x0 + L.x1) / 2, y, (L.z0 + L.z1) / 2); pm.receiveShadow = true; group.add(pm);
+    const marks = [];
+    for (let x = L.x0 + 3; x <= L.x1 - 3; x += 3) { if (Math.abs(x) < 8) continue; marks.push(x - 0.06, y + 0.02, L.z1 - 1, x + 0.06, y + 0.02, L.z1 - 1, x + 0.06, y + 0.02, L.z1 - 6, x - 0.06, y + 0.02, L.z1 - 1, x + 0.06, y + 0.02, L.z1 - 6, x - 0.06, y + 0.02, L.z1 - 6); }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(marks, 3)); mg.computeVertexNormals();
+    group.add(new THREE.Mesh(mg, lineMat));
+    // railing along the sea side (posts + two rails), with a collider
+    const steel = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: metal.map, color: 0xd8dde2, roughness: 0.35, metalness: 0.85 }));
+    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 1.1, 0.1), steel, 40), m4 = new THREE.Matrix4(); let n = 0;
+    for (let x = L.x0 + 0.5; x <= L.x1 - 0.5; x += 2) posts.setMatrixAt(n++, m4.makeTranslation(x, y + 0.55, L.z0 + 0.4));
+    posts.count = n; posts.castShadow = true; group.add(posts);
+    for (const h of [0.6, 1.08]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(L.x1 - L.x0 - 1, 0.06, 0.06), steel); rail.position.set((L.x0 + L.x1) / 2, y + h, L.z0 + 0.4); rail.castShadow = true; group.add(rail); }
+    physics?.addStaticBox((L.x0 + L.x1) / 2, y + 0.6, L.z0 + 0.4, (L.x1 - L.x0) / 2, 0.65, 0.15);
+    const bench = await assets.model('props/painted_wooden_bench.glb');
+    const benches = [-14, -6, 6, 14].map((x) => ({ x, y, z: L.z0 + 2.2, rot: Math.PI, scale: 1 }));
+    group.add(instanceModel(bench, benches, engine, { cast: true, maxDist: 250 }));
+    if (physics) for (const b of benches) physics.addStaticBox(b.x, y + 0.25, b.z, 0.9, 0.25, 0.3);
   }
   if (city) await plantCityTrees(group, engine, physics, assets, city, foliage);
   engine.scene.add(group);
@@ -486,7 +515,7 @@ function buildBridge(group, engine, physics, tex, B) {
       const brace = new THREE.Mesh(new THREE.BoxGeometry(b.x - a.x, 0.7, 0.7), steel); brace.position.set(B.x, a.y, a.z); brace.castShadow = true; group.add(brace);
     }
     // massive abutments where the arches meet the deck
-    for (const t of [t0, t1]) { const p = P(t); const ab = new THREE.Mesh(new THREE.BoxGeometry(W + 3, p.y + 12, 6), concrete); ab.position.set(B.x, (p.y - 13.6) / 2, p.z); ab.castShadow = true; ab.receiveShadow = true; group.add(ab); }
+    for (const t of [t0, t1]) { const p = P(t); const ab = new THREE.Mesh(new THREE.BoxGeometry(W + 3, p.y + 12, 6), concrete); ab.position.set(B.x, (p.y - 13.6) / 2, p.z); ab.castShadow = true; ab.receiveShadow = true; group.add(ab); physics?.addStaticBox(B.x, (p.y - 13.6) / 2 - 0.5, p.z, (W + 3) / 2, (p.y + 12) / 2 - 0.5, 3); }
   }
   // two pylons (A-frames from the water to 95 m), cross beams, stay cables
   for (const p of pyl) {
@@ -513,6 +542,7 @@ function buildBridge(group, engine, physics, tex, B) {
     for (const s of [-1, 1]) {
       const h = p.y - 1.6 + 10, pier = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.3, h, 12), concrete);
       pier.position.set(B.x + s * 5.5, p.y - 1.6 - h / 2, p.z); pier.castShadow = true; pier.receiveShadow = true; group.add(pier);
+      physics?.addStaticCylinder(B.x + s * 5.5, -12, p.z, 1.2, p.y - 1.8 + 12);
     }
   }
 }

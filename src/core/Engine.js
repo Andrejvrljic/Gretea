@@ -18,8 +18,8 @@ installAtmosphere();
  */
 const FinishShader = {
   uniforms: {
-    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.28 }, grain: { value: 0.035 },
-    aberration: { value: 0.0012 }, speedBlur: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) }, sharpen: { value: 0.25 },
+    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.28 }, grain: { value: 0.02 },
+    aberration: { value: 0.0007 }, speedBlur: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) }, sharpen: { value: 0.25 },
     flash: { value: 0 }, flashColor: { value: new THREE.Color(1, 0, 0) }, wasted: { value: 0 },
     exposure: { value: 1 }, saturation: { value: 1.12 }, contrast: { value: 1.06 },
     lift: { value: new THREE.Vector3(0.0, 0.0, 0.004) }, gain: { value: new THREE.Vector3(1.03, 1.0, 0.97) }, nightTint: { value: 0 },
@@ -78,11 +78,54 @@ const FinishShader = {
     }`,
 };
 
+/**
+ * Upscaler (in the spirit of AMD FSR 1): the 3D scene is rendered at the internal resolution as before, but the
+ * final image is reconstructed at the screen's full native resolution instead of letting the browser stretch it
+ * bilinearly. Catmull-Rom bicubic reconstruction + contrast-adaptive sharpening (CAS), clamped to the local
+ * min/max so edges get crisp without halos. Film grain is added here at native resolution (no blocky noise).
+ * Cost: one cheap full-screen pass with 9 texture taps; the expensive scene rendering does not change.
+ */
+const UpscaleShader = {
+  uniforms: { tDiffuse: { value: null }, srcSize: { value: new THREE.Vector2(1, 1) }, sharp: { value: 1.0 }, grain: { value: 0.02 }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse; uniform vec2 srcSize; uniform float sharp, grain, time; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    // Catmull-Rom bicubic with 5 bilinear taps (corner taps dropped, weights renormalised)
+    vec3 bicubic(vec2 uv) {
+      vec2 sp = uv * srcSize, t1 = floor(sp - 0.5) + 0.5, f = sp - t1;
+      vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+      vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+      vec2 w12 = w1 + w2, t12 = (t1 + w2 / w12) / srcSize, t0 = (t1 - 1.0) / srcSize, t3 = (t1 + 2.0) / srcSize;
+      vec3 r = texture2D(tDiffuse, vec2(t0.x, t12.y)).rgb * (w0.x * w12.y)
+             + texture2D(tDiffuse, vec2(t12.x, t0.y)).rgb * (w12.x * w0.y)
+             + texture2D(tDiffuse, t12).rgb * (w12.x * w12.y)
+             + texture2D(tDiffuse, vec2(t3.x, t12.y)).rgb * (w3.x * w12.y)
+             + texture2D(tDiffuse, vec2(t12.x, t3.y)).rgb * (w12.x * w3.y);
+      return r / (w0.x * w12.y + w12.x * w0.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
+    }
+    void main() {
+      vec2 px = 1.0 / srcSize;
+      vec3 c = bicubic(vUv);
+      vec3 a = texture2D(tDiffuse, vUv + vec2(0.0, -px.y)).rgb, b = texture2D(tDiffuse, vUv + vec2(-px.x, 0.0)).rgb;
+      vec3 d = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb, e = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
+      vec3 mn = min(min(min(a, b), min(d, e)), c), mx = max(max(max(a, b), max(d, e)), c);
+      // contrast-adaptive sharpening: strong on soft detail, gentle on already hard edges
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+      vec3 w = -amp / mix(8.0, 5.0, sharp);
+      vec3 col = clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), mn, mx);
+      col += (h(gl_FragCoord.xy + fract(time) * 100.0) - 0.5) * grain;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`,
+};
+
 export class Engine {
   constructor(container, settings) {
     this.settings = settings;
     this.container = container;
-    const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, logarithmicDepthBuffer: false });
+    // depth: false — the scene is always drawn into the composer's own target (with its depth texture); the
+    // canvas only receives the final full-screen pass, so it needs no depth buffer (saves memory at native resolution)
+    const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, powerPreference: 'high-performance', stencil: false, logarithmicDepthBuffer: false });
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -168,6 +211,8 @@ export class Engine {
     this.composer.addPass(this.finish);
     this.smaa = new SMAAPass(size.x, size.y);
     this.composer.addPass(this.smaa);
+    this.upscale = new ShaderPass(UpscaleShader);
+    this.composer.addPass(this.upscale);
     this.applySettings();
   }
 
@@ -194,13 +239,21 @@ export class Engine {
     const rs = this.settings.get('renderScale') ?? 1;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
-    this.renderer.setPixelRatio(Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3));
+    // internal = resolution the 3D scene is rendered at (unchanged cost); the canvas always has at least the
+    // screen's native resolution and the upscaler reconstructs the final image there (sharp instead of stretched)
+    const internal = Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3);
+    const out = this.composer ? Math.max(dpr, internal) : internal;
+    this.renderer.setPixelRatio(out);
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.composer) {
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setPixelRatio(internal);
       this.composer.setSize(w, h);
-      const ds = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const ds = new THREE.Vector2(Math.floor(this.composer.renderTarget1.width), Math.floor(this.composer.renderTarget1.height)); // GL truncates fractional sizes
+      const up = ds.x < w * out * 0.97;
+      this.upscale.enabled = up;
+      this.upscale.uniforms.srcSize.value.copy(ds);
+      this.finish.uniforms.grain.value = up ? 0 : 0.02; // grain moves to the native-resolution pass
       this.finish.uniforms.resolution.value.copy(ds);
       this.gtao.setSize(ds.x, ds.y);
       this.lodScale = Math.max(1, ds.y / 1080); // LOD switch distances scale with the rendered resolution
@@ -258,6 +311,7 @@ export class Engine {
     atmosphere.cameraPos.copy(this.camera.position);
     atmosphere.globals.x = this.time;
     this.finish.uniforms.time.value = this.time;
+    this.upscale.uniforms.time.value = this.time;
     this.finish.uniforms.exposure.value = this.renderer.toneMappingExposure;
     this.csm.update();
     this._scheduleShadows();

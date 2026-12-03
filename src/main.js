@@ -14,7 +14,10 @@ async function boot() {
   // on an iPad), start this time with the lightest graphics
   const GUARD = 'neoncoast.crashguard';
   let crashed = false; try { crashed = !!localStorage.getItem(GUARD); localStorage.setItem(GUARD, 'loading'); } catch { /* ignore */ }
-  if (crashed && !q.get('preset')) { settings.applyPreset('low'); settings.set('renderScale', 0.75); }
+  if (crashed && !q.get('preset')) settings.applyPreset('low');
+  // older versions also cut the resolution to 75 % after a crash and kept it forever: undo that once
+  // (the 'low' preset already renders fewer pixels, and the upscaler now restores the sharpness)
+  if (!settings.get('rsFix1')) { if (settings.get('renderScale') === 0.75) settings.set('renderScale', 1); settings.set('rsFix1', 1); }
   window.__crashGuard = { set: (v) => { try { localStorage.setItem(GUARD, v); } catch { /* ignore */ } }, clear: () => { try { localStorage.removeItem(GUARD); } catch { /* ignore */ } }, crashed };
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   if (mobile) {
@@ -41,21 +44,23 @@ async function boot() {
   if (q.get('hour')) game.sky.setHour(+q.get('hour'));
   let last = performance.now(), frames = 0;
   const maxFrames = q.get('frames') ? +q.get('frames') : -1;
-  // dynamic resolution controller: aim for >= 30 fps, measured over ~1 s windows
-  let acc = 0, n = 0, warm = 0;
+  // dynamic resolution controller, measured over ~1 s windows. Uses the MEDIAN frame time, so single hitches
+  // (loading, shader compile) never lower the resolution; it always recovers when the frame rate allows it
+  // (the old version could stay stuck at 50-80 % resolution for the whole session).
+  let win = [], wsum = 0, warm = 0, slow = 0;
   const adapt = (rawDt) => {
-    if (game.mode !== 'playing' || !document.hasFocus()) { acc = 0; n = 0; return; }
+    if (game.mode !== 'playing' || !document.hasFocus()) { win = []; wsum = 0; return; }
     if (rawDt > 0.5) return; // tab switch etc.
     warm += rawDt; if (warm < 3) return; // ignore shader warm-up after start
-    acc += rawDt; n++;
-    if (acc < 1) return;
-    const avg = acc / n; acc = 0; n = 0;
+    win.push(rawDt); wsum += rawDt;
+    if (wsum < 1) return;
+    const med = win.sort((a, b) => a - b)[win.length >> 1]; win = []; wsum = 0;
     const s = engine.dynScale;
-    // below ~40 fps render slightly fewer pixels (at most 20 % fewer per axis, barely visible on sharp screens);
-    // only when a device cannot even hold 28 fps it may go further (down to 50 %)
-    if (avg > 1 / 28) engine.setDynamicScale(s * (avg > 1 / 15 ? 0.8 : 0.9));
-    else if (avg > 1 / 40 && s > 0.8) engine.setDynamicScale(Math.max(0.8, s * 0.93));
-    else if (avg < 1 / 52 && s < 1) engine.setDynamicScale(s * 1.07);
+    if (med > 1 / 27) { if (++slow >= 2) { slow = 0; engine.setDynamicScale(Math.max(0.6, s * 0.9)); } return; } // only after 2 slow seconds in a row
+    slow = 0;
+    if (med < 1 / 46 && s < 1) engine.setDynamicScale(Math.min(1, s * 1.06));
+    else if (med < 1 / 34 && s < 0.85) engine.setDynamicScale(s * 1.05);
+    else if (med > 1 / 40 && s > 0.85) engine.setDynamicScale(Math.max(0.85, s * 0.95));
   };
   // Frame pacing. The game never renders faster than needed:
   //  - in game: at most the fps limit (default 60), so 120/144 Hz screens do not render twice the frames (heat → throttling),

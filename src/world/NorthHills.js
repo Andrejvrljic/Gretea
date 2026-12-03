@@ -142,12 +142,12 @@ float tRockW = 0.0;`)
   vec3 grass = mix(g1, g2, smoothstep(0.35, 0.7, patches));
   grass *= 0.7 + 0.9 * texture2D(tGrass2, uv / 260.0).g; // large-scale variation from the photo
   grass *= 0.8 + 0.5 * dot(texture2D(tGrass2, uv / 13.0).rgb, vec3(0.33)); // mid-scale detail that survives mip-mapping
-  vec3 forest = texture2D(tForest, uv / 5.0).rgb * vec3(0.95, 0.95, 0.85);
+  vec3 forest = texture2D(tForest, uv / 5.0).rgb * vec3(0.74, 0.78, 0.58); // darker, less sandy forest floor
   vec3 sand = texture2D(tSand, uv / 7.0).rgb * 1.25;
   // rock: tri-planar so cliffs are not stretched
   vec3 bw = pow(abs(n), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
   vec3 rock = 0.85 * texture2D(tRock, vTW.zy / 11.0).rgb * bw.x + texture2D(tRock, vTW.xz / 11.0).rgb * bw.y + texture2D(tRock, vTW.xy / 11.0).rgb * bw.z;
-  vec3 col = mix(grass, forest, 0.75 * smoothstep(0.5, 0.66, patches) * smoothstep(6.0, 14.0, vTW.y));
+  vec3 col = mix(grass, forest, 0.62 * smoothstep(0.5, 0.66, patches) * smoothstep(6.0, 14.0, vTW.y));
   col = mix(sand, col, smoothstep(1.2, 3.2, vTW.y + (patches - 0.5) * 1.5));
   tRockW = smoothstep(0.8, 0.6, n.y + (patches - 0.5) * 0.12);
   rock = mix(vec3(dot(rock, vec3(0.3, 0.59, 0.11))), rock, 0.55) * 0.8; // grey cliff rock
@@ -346,6 +346,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   }
   if (city) await plantCityTrees(group, engine, physics, assets, city, foliage);
   engine.scene.add(group);
+  group.userData.heightAt = surfaceAt;
   return group;
 }
 

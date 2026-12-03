@@ -4,7 +4,8 @@
 - **HDRIs:** kloofendal_48d_partly_cloudy_puresky, kloppenheim_02_puresky, kloppenheim_06_puresky, qwantani_dawn_puresky,
   qwantani_dusk_2_puresky, citrus_orchard_puresky, evening_road_01_puresky
 - **Texturen:** asphalt_02, concrete_pavement, leafy_grass, aerial_beach_01, beige_wall_001, concrete_wall_008, concrete_tile_facade, clean_asphalt,
-  red_brick_03, white_plaster_02, clay_roof_tiles_02, gravel_concrete_03, corrugated_iron_02, granite_tile (Gebäude), metal_plate_02 (Felgen), brown_leather (Sofa)
+  red_brick_03, white_plaster_02, clay_roof_tiles_02, gravel_concrete_03, corrugated_iron_02, granite_tile (Gebäude), metal_plate_02 (Felgen, Kennzeichen), brown_leather (Sofa)
+- **Modell old_tyre** (gescannter Reifen) für alle Verkehrsautos
 - **Modelle:** street_lamp_01, fire_hydrant, metal_trash_can, painted_wooden_bench, modular_street_seating, planter_box_01,
   concrete_road_barrier, wooden_crate_01, Barrel_01, CoffeeCart_01, shrub_02
 

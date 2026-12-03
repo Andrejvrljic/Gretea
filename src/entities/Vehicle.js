@@ -12,6 +12,9 @@ export class VehicleFactory {
     const [sports, concept] = await Promise.all([this.assets.model('vehicles/sports.glb'), this.assets.model('vehicles/concept.glb')]);
     this.gltf.sports = sports; this.gltf.concept = concept;
     carDetail.metal = (await this.assets.pbr('metal_plate_02', { arm: false })).map; // brushed metal for all rims
+    // scanned tyre (Poly Haven "old_tyre", CC0) for all procedural cars
+    const tyre = await this.assets.model('props/old_tyre.glb');
+    tyre.scene.traverse((o) => { if (o.isMesh && !carDetail.tyre) { o.updateWorldMatrix(true, false); const g = o.geometry.clone().applyMatrix4(o.matrixWorld); carDetail.tyre = { geometry: g, material: this.engine.prepMaterial(o.material) }; } });
     await meshoptReady;
   }
   /**

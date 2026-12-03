@@ -52,36 +52,10 @@ const matCache = new Map();
 function cached(key, make) { if (!matCache.has(key)) matCache.set(key, make()); return matCache.get(key); }
 
 /** Shared detail textures for all cars (set once the photo textures are loaded). */
-export const carDetail = { metal: null, plate: null, peel: null };
-/** Fine "orange peel" relief of real car paint (in the clear coat), generated once. */
-export function paintPeel() {
-  if (carDetail.peel) return carDetail.peel;
-  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
-  const img = g.createImageData(S, S), h = new Float32Array(S * S);
-  for (let i = 0; i < 2600; i++) { const x = Math.random() * S, y = Math.random() * S, r = 3 + Math.random() * 6, a = (Math.random() - 0.5);
-    for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) { const d = (xx * xx + yy * yy) / (r * r); if (d > 1) continue; const px = ((x + xx) % S + S) % S | 0, py = ((y + yy) % S + S) % S | 0; h[py * S + px] += a * (1 - d); } }
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const dx = h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S], dy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x];
-    const n = new THREE.Vector3(-dx, -dy, 1).normalize(), o = (y * S + x) * 4;
-    img.data[o] = (n.x * 0.5 + 0.5) * 255; img.data[o + 1] = (n.y * 0.5 + 0.5) * 255; img.data[o + 2] = (n.z * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.colorSpace = THREE.NoColorSpace;
-  carDetail.peel = t; return t;
-}
-/** Licence plate texture ("PORT SOLANA" plate with a random number per car type). */
-function plateTexture() {
-  if (carDetail.plate) return carDetail.plate;
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, 512, 128);
-  g.fillStyle = '#1b2fa8'; g.fillRect(0, 0, 512, 26); g.fillStyle = '#fff'; g.font = 'bold 20px Arial'; g.textAlign = 'center'; g.fillText('PORT SOLANA', 256, 20);
-  g.fillStyle = '#1a1a1a'; g.font = 'bold 74px Arial'; g.fillText('NC·' + (1000 + Math.floor(Math.random() * 9000)), 256, 108);
-  g.strokeStyle = '#333'; g.lineWidth = 6; g.strokeRect(3, 3, 506, 122);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; carDetail.plate = t; return t;
-}
+export const carDetail = { metal: null, tyre: null }; // real photo textures / scans (Poly Haven)
 export function paintMaterial(engine, color) {
   return engine.prepMaterial(new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06,
-    clearcoatNormalMap: paintPeel(), clearcoatNormalScale: new THREE.Vector2(0.12, 0.12) }));
+  }));
 }
 // Trim parts (plastic, chrome, rubber, rims, plates) share ONE material; colour, roughness and
 // metalness are stored per vertex so a whole car needs only a handful of draw calls.
@@ -94,23 +68,15 @@ function trimMaterial(engine) {
   return cached('trim', () => {
     const m = engine.prepMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }));
     patchMaterial(m, 'trim', (sh) => {
-      sh.uniforms.tMetalD = { value: carDetail.metal || new THREE.Texture() }; sh.uniforms.tPlate = { value: plateTexture() };
+      sh.uniforms.tMetalD = { value: carDetail.metal || new THREE.Texture() };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 rm; attribute float tk; varying vec2 vRm; flat varying float vTk; varying vec2 vTUv; varying vec3 vON;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRm = rm; vTk = tk; vTUv = uv; vON = normal;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRm; flat varying float vTk; varying vec2 vTUv; varying vec3 vON; uniform sampler2D tMetalD, tPlate;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRm; flat varying float vTk; varying vec2 vTUv; varying vec3 vON; uniform sampler2D tMetalD;')
         .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float k = floor(vTk + 0.5); bool cap = abs(normalize(vON).x) > 0.7; vec2 cu = vTUv - 0.5; float rr = length(cu) * 2.0; float ang = atan(cu.y, cu.x);
-  if (k == 2.0) { // tyre: tread blocks on the running surface, raised lettering ring on the sidewall
-    float tread = step(0.5, fract(vTUv.x * 70.0)) * step(0.15, vTUv.y) * step(vTUv.y, 0.85);
-    diffuseColor.rgb *= cap ? 0.85 + 0.25 * smoothstep(0.82, 0.86, rr) * (1.0 - smoothstep(0.9, 0.94, rr)) : 0.8 + 0.25 * tread;
-  } else if (k == 3.0) { // rim: brushed metal photo texture + five spokes on the face
-    diffuseColor.rgb *= texture2D(tMetalD, vTUv * 2.0).rgb * 1.6;
-    float spokes = cap ? smoothstep(0.25, 0.4, abs(sin(ang * 2.5))) * step(0.32, rr) * step(rr, 0.9) : 0.0;
-    diffuseColor.rgb *= 1.0 - 0.85 * spokes;
-  } else if (k == 4.0) { // licence plate
-    diffuseColor.rgb = texture2D(tPlate, vTUv).rgb;
-  }
+  if (k == 3.0) diffuseColor.rgb *= texture2D(tMetalD, vTUv * 2.0).rgb * 0.95;      // rims: brushed-metal photo texture
+  else if (k == 4.0) diffuseColor.rgb = texture2D(tMetalD, vTUv).rgb * 1.5;       // plates: aluminium photo texture
 }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRm.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y;');
@@ -220,7 +186,11 @@ export function mergeByMaterial(group) {
 
 function wheelMesh(r, engine) {
   const g = new THREE.Group();
-  const tire = tmesh(new THREE.CylinderGeometry(r, r, 0.24, 24, 1), 'tire', engine); tire.rotation.z = Math.PI / 2;
+  let tire;
+  if (carDetail.tyre) { // real scanned tyre (60 cm, axis z) scaled to this wheel; its own photo textures
+    const tg = carDetail.tyre.geometry.clone(); tg.rotateY(Math.PI / 2); tg.scale(0.24 / 0.165, r / 0.3, r / 0.3);
+    tire = new THREE.Mesh(tg, carDetail.tyre.material);
+  } else { tire = tmesh(new THREE.CylinderGeometry(r, r, 0.24, 24, 1), 'tire', engine); tire.rotation.z = Math.PI / 2; }
   const rim = tmesh(new THREE.CylinderGeometry(r * 0.66, r * 0.66, 0.25, 18, 1), 'rim', engine); rim.rotation.z = Math.PI / 2;
   const spokes = [];
   for (let i = 0; i < 5; i++) { const b = new THREE.BoxGeometry(0.04, r * 1.18, 0.07); b.rotateX((i / 5) * Math.PI * 2); b.translate(0.13, 0, 0); spokes.push(b); }
@@ -331,7 +301,7 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const nm = mats.map((mm) => {
       const n = (mm.name || '').toLowerCase();
-      if (paintMatch && paintMatch.test(mm.name || '')) { if (!paint) { paint = mm.clone(); if (color !== undefined) paint.color.set(color); paint.metalness = Math.max(paint.metalness, 0.4); paint.roughness = Math.min(paint.roughness, 0.35); if (paint.isMeshPhysicalMaterial) { paint.clearcoat = 1; paint.clearcoatRoughness = 0.05; paint.clearcoatNormalMap = paintPeel(); paint.clearcoatNormalScale = new THREE.Vector2(0.12, 0.12); } engine.prepMaterial(paint); } return paint; }
+      if (paintMatch && paintMatch.test(mm.name || '')) { if (!paint) { paint = mm.clone(); if (color !== undefined) paint.color.set(color); paint.metalness = Math.max(paint.metalness, 0.4); paint.roughness = Math.min(paint.roughness, 0.35); if (paint.isMeshPhysicalMaterial) { paint.clearcoat = 1; paint.clearcoatRoughness = 0.05; } engine.prepMaterial(paint); } return paint; }
       if (/headlight|projector/.test(n)) { o.userData.attrs = { ltype: [[0], 1] }; return lm.material; }
       if (/brakelight|taillight/.test(n)) { o.userData.attrs = { ltype: [[1], 1] }; return lm.material; }
       // plain (untextured, opaque, non-emissive) parts are baked into the shared trim material:

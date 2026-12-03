@@ -59,6 +59,10 @@ export class CityLayout {
   }
 
   districtAt(x, z) {
+    if (z < -1250) return 'North Hills';
+    if (z < BAY.wallZ - 2 && Math.abs(x) < 14) return 'Bay Bridge';
+    if (z < BAY.wallZ - 2 && Math.abs(x + 880) < 13) return 'Harbor Arch Bridge';
+    if (x > -1460 && x < -1100 && z > -420 && z < 1720) return 'Airport';
     if (x > CITY_EDGE + 25) return 'Solana Beach';
     if (x > CITY_MAX - 2 && z > -CITY_EDGE && z < CITY_EDGE) return 'Ocean Drive';
     if (z < -CITY_EDGE) return 'Bayside';

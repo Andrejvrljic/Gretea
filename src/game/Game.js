@@ -18,7 +18,7 @@ import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
 import { Airplane } from '../entities/Airplane.js';
 import { buildAirport } from '../world/Airport.js';
-import { buildNorthHills } from '../world/NorthHills.js';
+import { buildNorthHills, lookoutBays } from '../world/NorthHills.js';
 import { AnimState } from '../entities/Characters.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
@@ -197,6 +197,8 @@ export class Game {
     for (const b of this.city.layout.blocks) if (b.parkingRows) {
       for (const row of b.parkingRows) for (let x = row.x0 + 1.4; x < row.x1; x += 2.8) if (this.r() < 0.2) spots.push([this.r() < 0.15 ? 'sports' : ['sedan', 'suv', 'pickup', 'taxi'][Math.floor(this.r() * 4)], x, row.z, this.r() < 0.5 ? 0 : Math.PI, CURB_H]);
     }
+    // a few cars at the North Hills lookout
+    const bays = lookoutBays(); for (const [i, t] of [[0, 'sports'], [2, 'suv'], [4, 'concept']]) spots.push([t, bays[i][0], bays[i][2], Math.PI, bays[i][1]]);
     // parked cars are streamed: only spots near the player hold a real vehicle (built + physics)
     this.parkedSpots = spots.map(([type, x, z, h, y]) => ({ type, x, z, h, y: y || 0, seed: Math.floor(this.r() * 1e6), vehicle: null }));
     this._parkT = 0;

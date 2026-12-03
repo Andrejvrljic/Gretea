@@ -96,6 +96,8 @@ function nearestRoad(x, z) {
 export const LOOKOUT = { x0: -22, x1: 22, z0: -1986, z1: -1950 };
 let _lookY = null;
 const lookoutY = () => (_lookY ??= roadAt(ROADS[0], ROADS[0].b));
+/** Parking bays at the lookout (cars facing the sea): [x, y, z]. */
+export function lookoutBays() { return [-17.5, -14.5, -11.5, 9.5, 12.5, 15.5].map((x) => [x, lookoutY() + 0.05, LOOKOUT.z1 - 3.5]); }
 export function terrainHeight(x, z) {
   const h = naturalHeight(x, z);
   if (z > NORTH.shoreZ - 40) return h;

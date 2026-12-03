@@ -70,7 +70,7 @@ export function buildGround(layout, mats, engine) {
   for (let k = -6; k <= 15; k++) {
     const p = CITY_MIN + k * 110;
     if (p < -1750 || p > 1750) continue;
-    asphalt.rectUp(-1750, p - 6, P0 - 40, p + 6, 0.02, 4);            // west suburbs, E-W streets
+    if (p - 6 > BAY.wallZ) asphalt.rectUp(-1750, p - 6, P0 - 40, p + 6, 0.02, 4); // west suburbs, E-W streets (none in the bay)
     if (p < P0 - 40) asphalt.rectUp(p - 6, BAY.wallZ, p + 6, 1750, 0.02, 4); // west suburbs, N-S streets
     if (p > P0 && p < 600) asphalt.rectUp(p - 6, P1 + 40, p + 6, 1750, 0.02, 4); // south suburbs N-S
     if (p > P1 + 40) asphalt.rectUp(P0, p - 6, 600, p + 6, 0.02, 4);    // south suburbs E-W

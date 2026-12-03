@@ -41,14 +41,15 @@ export function addNoiseUniform(shader) { shader.uniforms.tNoiseTex = { value: N
  * Ground surface: anti-tiling (second rotated sample + macro brightness noise) and optional rain puddles.
  * opts: macroScale (in uv units), macroAmp, tint, wet (0..1 puddle capability)
  */
-export function groundPatch(material, { macroScale = 0.05, macroAmp = 0.12, wet = 0, key = 'g' } = {}) {
+export function groundPatch(material, { macroScale = 0.05, macroAmp = 0.12, wet = 0, key = 'g', layer = null, layerScale = 0.2, layerGain = 1.3 } = {}) {
   patchMaterial(material, 'ground' + key, (shader) => {
     shader.uniforms.macroScale = { value: macroScale };
     shader.uniforms.macroAmp = { value: macroAmp };
     shader.uniforms.wetAmount = { value: wet };
+    shader.uniforms.tLayer = { value: layer }; shader.uniforms.layerScale = { value: layerScale }; shader.uniforms.layerGain = { value: layerGain };
     addNoiseUniform(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float macroScale, macroAmp, wetAmount;\nuniform vec4 worldGlobals;\n' + NOISE_GLSL + '\nfloat gPuddle = 0.0;')
+      .replace('#include <common>', '#include <common>\nuniform float macroScale, macroAmp, wetAmount;\n' + (layer ? '#define G_LAYER\nuniform sampler2D tLayer; uniform float layerScale, layerGain;\n' : '') + 'uniform vec4 worldGlobals;\n' + NOISE_GLSL + '\nfloat gPuddle = 0.0;')
       .replace('#include <map_fragment>', /* glsl */`
 #ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
@@ -57,6 +58,11 @@ export function groundPatch(material, { macroScale = 0.05, macroAmp = 0.12, wet 
   float mN = fbm( vMapUv * macroScale );
   sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, s2.rgb, smoothstep(0.3, 0.7, mN) * 0.6 );
   sampledDiffuseColor.rgb *= mix( 1.0 - macroAmp, 1.0 + macroAmp, fbm( vMapUv * macroScale * 0.27 + 11.0 ) );
+#ifdef G_LAYER
+  // second photo texture in large natural patches (e.g. mossy grass with stones between the lawn)
+  vec3 lay = texture2D( tLayer, vMapUv * layerScale ).rgb * layerGain;
+  sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, lay, smoothstep(0.4, 0.62, fbm( vMapUv * 0.085 + 5.0 )) * 0.8 );
+#endif
   diffuseColor *= sampledDiffuseColor;
   float rain = worldGlobals.y;
   gPuddle = wetAmount * rain * smoothstep(0.52, 0.62, fbm( vMapUv * macroScale * 3.1 + 3.0 ));
@@ -72,9 +78,9 @@ export function groundPatch(material, { macroScale = 0.05, macroAmp = 0.12, wet 
 export const FACADE_SETS = ['red_brick_03', 'white_plaster_02', 'clay_roof_tiles_02', 'gravel_concrete_03', 'corrugated_iron_02', 'granite_tile'];
 
 export async function createMaterials(assets, engine) {
-  const [asphalt, sidewalk, grass, sand, plaster, concrete, ...facadeSets] = await Promise.all([
+  const [asphalt, sidewalk, grass, sand, plaster, concrete, grassLayer, ...facadeSets] = await Promise.all([
     assets.pbr('asphalt_02'), assets.pbr('concrete_pavement'), assets.pbr('leafy_grass'), assets.pbr('aerial_beach_01'),
-    assets.pbr('beige_wall_001', { arm: false }), assets.pbr('concrete_wall_008'),
+    assets.pbr('beige_wall_001', { arm: false }), assets.pbr('concrete_wall_008'), assets.pbr('aerial_grass_rock', { arm: false }),
     // Poly Haven photo scans for all buildings (atlas tiles 0-5): brick, smooth plaster, clay roof tiles,
     // gravel roof, corrugated iron, granite
     ...FACADE_SETS.map((n) => assets.pbr(n, { arm: false })),
@@ -85,7 +91,7 @@ export async function createMaterials(assets, engine) {
   m.asphalt = groundPatch(std(asphalt, { color: new THREE.Color(0.82, 0.82, 0.84), normalScale: new THREE.Vector2(0.9, 0.9) }), { macroScale: 0.04, macroAmp: 0.16, wet: 1, key: 'asphalt' });
   m.sidewalk = groundPatch(std(sidewalk, { color: new THREE.Color(1.02, 1.0, 0.96), normalScale: new THREE.Vector2(0.8, 0.8) }), { macroScale: 0.05, macroAmp: 0.1, wet: 0.7, key: 'sidewalk' });
   m.plaza = groundPatch(std(sidewalk, { color: new THREE.Color(0.93, 0.9, 0.85) }), { macroScale: 0.03, macroAmp: 0.08, wet: 0.5, key: 'plaza' });
-  m.grass = groundPatch(std(grass, { color: new THREE.Color(0.48, 0.6, 0.34) }), { macroScale: 0.03, macroAmp: 0.22, wet: 0.2, key: 'grass' });
+  m.grass = groundPatch(std(grass, { color: new THREE.Color(0.48, 0.6, 0.34) }), { macroScale: 0.03, macroAmp: 0.22, wet: 0.2, key: 'grass', layer: grassLayer.map, layerScale: 0.19, layerGain: 1.25 });
   m.sand = groundPatch(std(sand, { color: new THREE.Color(0.86, 0.79, 0.67) }), { macroScale: 0.02, macroAmp: 0.1, wet: 0.3, key: 'sand' });
   m.curb = std({ map: concrete.map, normalMap: concrete.normalMap }, { color: new THREE.Color(0.95, 0.94, 0.92), roughness: 0.85 });
   m.concrete = std(concrete, { color: new THREE.Color(0.9, 0.9, 0.9) });

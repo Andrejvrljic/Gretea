@@ -3,7 +3,8 @@ import { patchMaterial, rng } from '../core/utils.js';
 import { CulledInstances } from './Culling.js';
 import { instanceModel } from './Vegetation.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { SEA_LEVEL, BAY } from './CityLayout.js';
+import { SEA_LEVEL, BAY, CITY_MIN, SPACING, DISTRICT, SIDEWALK } from './CityLayout.js';
+import { AIRPORT_AREA } from './Airport.js';
 
 /**
  * North Hills: a hilly peninsula across the bay (real terrain with collision, forests of scanned trees,
@@ -226,7 +227,8 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   const names = ['island_tree_01', 'island_tree_02', 'tree_small_02'];
   await Promise.all(names.map(async (n, k) => {
     const [near, far] = await Promise.all([assets.model(`nature/${n}.glb`), assets.model(`nature/${n}_far.glb`)]);
-    instanceLods(group, engine, [near.scene, far.scene], trees[k], [[0, 170], [170, 1300]], { radius: 12, shadowPad: 60, farShadow: false });
+    const nd = Math.round(170 * (0.55 + 0.45 * Math.min(1, foliage))); // full-detail radius (smaller on weak devices)
+    instanceLods(group, engine, [near.scene, far.scene], trees[k], [[0, nd], [nd, 1300]], { radius: 12, shadowPad: 60, farShadow: false });
   }));
   // coastal cliffs along the shore, rocks on the slopes and beaches
   const [cliff, rocks] = await Promise.all([assets.model('nature/coastal_cliff_04.glb'), assets.model('nature/coast_land_rocks_04.glb')]);
@@ -241,7 +243,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   for (let i = 0; i < 160; i++) {
     const x = NORTH.x0 + 80 + r() * (NORTH.x1 - NORTH.x0 - 160), z = NORTH.z0 + 80 + r() * (NORTH.shoreZ - NORTH.z0 - 80);
     if (nearestRoad(x, z).d < 14) continue;
-    stones.push({ x, y: terrainHeight(x, z) - 0.3, z, s: 1.0 + r() * 1.6, rot: r() * 6.28 });
+    stones.push({ x, y: terrainHeight(x, z) - 0.35, z, s: 1.0 + r() * 1.6, sy: 1.6 + r() * 1.2, rot: r() * 6.28 });
   }
   instanceLods(group, engine, [cliff.scene], cliffs, [[0, 1600]], { radius: 20, shadowPad: 80 });
   instanceLods(group, engine, [rocks.scene], stones, [[0, 900]], { radius: 6, shadowPad: 40 });
@@ -253,7 +255,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     const addShape = (scene, list, tris) => {
       const shape = simplifiedShape(scene, tris), m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3();
       for (const p of list) {
-        m.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), sc.setScalar(p.s));
+        m.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), sc.set(p.s, p.s * (p.sy || 1), p.s));
         const base = verts.length / 3;
         for (let i = 0; i < shape.pos.length; i += 3) { v.set(shape.pos[i], shape.pos[i + 1], shape.pos[i + 2]).applyMatrix4(m); verts.push(v.x, v.y, v.z); }
         for (const i of shape.idx) ids.push(base + i);
@@ -309,8 +311,46 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     });
     pools.renderOrder = 2; pools.receiveShadow = false; pools.computeBoundingSphere(); group.add(pools);
   }
+  if (city) await plantCityTrees(group, engine, physics, assets, city, foliage);
   engine.scene.add(group);
   return group;
+}
+
+/** The same scanned trees in the city parks and between the suburb houses. */
+async function plantCityTrees(group, engine, physics, assets, city, foliage) {
+  const r = rng(777), trees = [[], [], []];
+  const k = Math.min(1, foliage);
+  const put = (x, y, z) => { const t = Math.floor(r() * 3); trees[t].push({ x, y, z, s: (t === 1 ? 2.0 : 1.7) + r() * 0.9, rot: r() * 6.28 }); };
+  const inFoot = (x, z, pad) => city.footprints.some((f) => x > f.x0 - pad && x < f.x1 + pad && z > f.z0 - pad && z < f.z1 + pad);
+  // parks: groups of deciduous trees between the palms
+  for (const b of city.layout.blocks) {
+    if (b.district !== DISTRICT.PARK) continue;
+    const lx0 = b.x0 + SIDEWALK + 4, lx1 = b.x1 - SIDEWALK - 4, lz0 = b.z0 + SIDEWALK + 4, lz1 = b.z1 - SIDEWALK - 4;
+    for (let i = 0, n = Math.round(14 * k), tries = 0; i < n && tries < 100; tries++) {
+      const x = lx0 + r() * (lx1 - lx0), z = lz0 + r() * (lz1 - lz0);
+      if (inFoot(x, z, 4) || city.layout.isOnRoad(x, z)) continue;
+      put(x, 0.12, z); i++;
+    }
+  }
+  // suburbs: the 6 m strips between the house rows are always free (houses: 26 m grid, at most 19.5 m wide)
+  const nearStreet = (v) => { const d = ((v - CITY_MIN) % SPACING + SPACING) % SPACING; return d < 11 || d > SPACING - 11; };
+  const strips = (xa, xb, za, zb, n) => {
+    for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) {
+      const col = Math.floor(r() * Math.floor((xb - xa) / 26)), x = xa + col * 26 + 21.5 + r() * 3, z = za + r() * (zb - za);
+      if (nearStreet(x) || nearStreet(z)) continue;
+      if (x > AIRPORT_AREA.x0 - 60 && x < AIRPORT_AREA.x1 + 60 && z > AIRPORT_AREA.z0 - 320 && z < AIRPORT_AREA.z1 + 40) continue;
+      put(x, 0, z); i++;
+    }
+  };
+  strips(-1700, -700, -555, 1700, Math.round(520 * k));
+  strips(-700, 600, 705, 1700, Math.round(220 * k));
+  const names = ['island_tree_01', 'island_tree_02', 'tree_small_02'];
+  await Promise.all(names.map(async (n, i) => {
+    const [near, far] = await Promise.all([assets.model(`nature/${n}.glb`), assets.model(`nature/${n}_far.glb`)]);
+    const nd = Math.round(110 * (0.55 + 0.45 * k));
+    instanceLods(group, engine, [near.scene.clone(), far.scene.clone()], trees[i], [[0, nd], [nd, 750]], { radius: 12, shadowPad: 40, farShadow: false });
+  }));
+  if (physics) for (const list of trees) for (const p of list) physics.addStaticCylinder(p.x, p.y, p.z, 0.16 * p.s, 3 * p.s);
 }
 
 /** Driving surface (bridge deck or terrain) at x/z. */
@@ -348,7 +388,7 @@ function simplifiedShape(scene, tris) {
 function instanceLods(group, engine, scenes, placements, bands, opts) {
   if (!placements.length) return;
   const q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const mats = placements.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), sc.setScalar(p.s)));
+  const mats = placements.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), sc.set(p.s, p.s * (p.sy || 1), p.s)));
   scenes.forEach((scene, li) => {
     scene.updateMatrixWorld(true);
     const meshes = [];
@@ -357,7 +397,7 @@ function instanceLods(group, engine, scenes, placements, bands, opts) {
       const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
       const m = o.material;
       engine.prepMaterial(m);
-      if (m.transparent || m.alphaTest > 0 || m.map?.format === THREE.RGBAFormat) { m.alphaTest = Math.max(m.alphaTest, 0.45); m.transparent = false; m.side = THREE.DoubleSide; }
+      if (m.transparent || m.alphaTest > 0) { m.alphaTest = li > 0 ? 0.28 : 0.42; m.transparent = false; m.side = THREE.DoubleSide; } // far level: lower cut-off so mip-mapped leaves stay dense
       const im = new THREE.InstancedMesh(g, m, placements.length);
       im.castShadow = li === 0 || opts.farShadow !== false; im.receiveShadow = true;
       if (m.alphaTest > 0) im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: m.alphaTest, side: THREE.DoubleSide });

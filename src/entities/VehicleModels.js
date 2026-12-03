@@ -9,7 +9,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
  * original vertex data. The error bound is absolute (metres) and chosen so that at the switch distance it stays
  * below one pixel: LOD1 (≤2 cm) from ~16 m, LOD2 (≤6 cm) from ~45 m (scaled up for 1440p/4K screens).
  */
-export const LOD_CFG = { enabled: false, errors: [0.02, 0.06], normalWeight: 0.25, permissive: false }; // enabled once verified pixel-identical at the switch distances
+export const LOD_CFG = { enabled: false, errors: [0.02, 0.06], normalWeight: 1, permissive: true }; // replaced by the far proxy below // enabled once verified pixel-identical at the switch distances
 export const lodGeometries = new WeakMap(); // full-detail geometry -> [lod1, lod2]
 export const meshoptReady = MeshoptSimplifier.ready;
 /**
@@ -332,4 +332,64 @@ export function fitGltfCar(gltf, wheelNames, spec, engine, { color, paintMatch }
   });
   const height = new THREE.Box3().setFromObject(holder).max.y;
   return { shell: mergeByMaterial(holder), wheels, lights: lm, paint, height, wheelRadius: radius * sc };
+}
+
+/** Roof extras for cars built from the realistic models: taxi sign, police light bar (share the car's light material). */
+export function addRoofExtras(shell, type, lm, height) {
+  if (type === 'taxi') {
+    const sign = lmesh(new THREE.BoxGeometry(0.62, 0.16, 0.24), 'sign', lm); sign.position.set(0, height + 0.06, -0.25); shell.add(sign);
+  } else if (type === 'police') {
+    const red = lmesh(new THREE.BoxGeometry(0.42, 0.09, 0.2), 'sirenR', lm); red.position.set(0.24, height + 0.04, -0.35);
+    const blue = lmesh(new THREE.BoxGeometry(0.42, 0.09, 0.2), 'sirenB', lm); blue.position.set(-0.24, height + 0.04, -0.35);
+    shell.add(red, blue);
+  }
+}
+
+/** Average colour of a material (its texture averaged to one pixel, times the material colour). */
+function avgColor(mat) {
+  const c = (mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1));
+  const img = mat.map?.image;
+  if (img && (img.width || img.videoWidth)) {
+    try {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d');
+      g.drawImage(img, 0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data;
+      c.multiply(new THREE.Color().setRGB(d[0] / 255, d[1] / 255, d[2] / 255, THREE.SRGBColorSpace));
+    } catch { /* ignore */ }
+  }
+  if (mat.transparent || mat.transmission > 0) c.multiplyScalar(0.25); // glass reads dark from afar
+  return c;
+}
+
+/**
+ * Far proxy of a detailed car (from ~30 m): every part simplified (absolute error) and merged into two
+ * meshes: the body in the car's own paint, everything else with per-vertex average colours. Light meshes
+ * stay separate (they glow). Turns ~40 draw calls and 200k+ triangles into 2 calls and a few thousand.
+ */
+export function buildProxy(root, paintMat, lightsMat, errAbs = 0.035) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const paint = [], rest = [];
+  root.traverse((o) => {
+    if (!o.isMesh || o.material === lightsMat || o.userData.proxy) return;
+    let g = o.geometry.index ? o.geometry.clone() : o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.index) { const n = g.attributes.position.count, idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; g.setIndex(new THREE.BufferAttribute(idx, 1)); }
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const src = g.index.array instanceof Uint32Array ? g.index.array : Uint32Array.from(g.index.array);
+    const [idx] = MeshoptSimplifier.simplify(src, g.attributes.position.array, 3, 0, errAbs, ['ErrorAbsolute', 'Permissive']);
+    if (idx.length < 3) return;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g = g.toNonIndexed(); // compact: only the kept triangles
+    if (o.material === paintMat) { paint.push(g); return; }
+    const col = avgColor(Array.isArray(o.material) ? o.material[0] : o.material);
+    const n = g.attributes.position.count, arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    rest.push(g);
+  });
+  return { paintGeo: paint.length ? mergeGeometries(paint) : null, restGeo: rest.length ? mergeGeometries(rest) : null };
+}
+export function proxyRestMaterial(engine) {
+  return cached('proxyRest', () => engine.prepMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 })));
 }

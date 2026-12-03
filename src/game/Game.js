@@ -825,6 +825,7 @@ export class Game {
       });
       const camP = this.engine.camera.position;
       for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); if (v.position.y < SEA_LEVEL - 0.7 || v.sunk) this._sinkVehicle(v); }
+      this.vehicles.updateFarWheels(vehicles);
       this._streamParked(dt);
       this._effects(dt, vehicles);
       this.traffic.update(dt);

@@ -1,9 +1,21 @@
 import * as THREE from 'three';
 import { VehiclePhysics, VEHICLE_SPECS } from './VehiclePhysics.js';
-import { buildProceduralCar, fitGltfCar, PAINTS, lightMats, buildLods, lodGeometries, meshoptReady, LOD_CFG, carDetail } from './VehicleModels.js';
+import { buildProceduralCar, fitGltfCar, PAINTS, lightMats, buildLods, lodGeometries, meshoptReady, LOD_CFG, carDetail, addRoofExtras, buildProxy, proxyRestMaterial } from './VehicleModels.js';
+
+/**
+ * Every car type uses one of the two realistic models (Aurora EV / Veloce GT) with its own paint and roof
+ * extras. The types take over the model's dimensions (so wheels sit exactly in the arches) and keep their
+ * own driving behaviour (mass, power, gearing, drive, grip).
+ */
+export const REALISTIC_BASE = { sedan: 'concept', taxi: 'concept', suv: 'concept', van: 'concept', pickup: 'concept', police: 'sports' };
+for (const [type, base] of Object.entries(REALISTIC_BASE)) {
+  const s = VEHICLE_SPECS[type], b = VEHICLE_SPECS[base];
+  Object.assign(s, { wheelRadius: b.wheelRadius, wheelBase: b.wheelBase, track: b.track, halfExtents: [...b.halfExtents], comY: b.comY, susp: { ...b.susp } });
+}
 import { rng } from '../core/utils.js';
 
-const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _m4 = new THREE.Matrix4();
 
 /** Factory + registry of vehicles. */
 export class VehicleFactory {
@@ -23,12 +35,24 @@ export class VehicleFactory {
    */
   build(type, color) {
     let t = this.templates[type];
+    if (!t && REALISTIC_BASE[type]) {
+      // shares the base model's geometry (and LODs); only roof extras are added
+      this.build(REALISTIC_BASE[type], color);
+      const bt = this.templates[REALISTIC_BASE[type]];
+      t = this.templates[type] = { ...bt, shell: bt.shell.clone() };
+      addRoofExtras(t.shell, type, bt.lights, bt.height);
+    }
     if (!t) {
       t = this.templates[type] = this._buildRaw(type, color);
       const mark = (o) => o.traverse((m) => { if (m.geometry) m.geometry.userData.shared = true; });
       mark(t.shell); t.wheels.forEach(mark);
       // detailed GLB cars get distance LODs (the procedural cars are already light)
       if (LOD_CFG.enabled && (type === 'sports' || type === 'concept')) { buildLods(t.shell); t.wheels.forEach((w) => buildLods(w)); }
+      // far proxy (one simplified body in the car's paint + one merged rest) for the detailed models
+      if (type === 'sports' || type === 'concept') {
+        t.proxy = buildProxy(t.shell, t.paint, t.lights.material);
+        t.wheelProxy = buildProxy(t.wheels[0], null, t.lights.material, 0.02).restGeo;
+      }
     }
     let paint = null;
     if (t.paint) { paint = t.paint.clone(); paint.userData = {}; this.engine.prepMaterial(paint); paint.color.set(color); }
@@ -40,7 +64,38 @@ export class VehicleFactory {
     });
     const shell = t.shell.clone(); swap(shell);
     const wheels = t.wheels.map((w) => { const c = w.clone(); swap(c); return c; });
-    return { shell, wheels, lights, paint, height: t.height, wheelRadius: t.wheelRadius };
+    shell.traverse((m) => { if (m.isMesh && m.material === lights.material) m.userData.keep = true; });
+    let hasProxy = false;
+    if (t.proxy) {
+      const add = (parent, geo, mat) => { if (!geo) return; const m = new THREE.Mesh(geo, mat); m.userData.proxy = true; m.visible = false; m.castShadow = true; m.receiveShadow = true; parent.add(m); };
+      add(shell, t.proxy.paintGeo, paint || t.paint); add(shell, t.proxy.restGeo, proxyRestMaterial(this.engine));
+      // near: the detailed model casts no shadow itself; an invisible copy of the proxy does (2 instead of ~80 shadow draw calls)
+      for (const geo of [t.proxy.paintGeo, t.proxy.restGeo]) if (geo) { const sm = new THREE.Mesh(geo, SHADOW_ONLY); sm.userData.shadowProxy = true; sm.castShadow = true; shell.add(sm); }
+      hasProxy = true;
+    }
+    return { shell, wheels, lights, paint, height: t.height, wheelRadius: t.wheelRadius, hasProxy };
+  }
+
+  /**
+   * Wheels of far cars: one InstancedMesh per detailed model (all far wheels in one draw call),
+   * filled every frame from the wheels' current positions.
+   */
+  updateFarWheels(vehicles) {
+    const fw = this.farWheels || (this.farWheels = {});
+    for (const k in fw) fw[k].count = 0;
+    const m = _m4;
+    for (const v of vehicles) {
+      if (!v.model.hasProxy || !(v._lodLevel >= 1) || !v.root.visible) continue;
+      const base = REALISTIC_BASE[v.type] || v.type, t = this.templates[base];
+      let im = fw[base];
+      if (!im) {
+        im = fw[base] = new THREE.InstancedMesh(t.wheelProxy, proxyRestMaterial(this.engine), 512);
+        im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; im.count = 0; this.engine.scene.add(im);
+      }
+      v.root.updateMatrix();
+      for (const w of v.wheels) { if (im.count >= 512) break; w.updateMatrix(); m.multiplyMatrices(v.root.matrix, w.matrix); im.setMatrixAt(im.count++, m); }
+    }
+    for (const k in fw) fw[k].instanceMatrix.needsUpdate = true;
   }
 
   _buildRaw(type, color) {
@@ -135,15 +190,26 @@ export class Vehicle {
     if (this.hasLods !== false && vis) {
       // switch distances grow with the screen resolution so the simplification always stays below ~1 px
       const k = this.factory.engine.lodScale || 1, cur = this._lodLevel ?? 0;
-      const t1 = (cur >= 1 ? 14.5 : 17.5) * k, t2 = (cur === 2 ? 43.5 : 46.5) * k; // hysteresis: no flicker at the border
+      const t1 = (cur >= 1 ? 26 : 29) * k, t2 = (cur === 2 ? 66 : 70) * k; // hysteresis: no flicker at the border
       const level = d > t2 ? 2 : d > t1 ? 1 : 0;
       if (level !== cur) this._setLod(level);
     }
     const sh = d < 70;
-    if (this._sh !== sh) { this._sh = sh; this.root.traverse((o) => { if (o.isMesh) o.castShadow = sh; }); }
+    if (this._sh !== sh) {
+      this._sh = sh;
+      const px = this.model.hasProxy;
+      this.root.traverse((o) => { if (o.isMesh) o.castShadow = sh && (!px || o.userData.proxy || o.userData.shadowProxy); });
+    }
   }
 
   _setLod(level) {
+    if (this.model.hasProxy) {
+      // far: simplified proxy (2 draw calls) instead of the full detailed model
+      const far = level >= 1;
+      this.model.shell.traverse((o) => { if (!o.isMesh) return; o.visible = o.userData.proxy ? far : o.userData.shadowProxy ? !far : (o.userData.keep ? true : !far); });
+      for (const w of this.wheels) w.visible = !far; // far wheels are drawn instanced by the factory
+      this._lodLevel = level; return;
+    }
     let any = false;
     this.root.traverse((m) => {
       if (!m.isMesh) return;

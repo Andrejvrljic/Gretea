@@ -325,9 +325,10 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
   // ---- lookout: paved parking area, railing towards the sea, benches and lamps
   {
     const L = LOOKOUT, y = lookoutY() + 0.03;
-    const pave = new THREE.PlaneGeometry(L.x1 - L.x0, L.z1 - L.z0); pave.rotateX(-Math.PI / 2);
-    const uvp = pave.attributes.uv; for (let i = 0; i < uvp.count; i++) uvp.setXY(i, uvp.getX(i) * (L.x1 - L.x0) / 8, uvp.getY(i) * (L.z1 - L.z0) / 8);
-    const pm = new THREE.Mesh(pave, roadMat); pm.position.set((L.x0 + L.x1) / 2, y, (L.z0 + L.z1) / 2); pm.receiveShadow = true; group.add(pm);
+    const zTop = ROADS[0].b; // the paving starts exactly where the road ends (no grass gap)
+    const pave = new THREE.PlaneGeometry(L.x1 - L.x0, zTop - L.z0); pave.rotateX(-Math.PI / 2);
+    const uvp = pave.attributes.uv; for (let i = 0; i < uvp.count; i++) uvp.setXY(i, uvp.getX(i) * (L.x1 - L.x0) / 8, uvp.getY(i) * (zTop - L.z0) / 8);
+    const pm = new THREE.Mesh(pave, roadMat); pm.position.set((L.x0 + L.x1) / 2, y, (L.z0 + zTop) / 2); pm.receiveShadow = true; group.add(pm);
     const marks = [];
     for (let x = L.x0 + 3; x <= L.x1 - 3; x += 3) { if (Math.abs(x) < 8) continue; marks.push(x - 0.06, y + 0.02, L.z1 - 1, x + 0.06, y + 0.02, L.z1 - 1, x + 0.06, y + 0.02, L.z1 - 6, x - 0.06, y + 0.02, L.z1 - 1, x + 0.06, y + 0.02, L.z1 - 6, x - 0.06, y + 0.02, L.z1 - 6); }
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(marks, 3)); mg.computeVertexNormals();

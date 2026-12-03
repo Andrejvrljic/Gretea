@@ -71,6 +71,12 @@ float sandY(float x) {
   if (x <= 660.0) return 0.15 + (-0.4) * (x - promEnd) / (660.0 - promEnd);
   if (x <= 700.0) return -0.25 - 1.45 * (x - 660.0) / 40.0;
   float t = min(1.0, (x - 700.0) / (sandEnd - 700.0)); return -1.7 - 4.3 * t;
+}
+// beach of the North Hills across the bay (same profile as NorthHills.naturalHeight near the shore)
+float northY(vec2 p) {
+  float s = -1290.0 - p.y;
+  float land = smoothstep(0.0, 160.0, min(p.x + 1300.0, 900.0 - p.x));
+  return mix(-8.0, -3.5 + 5.5 * smoothstep(-10.0, 55.0, s), land);
 }`)
       .replace('#include <normal_fragment_maps>', `
   {
@@ -89,7 +95,7 @@ float sandY(float x) {
   float deep = max(depthShore, depthBay);
   vec3 shallow = vec3(0.07, 0.38, 0.36);
   diffuseColor.rgb = mix(shallow, diffuseColor.rgb, smoothstep(0.0, 0.9, deep));
-  float wDepth = vOceanWP.z < wallZ ? 6.0 : vOceanWP.y - sandY(vOceanWP.x);
+  float wDepth = vOceanWP.z < wallZ ? mix(6.0, min(6.0, vOceanWP.y - northY(vOceanWP.xz)), smoothstep(-1200.0, -1260.0, vOceanWP.z)) : vOceanWP.y - sandY(vOceanWP.x);
   float foamN = fbm(vOceanWP.xz * 0.35 + vec2(worldGlobals.x * 0.3, 0.0));
   float surf = 1.0 - smoothstep(0.0, 0.14, wDepth + (foamN - 0.5) * 0.1);
   float breakers = (1.0 - smoothstep(0.2, 0.9, wDepth)) * smoothstep(0.05, 0.25, wDepth) * smoothstep(0.55, 0.75, foamN + 0.25 * sin(vOceanWP.x * 0.4 - worldGlobals.x * 1.7));
@@ -103,7 +109,7 @@ float sandY(float x) {
 
   // dense grid near the coast, coarse far away
   const near = new THREE.PlaneGeometry(1400, 2400, 280, 480); near.rotateX(-Math.PI / 2); near.translate(BEACH.shoreX - 60 + 700, 0, 0);
-  const bay = new THREE.PlaneGeometry(1800, 700, 240, 90); bay.rotateX(-Math.PI / 2); bay.translate(-300, 0, BAY.wallZ - 350);
+  const bay = new THREE.PlaneGeometry(1800, 790, 240, 102); bay.rotateX(-Math.PI / 2); bay.translate(-300, 0, BAY.wallZ - 395); // reaches the North Hills beach
   const far = new THREE.PlaneGeometry(12000, 12000, 40, 40); far.rotateX(-Math.PI / 2);
   const add = (g, y = SEA_LEVEL) => { const m = new THREE.Mesh(g, mat); m.position.y = y; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; };
   add(near); add(bay);

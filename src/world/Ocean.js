@@ -99,7 +99,8 @@ float northY(vec2 p) {
   float foamN = fbm(vOceanWP.xz * 0.35 + vec2(worldGlobals.x * 0.3, 0.0));
   float surf = 1.0 - smoothstep(0.0, 0.14, wDepth + (foamN - 0.5) * 0.1);
   float breakers = (1.0 - smoothstep(0.2, 0.9, wDepth)) * smoothstep(0.05, 0.25, wDepth) * smoothstep(0.55, 0.75, foamN + 0.25 * sin(vOceanWP.x * 0.4 - worldGlobals.x * 1.7));
-  float foam = clamp(surf * 0.85 + breakers * 0.55 + smoothstep(0.55, 0.9, vCrest * 1.6) * foamN * 0.5, 0.0, 1.0);
+  float bayIn = smoothstep(-1150.0, -900.0, vOceanWP.x) * step(vOceanWP.z, wallZ) * smoothstep(-1340.0, -1300.0, vOceanWP.z); // sheltered bay: hardly any whitecaps
+  float foam = clamp(surf * 0.85 + breakers * 0.55 + smoothstep(0.55, 0.9, vCrest * 1.6) * smoothstep(0.45, 0.8, foamN) * 0.5 * (1.0 - 0.85 * bayIn), 0.0, 1.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92), foam);
   diffuseColor.a = smoothstep(-0.02, 0.5, wDepth) * mix(0.6, 0.97, smoothstep(0.3, 4.0, wDepth)) + foam * 0.25;
   if (wDepth < -0.02) discard;

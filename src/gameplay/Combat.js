@@ -260,7 +260,7 @@ export class Combat {
     const g = this.game, p = g.player;
     this.fx.update(dt);
     this.cool = Math.max(0, this.cool - dt); this.aimHold = Math.max(0, this.aimHold - dt);
-    if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = MAG; } }
+    if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = this.magazine; } }
     const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
     if (!able) {
       this.aiming = false; p.aiming = false; this.punchT = -1;
@@ -273,7 +273,7 @@ export class Combat {
     if (input.action('weaponNext')) this.setWeapon(this.weapon === WEAPON.FIST ? WEAPON.PISTOL : WEAPON.FIST);
     const fire = input.action('fire');
     if (this.weapon === WEAPON.PISTOL) {
-      if (input.action('reload') && this.ammo < MAG && this.reloadT <= 0) this._reload();
+      if (input.action('reload') && this.ammo < this.magazine && this.reloadT <= 0) this._reload();
       if (fire && this.cool <= 0 && this.reloadT <= 0) {
         if (this.ammo > 0) this._shoot(); else { this.game.audio.play('empty'); this._reload(); }
       }
@@ -290,7 +290,7 @@ export class Combat {
     p.aiming = this.aiming;
   }
 
-  _reload() { this.reloadT = RELOAD; this.game.audio.play('reload'); }
+  _reload() { this.reloadT = this.game.state.upgrades?.reload ? RELOAD * 0.55 : RELOAD; this.game.audio.play('reload'); }
 
   /** Pose + pistol placement; runs right after the player's animation mixer. */
   pose(dt) {
@@ -392,8 +392,8 @@ export class Combat {
 
   /** Save-game fields. */
   saveData() { return { weapon: this.weapon, ammo: this.ammo }; }
-  load(s) { if (s) { this.weapon = s.weapon === WEAPON.PISTOL ? WEAPON.PISTOL : WEAPON.FIST; this.ammo = clamp(s.ammo ?? MAG, 0, MAG); } }
-  get magazine() { return MAG; }
+  load(s) { if (s) { this.weapon = s.weapon === WEAPON.PISTOL ? WEAPON.PISTOL : WEAPON.FIST; this.ammo = clamp(s.ammo ?? this.magazine, 0, this.magazine); } }
+  get magazine() { return this.game.state.upgrades?.mag ? 20 : MAG; } // extended magazine from Coast Defense
 }
 
 /** Duck-typed "vehicle" so a pedestrian falls like after an impact (bullet or punch push). */

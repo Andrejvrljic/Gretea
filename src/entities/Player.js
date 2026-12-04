@@ -60,6 +60,7 @@ export class Player {
     const len = Math.min(1, Math.hypot(ax.x, ax.y));
     let target = RUN;
     if (input.action('sprint')) target = SPRINT;
+    target *= this.game.shops?.sprintMul ?? 1; // energy drink
     if (input.action('walk')) target = WALK;
     if (this.swimming) target = SWIM;
     if (this.aiming) target = Math.min(target, 3.2); // careful steps while aiming

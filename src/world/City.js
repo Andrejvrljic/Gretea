@@ -1,6 +1,6 @@
 import { AIRPORT_AREA } from './Airport.js';
 import * as THREE from 'three';
-import { CityLayout, DISTRICT, SIDEWALK, CURB_H, CITY_MAX, CITY_EDGE, BEACH, BAY, ROAD_HALF } from './CityLayout.js';
+import { CityLayout, DISTRICT, SIDEWALK, CURB_H, CITY_MAX, CITY_EDGE, BEACH, BAY, ROAD_HALF, BEACH_BAR } from './CityLayout.js';
 import { createMaterials } from './Materials.js';
 import { createBuildingMaterial, generateBuildings } from './Buildings.js';
 import { buildGround } from './Ground.js';
@@ -186,7 +186,8 @@ export class City {
       out.push({ x, z, scale: 0.8 + r() * 0.5, rot: r() * 6.28, y: 0 });
     }
     // remove any palm standing on a road
-    return out.filter((p) => !L.isOnRoad(p.x, p.z));
+    const BB = BEACH_BAR; // the beach bar deck stays free
+    return out.filter((p) => !L.isOnRoad(p.x, p.z) && !(p.x > BB.x0 - 3 && p.x < BB.x1 + 3 && p.z > BB.z0 - 3 && p.z < BB.z1 + 3));
   }
 
   update(dt, sky, camera) {

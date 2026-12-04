@@ -12,6 +12,7 @@ import { Police } from '../entities/Police.js';
 import { Ragdoll } from '../entities/Ragdoll.js';
 import { Missions } from '../gameplay/Missions.js';
 import { Dialogue } from '../gameplay/Dialogue.js';
+import { Shops } from '../gameplay/Shops.js';
 import { Audio } from '../audio/Audio.js';
 import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
@@ -94,6 +95,8 @@ export class Game {
     this.smoke = new Smoke(this.engine.scene);
     this.combat = new Combat(this);
     this.dialogue = new Dialogue(this);
+    this.shops = new Shops(this);
+    await this.shops.build();
     this.policeEnabled = true;
     this.server = null; // 'neon1' | 'neon2' | 'neon3' while playing on a server, null = single player
     this._smokeLight = new THREE.Color();
@@ -168,7 +171,7 @@ export class Game {
         const mass = ph.spec.mass;
         const g = f / (mass * 9.81);
         if (g < 6) continue;
-        ph.health = Math.max(0, ph.health - Math.min(120, (g - 6) * 1.1));
+        ph.health = Math.max(0, ph.health - Math.min(120, (g - 6) * 1.1) * (ph.tune?.armor ? 0.5 : 1));
         const v = ph.owner;
         if (v === this.player.vehicle) {
           this.cameraRig.addShake(Math.min(1, g / 40));
@@ -329,7 +332,9 @@ export class Game {
     const s = continueSave ? this.savedGame : null;
     this.audio.start();
     if (s) {
-      Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) } });
+      Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) },
+        biz: s.biz && typeof s.biz === 'object' ? s.biz : {}, homes: Array.isArray(s.homes) ? s.homes : [], upgrades: s.upgrades || {}, tuning: s.tuning || {},
+        outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default' });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
       if (this.player.vehicle) this.exitVehicle(true);
@@ -351,6 +356,7 @@ export class Game {
       if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
       this.state.money = 1500; this.state.collected = []; this.state.cars = []; this.player.health = 100; this.player.armor = 0;
+      Object.assign(this.state, { biz: {}, homes: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default' });
       this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character
@@ -361,6 +367,7 @@ export class Game {
       this.player.constructor.styleOutfit(this.player.char);
       this.engine.scene.add(this.player.char.root);
     }
+    this.shops.applyOutfit(); this.shops._refreshHomeMarkers(); this.shops.payT = 120;
     this.player.char.root.visible = true;
     this.cameraRig.yaw = this.player.heading; this.cameraRig.pitch = 0.15;
     this._streamParked(0, true);
@@ -375,6 +382,7 @@ export class Game {
     if (s && this.server) this.hud.notify('<b>Willkommen zurück auf ' + this.mp.serverName + '!</b><br>Dein Spielstand ($' + this.state.money.toLocaleString('de-DE') + ') wurde geladen.', 7000);
     else this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
     this.hud.notify('Cyan-Marker = Straßenrennen · Orange = Kurierjobs · <kbd>M</kbd> Karte', 7000);
+    this.hud.notify('<b>Läden &amp; Geschäfte:</b> gelbe Quadrate auf der Karte – einkaufen, Geschäfte kaufen und Geld verdienen. Die Strandbar ist gleich hier am Strand!', 9000);
     this.lastSave = performance.now();
   }
 
@@ -632,7 +640,8 @@ export class Game {
     this.audio.play('wasted');
     this.engine.finish.uniforms.wasted.value = 1;
     this.police.clear(); this.missions.active && this.missions.fail('Du bist gestorben.');
-    setTimeout(() => this._respawn(HOSPITAL, 'Port Solana General Hospital · Behandlungskosten −$200', 200), 4200);
+    const home = this.shops.homeSpawn();
+    setTimeout(() => (home ? this._respawn(home, `Du wachst zu Hause auf · <b>${home.name}</b>`, 0) : this._respawn(HOSPITAL, 'Port Solana General Hospital · Behandlungskosten −$200', 200)), 4200);
   }
 
   onBusted() {
@@ -847,6 +856,11 @@ export class Game {
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);
       this.missions.update(dt);
       this.dialogue.update(dt);
+      this.shops.update(dt);
+      // tuning bought at Coast Customs works in whatever car the player drives
+      const tv = this.player.vehicle;
+      if (this._tunedV && this._tunedV !== tv) this._tunedV.phys.tune = null;
+      if (tv) { tv.phys.tune = this.shops.tune; this._tunedV = tv; }
       if (this.plane) this._updatePlane(dt); else this.cameraRig.update(dt, input, this.player);
       this.hud.update(dt);
       this._hints();
@@ -872,6 +886,7 @@ export class Game {
     const input = this.input, p = this.player;
     if (p.dead) return;
     if (input.action('garage')) { this.openGarage(); return; }
+    if (!this.missionHint && input.action('mission')) { const s = this.shops.target(); if (s) { this.shops.open(s); return; } }
     if (!p.vehicle && !this.missionHint && input.action('mission')) {
       const ped = this.dialogue.target(); if (ped) { this.dialogue.start(ped); return; }
       const h = this._houseDoor(); if (h) { this._useDoor(h); return; }
@@ -967,6 +982,7 @@ export class Game {
     if (this.plane) return;
     if (this.dialogue.open) { this.hud.hint(null); return; }
     let hint = this.missionHint;
+    if (!hint && !p.dead) { const s = this.shops.target(); if (s) hint = this.shops.hint(s); }
     if (!hint && !p.vehicle && !p.ragdoll) {
       const v = this.nearestEnterable();
       if (v) hint = `<kbd>F</kbd> ${v.isTraffic ? 'Auto klauen' : 'Einsteigen'} · <b>${v.spec.name}</b>`;
@@ -1060,6 +1076,7 @@ export class Game {
 
   blips() {
     const out = this.missions.blips();
+    for (const b of this.shops.blips()) out.push(b);
     for (const b of this.mp.blips()) out.push(b);
     for (const c of this.police.cars) out.push({ x: c.position.x, z: c.position.z, color: Math.floor(this.engine.time * 4) % 2 ? '#e33' : '#36f', size: 5, edge: this.police.wanted > 0 });
     if (this.player.vehicle) return out;

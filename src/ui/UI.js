@@ -106,7 +106,7 @@ export class HUD {
     this.$ = (s) => this.el.querySelector(s);
     this.minimap = new Minimap(this.$('#minimap'), game.city.layout, game.city.buildingData.footprints);
     this._districtT = 0; this._lastDistrict = ''; this._radioT = 0; this._fpsAcc = 0; this._fpsN = 0;
-    this.bigMap = h('<div id="bigmap" class="hidden"><canvas></canvas><div class="legend"><b>Karte</b><br><span style="color:#ffb347">●</span> Missionen &nbsp;<span style="color:#3de0ff">●</span> Rennen<br><span style="color:#7cff9b">●</span> Geld &nbsp;<span style="color:#ff3d8b">●</span> Sammelobjekte<br><span style="color:#e33">●</span> Polizei &nbsp;<span style="color:#c7a2ff">■</span> Lackiererei<br><small>M / Tab schließen</small></div></div>');
+    this.bigMap = h('<div id="bigmap" class="hidden"><canvas></canvas><div class="legend"><b>Karte</b><br><span style="color:#ffb347">●</span> Missionen &nbsp;<span style="color:#3de0ff">●</span> Rennen<br><span style="color:#7cff9b">●</span> Geld &nbsp;<span style="color:#ff3d8b">●</span> Sammelobjekte<br><span style="color:#e33">●</span> Polizei &nbsp;<span style="color:#c7a2ff">■</span> Lackiererei<br><span style="color:#ffd23d">■</span> Geschäfte &nbsp;<span style="color:#7cff9b">■</span> Dein Besitz<br><small>M / Tab schließen</small></div></div>');
     document.getElementById('ui-root').appendChild(this.bigMap);
   }
   show(v) { this.el.classList.toggle('hidden', !v); }
@@ -280,6 +280,7 @@ export class Menu {
       <button class="menu-btn" data-p="resume">Fortsetzen</button>
       <button class="menu-btn" data-p="spawn">Zum Spawnpunkt</button>
       <button class="menu-btn" data-p="map">Karte</button>
+      <button class="menu-btn" data-p="property">Mein Besitz</button>
       <button class="menu-btn" data-p="save">Spiel speichern</button>
       <button class="menu-btn" data-p="settings">Einstellungen</button>
       <button class="menu-btn" data-p="controls">Steuerung</button>
@@ -324,6 +325,7 @@ export class Menu {
     if (a === 'spawn') return g.respawnAtSpawn();
     if (a === 'map') { this.showPause(false); g.hud.toggleMap(true); g.mapOpen = true; return; }
     if (a === 'save') return g.save(true);
+    if (a === 'property') return this._panel(g.shops.overviewHTML()).classList.add('shop-panel');
     if (a === 'settings') return this.openSettings();
     if (a === 'controls') return this.openControls();
     if (a === 'quit') return g.quitToMenu();
@@ -510,7 +512,7 @@ export class Menu {
       <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
-      <kbd>E</kbd><span>Mission starten · Leute ansprechen · Haus betreten</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
+      <kbd>E</kbd><span>Mission starten · Läden betreten · Leute ansprechen · Haus betreten</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);
   }
 

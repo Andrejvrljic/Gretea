@@ -93,6 +93,8 @@ export class VehiclePhysics {
     let drive = 0, brakeForce = 0;
     if (this.reverse) { drive = -brake * 0.55; brakeForce = throttle * s.brake * BRAKE_MULT; }
     else { drive = throttle; brakeForce = brake * s.brake * BRAKE_MULT; }
+    const tu = this.tune; // tuning bought by the player (null for every other car)
+    if (tu) brakeForce *= tu.brake;
     if (!this.engineOn) drive = 0;
 
     // --- gearbox & engine
@@ -115,9 +117,9 @@ export class VehiclePhysics {
     let engineForce = 0;
     if (Math.abs(drive) > 0.01 && !shifting) {
       const tq = this.torqueAt(Math.max(this.rpm, idle + 300)) * (s.electric ? s.gears[0] : s.gears[this.gear - 1] * s.final);
-      engineForce = (tq / s.wheelRadius) * drive * 0.92;
+      engineForce = (tq / s.wheelRadius) * drive * 0.92 * (tu ? tu.power : 1);
       // power limit
-      const pmax = s.power / Math.max(Math.abs(v), 4);
+      const pmax = s.power * (tu ? tu.power : 1) / Math.max(Math.abs(v), 4);
       engineForce = Math.sign(engineForce) * Math.min(Math.abs(engineForce), pmax);
       if (this.rpm >= s.redline && !s.electric) engineForce *= 0.2;
     } else if (!s.electric && Math.abs(v) > 1) {
@@ -133,8 +135,10 @@ export class VehiclePhysics {
     const hb = inp.handbrake;
     c.setWheelBrake(2, bImp + hb * s.mass * 2.0 * dt / 2);
     c.setWheelBrake(3, bImp + hb * s.mass * 2.0 * dt / 2);
-    c.setWheelFrictionSlip(2, s.grip * (1 - hb * 0.62));
-    c.setWheelFrictionSlip(3, s.grip * (1 - hb * 0.62));
+    const gm = tu ? tu.grip : 1;
+    c.setWheelFrictionSlip(0, s.grip * gm); c.setWheelFrictionSlip(1, s.grip * gm);
+    c.setWheelFrictionSlip(2, s.grip * gm * (1 - hb * 0.62));
+    c.setWheelFrictionSlip(3, s.grip * gm * (1 - hb * 0.62));
     const side = s.side ?? SIDE;
     c.setWheelSideFrictionStiffness(2, side * (1 - hb * 0.5));
     c.setWheelSideFrictionStiffness(3, side * (1 - hb * 0.5));

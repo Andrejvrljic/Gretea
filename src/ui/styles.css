@@ -238,3 +238,16 @@ body.touch-on #talk .opts kbd { display: none; }
 #say b { color: var(--orange); }
 #say.hidden { display: none; }
 #say.in { animation: linein .25s ease; }
+
+/* ---------- Shops ---------- */
+.shop-panel .shop-sub { font-size: 13px; color: var(--muted); margin: -8px 0 6px; }
+.shop-panel .shop-sub b { color: var(--money); }
+.shop-panel .shop-row { gap: 12px; }
+.shop-panel .shop-row label { flex: 1; min-width: 0; }
+.shop-panel .shop-row small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.shop-panel .shop-row .btn { min-width: 92px; justify-content: center; flex-shrink: 0; }
+.shop-panel .shop-row .btn[disabled] { opacity: .55; pointer-events: none; }
+.shop-panel .btn-pair { display: flex; gap: 6px; flex-shrink: 0; }
+.shop-panel .btn-pair .btn { min-width: 0; padding: 11px 14px; }
+.shop-panel .shop-note { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.shop-panel .swatch { display: inline-block; width: 18px; height: 18px; border-radius: 5px; vertical-align: -3px; margin-right: 8px; border: 1px solid rgba(255,255,255,.3); }

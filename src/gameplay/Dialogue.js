@@ -110,6 +110,10 @@ const NEWS = [
   'Wenn’s regnet, wird die Straße richtig rutschig. Fahr dann lieber langsamer.',
   'Die Polizei ist hier ziemlich schnell. Wer Ärger macht, hat sie in Sekunden am Hals.',
   'Fast jedes Haus hat eine Tür, in die man reingehen kann. Einfach mal davor stellen.',
+  'Wusstest du, dass man in Port Solana ganze Geschäfte kaufen kann? Die bringen jede Stunde Geld ein. Die gelben Quadrate auf der Karte!',
+  'Die Sunset Shack am Strand macht die besten Fisch-Tacos. Und wer genug Geld hat, kann die ganze Bar kaufen.',
+  'Bei Coast Customs im Hafen tunen sie dir den Motor. Danach zieht selbst eine alte Limousine richtig los.',
+  'Ein eigenes Zuhause lohnt sich: Solana Immobilien in Downtown verkauft Wohnungen – sogar eine Strandvilla.',
   'Im Radio laufen mehrere Sender. Im Auto einfach weiterschalten, bis was Gutes kommt.',
 ];
 
@@ -122,6 +126,7 @@ const PLACES = [
   { id: 'paint', name: 'Pastel Paint & Go', line: 'Die Lackiererei im Port District. Die machen dir jedes Auto neu – und die Polizei verliert dich aus den Augen.', at: (g) => [g.missions.paintShop.x, g.missions.paintShop.z] },
   { id: 'airport', name: 'Flughafen', line: 'Der Flughafen im Westen! Ich schaue da gern den Flugzeugen beim Starten zu.', at: () => [-1180, 600] },
   { id: 'arch', name: 'Harbor Arch Bridge', line: 'Die Harbor Arch Bridge im Westen. Fahr mal bei Sonnenuntergang drüber.', at: () => [-880, BAY.wallZ - 40], via: [[-560, BAY.wallZ + 20]] },
+  { id: 'bar', name: 'Sunset Shack', line: 'Die Sunset Shack, die Strandbar gleich südlich vom Ocean Drive! Cocktails, Tacos und Blick aufs Meer.', at: () => [614, 4] },
   { id: 'ocean', name: 'Ocean Drive', line: 'Der Ocean Drive am Meer. Die Promenade ist perfekt für einen Spaziergang.', at: (g, p) => [CITY_MAX + 4, Math.max(-500, Math.min(500, p.z))] },
 ];
 function blockOf(g, district, p) {

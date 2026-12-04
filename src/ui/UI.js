@@ -463,6 +463,7 @@ export class Menu {
       <div class="row"><label>Gesamt</label>${rng('masterVolume', 0, 1, 0.05)}</div>
       <div class="row"><label>Musik / Radio</label>${rng('musicVolume', 0, 1, 0.05)}</div>
       <div class="row"><label>Effekte</label>${rng('sfxVolume', 0, 1, 0.05)}</div>
+      <div class="row"><label>Stimmen der Passanten</label>${chk('pedVoices')}</div>
       <h3>Steuerung</h3>
       <div class="row"><label>Mausempfindlichkeit</label>${rng('mouseSensitivity', 0.2, 3, 0.1)}</div>
       <div class="row"><label>Y-Achse invertieren</label>${chk('invertY')}</div>
@@ -509,7 +510,7 @@ export class Menu {
       <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
-      <kbd>E</kbd><span>Mission starten (am Marker)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
+      <kbd>E</kbd><span>Mission starten · Leute ansprechen · Haus betreten</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);
   }
 

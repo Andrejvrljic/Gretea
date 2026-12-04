@@ -118,6 +118,17 @@ export class Missions {
     return [[p.x, p.z], [R(i0), R(j0)], [R(i1), R(j0)], [R(i1), R(j1)], [x, z]];
   }
 
+  /** A destination on the map (e.g. recommended by a pedestrian); `via` = points the route passes first. */
+  setWaypoint(x, z, name, via = null) { this.waypoint = { x, z, name, via }; this._wpT = 0; if (!this.active) this.gpsPath = this._wpPath(this.waypoint); }
+  clearWaypoint() { this.waypoint = null; if (!this.active) this.gpsPath = null; }
+  _wpPath(w) {
+    const pts = [...(w.via || []), [w.x, w.z]];
+    // skip via points the player has already passed (closer to the goal than the via point is)
+    const p = this.game.player.position;
+    while (pts.length > 1 && Math.hypot(p.x - w.x, p.z - w.z) < Math.hypot(pts[0][0] - w.x, pts[0][1] - w.z)) pts.shift();
+    return [...this.route(pts[0][0], pts[0][1]), ...pts.slice(1)];
+  }
+
   blips() {
     const out = [];
     if (!this.active) {
@@ -126,6 +137,7 @@ export class Missions {
     }
     out.push({ x: this.paintShop.x, z: this.paintShop.z, color: '#c7a2ff', shape: 'square', size: 6, name: 'Pastel Paint & Go' });
     if (this.active?.target) out.push({ x: this.active.target[0], z: this.active.target[1], color: '#ffe14d', size: 9, edge: true, name: 'Ziel' });
+    else if (this.waypoint) out.push({ x: this.waypoint.x, z: this.waypoint.z, color: '#ffe14d', size: 9, edge: true, name: this.waypoint.name });
     for (const c of this.collectibles) out.push({ x: c.mesh.position.x, z: c.mesh.position.z, color: '#ff3d8b', size: 4 });
     for (const c of this.cash) out.push({ x: c.mesh.position.x, z: c.mesh.position.z, color: '#7cff9b', size: 4 });
     return out;
@@ -172,6 +184,12 @@ export class Missions {
     if (p.vehicle) {
       if (p.vehicle.phys.airborne) this.air = (this.air || 0) + dt;
       else { if (this.air > 1.3) { const bonus = Math.round(this.air * 150); g.addMoney(bonus); g.hud.big('Stunt!', 'passed', `${this.air.toFixed(1)} s Flugzeit · +$${bonus}`, 2200); g.audio.play('mission'); g.state.stats.stunts = (g.state.stats.stunts || 0) + 1; } this.air = 0; }
+    }
+    // waypoint someone recommended (GPS line until the player gets there)
+    const w = this.waypoint;
+    if (w && !this.active) {
+      if (Math.hypot(pos.x - w.x, pos.z - w.z) < 30) { g.hud.notify(`Ziel erreicht: <b>${w.name}</b>`); g.audio.play('checkpoint'); this.clearWaypoint(); }
+      else if ((this._wpT = (this._wpT || 0) - dt) <= 0) { this._wpT = 0.5; this.gpsPath = this._wpPath(w); }
     }
     // active mission
     if (this.active) { g.missionHint = null; this._updateActive(dt); }

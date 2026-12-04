@@ -3,6 +3,7 @@ import { AnimState } from './Characters.js';
 import { Ragdoll } from './Ragdoll.js';
 import { rng, clamp, dampAngle } from '../core/utils.js';
 import { N_ROADS, CURB_H, roadPos, BEACH, BAY } from '../world/CityLayout.js';
+import { makePersona } from '../gameplay/Dialogue.js';
 
 const CIVIL = ['man_beard', 'man_casual', 'woman_casual', 'man_casual', 'woman_casual'];
 const CORNER = [[1, 1], [-1, 1], [-1, -1], [1, -1]]; // NW, NE, SE, SW (offset of corner from its intersection)
@@ -35,7 +36,7 @@ export class Pedestrians {
     const c = lib.create(key, { seed: 1000 + i, variation: true });
     c.root.visible = false;
     this.game.engine.scene.add(c.root);
-    this.pool.push({ char: c, anim: new AnimState(c), id: i });
+    this.pool.push({ char: c, anim: new AnimState(c), id: i, female: /woman/.test(key) });
   }
 
   get count() { return this.active.length; }
@@ -53,7 +54,8 @@ export class Pedestrians {
     Object.assign(ped, {
       block: b, edge, t, dir: this.r() < 0.5 ? 1 : -1, x, z, y: CURB_H, heading: 0,
       speed: 1.15 + this.r() * 0.45, lateral: (this.r() - 0.3) * 1.6, state: 'walk', timer: 0, crossing: null,
-      flee: 0, panicFrom: null, hp: 100, lod: 0, updAcc: 0,
+      flee: 0, panicFrom: null, hp: 100, lod: 0, updAcc: 0, talking: null, gestureT: 0,
+      persona: makePersona(this._pid = (this._pid || 0) + 7919, ped.female),
     });
     ped.char.root.visible = true;
     ped.anim.play('walk', 0);
@@ -66,7 +68,7 @@ export class Pedestrians {
     if (!this.pool.length && this.created < this.capacity) this._create();
     const ped = this.pool.pop(); if (!ped) return null;
     const b = this.layout.blockAt(x, z) || this.layout.blocks[0];
-    Object.assign(ped, { block: b, edge: 0, t: 0.5, dir: 1, x, z, y, heading, speed: 1.3, lateral: 0, state: 'walk', timer: 0, crossing: null, flee: 0, panicFrom: null, hp: 100, lod: 0, updAcc: 0 });
+    Object.assign(ped, { block: b, edge: 0, t: 0.5, dir: 1, x, z, y, heading, speed: 1.3, lateral: 0, state: 'walk', timer: 0, crossing: null, flee: 0, panicFrom: null, hp: 100, lod: 0, updAcc: 0, talking: null, gestureT: 0, persona: makePersona(this._pid = (this._pid || 0) + 7919, ped.female) });
     ped.char.root.visible = true; ped.char.root.position.set(x, y, z); ped.char.root.rotation.y = heading;
     ped.anim.play('idle', 0);
     this.active.push(ped);
@@ -171,6 +173,14 @@ export class Pedestrians {
   }
 
   _move(ped, dt, lights, night) {
+    // in a conversation with the player: stand still, face them, gesture now and then
+    if (ped.talking && !(ped.flee > 0)) {
+      const t = ped.talking;
+      ped.heading = dampAngle(ped.heading, Math.atan2(t.x - ped.x, t.z - ped.z), 6, dt);
+      if (ped.gestureT > 0) { ped.gestureT -= dt; if (ped.gestureT <= 0) ped.anim.play('idle', 0.4); }
+      else ped.anim.play('idle', 0.4);
+      return;
+    }
     // fleeing: run along the sidewalk (never through buildings), away from the danger
     const fleeing = ped.flee > 0;
     if (fleeing) {

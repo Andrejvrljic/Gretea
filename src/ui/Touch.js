@@ -51,7 +51,7 @@ export class TouchControls {
         e.preventDefault(); b.style.filter = 'brightness(1.8)';
         if (k === 'gas' || k === 'brake') input.touch.buttons.add(k);
         else if (codes[k]) { input.keys.add(codes[k]); input.pressed.add(codes[k]); }
-        game.audio.start();
+        game.audio.start(); game.dialogue?.voice.unlock();
       });
       const up = () => { b.style.filter = ''; input.touch.buttons.delete(k); if (codes[k]) input.keys.delete(codes[k]); };
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
@@ -59,5 +59,10 @@ export class TouchControls {
   }
   /** Admin buttons only for admin accounts (fly: SPRUNG = up, SPRINT = down). */
   setAdmin(on) { this.root.querySelectorAll('.adm').forEach((b) => { b.style.display = on ? '' : 'none'; }); }
-  show(v) { this.root.style.display = v ? '' : 'none'; }
+  show(v) {
+    this.root.style.display = v ? '' : 'none';
+    // a button or the stick may have been held while the controls were hidden: nothing may stay pressed
+    if (v) { this.root.querySelectorAll('[data-b]').forEach((b) => { b.style.filter = ''; }); this.root.querySelector('.stick i').style.transform = ''; }
+    const t = this.game.input.touch; t.move.x = 0; t.move.y = 0; t.buttons.clear();
+  }
 }

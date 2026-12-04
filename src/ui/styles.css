@@ -215,3 +215,26 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
 
 #menu { transition: background .4s ease; }
 #menu.previewing { background: linear-gradient(90deg, rgba(8,4,18,.7) 0%, rgba(8,4,18,0) 26%); }
+
+/* ---------- Talking to pedestrians ---------- */
+#talk { position: absolute; z-index: 20; left: 50%; bottom: 4vh; transform: translateX(-50%); width: min(640px, 94vw); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px 12px; backdrop-filter: blur(10px); box-shadow: 0 20px 60px rgba(0,0,0,.55); animation: talkin .22s ease; }
+#talk.hidden { display: none; }
+@keyframes talkin { from { opacity: 0; transform: translate(-50%, 14px); } }
+#talk .who { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+#talk .nm { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 24px; letter-spacing: .03em; color: var(--orange); }
+#talk .job { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+#talk .line { font-size: 17px; line-height: 1.45; min-height: 2.9em; margin-bottom: 12px; }
+#talk .line.in { animation: linein .3s ease; }
+@keyframes linein { from { opacity: 0; transform: translateY(4px); } }
+#talk .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+#talk .opts button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 9px; background: rgba(255,255,255,.06); border: 1px solid var(--line); font-size: 14px; line-height: 1.25; transition: background .12s, border-color .12s; }
+#talk .opts button:hover, #talk .opts button.sel { background: rgba(255,61,139,.16); border-color: var(--pink); }
+#talk .opts button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#talk .foot { margin-top: 9px; font-size: 11px; color: var(--muted); text-align: right; }
+body.touch-on #talk .opts button { min-height: 30px; padding: 12px 14px; font-size: 15px; }
+body.touch-on #talk .opts kbd { display: none; }
+@media (max-width: 560px) { #talk .opts { grid-template-columns: 1fr; } #talk .opts button:last-child:nth-child(odd) { grid-column: auto; } }
+#say { position: absolute; z-index: 19; left: 50%; bottom: 23vh; transform: translateX(-50%); max-width: min(560px, 90vw); background: rgba(10,6,20,.78); border: 1px solid var(--line); padding: 9px 16px; border-radius: 10px; font-size: 16px; line-height: 1.4; text-align: center; }
+#say b { color: var(--orange); }
+#say.hidden { display: none; }
+#say.in { animation: linein .25s ease; }

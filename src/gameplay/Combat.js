@@ -261,7 +261,7 @@ export class Combat {
     this.fx.update(dt);
     this.cool = Math.max(0, this.cool - dt); this.aimHold = Math.max(0, this.aimHold - dt);
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = MAG; } }
-    const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen;
+    const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
     if (!able) {
       this.aiming = false; p.aiming = false; this.punchT = -1;
       // the pose (and with it the pistol placement) is not updated in a car / as ragdoll: hide the gun

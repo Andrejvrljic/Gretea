@@ -16,6 +16,7 @@ const DEFAULTS = {
   masterVolume: 0.8, musicVolume: 0.55, sfxVolume: 0.9,
   mouseSensitivity: 1.0, invertY: false,
   showFps: false,
+  pedVoices: true, // pedestrians read their lines aloud with the system's speech voices (offline)
   fpsCap: 60, // frame limiter: 60 fps is smooth and keeps 120/144 Hz screens from rendering twice the frames (heat, throttling)
   timeScale: 1, // game-minutes per real second multiplier (1 = 1 game hour per 2 real minutes)
   language: 'de',

@@ -11,6 +11,7 @@ import { Pedestrians } from '../entities/Pedestrians.js';
 import { Police } from '../entities/Police.js';
 import { Ragdoll } from '../entities/Ragdoll.js';
 import { Missions } from '../gameplay/Missions.js';
+import { Dialogue } from '../gameplay/Dialogue.js';
 import { Audio } from '../audio/Audio.js';
 import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
@@ -92,6 +93,7 @@ export class Game {
     this.rain = new Rain(this.engine.scene);
     this.smoke = new Smoke(this.engine.scene);
     this.combat = new Combat(this);
+    this.dialogue = new Dialogue(this);
     this.policeEnabled = true;
     this.server = null; // 'neon1' | 'neon2' | 'neon3' while playing on a server, null = single player
     this._smokeLight = new THREE.Color();
@@ -820,13 +822,13 @@ export class Game {
         let d = want - this.sky.hour; if (d > 12) d -= 24; if (d < -12) d += 24;
         if (Math.abs(d) > 0.5) this.sky.setHour(want); else this.sky.advance(d);
       } else this.sky.advance(dt * this.settings.get('timeScale') / 120);
-      this._playerControls(dt);
+      if (!this.dialogue.open) this._playerControls(dt);
       this.combat.update(dt, input);
       // physics (fixed step)
       const vehicles = this.allVehicles();
       this.physics.step(dt, (fdt) => {
         for (const v of vehicles) v.physicsStep(fdt);
-        this.player.physicsStep(fdt, this.freezeControls ? { moveAxis: () => ({ x: 0, y: 0 }), action: () => false } : input, this.cameraRig.facingYaw);
+        this.player.physicsStep(fdt, this.freezeControls || this.dialogue.open ? { moveAxis: () => ({ x: 0, y: 0 }), action: () => false } : input, this.cameraRig.facingYaw);
       });
       const camP = this.engine.camera.position;
       for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); if (v.position.y < SEA_LEVEL - 0.7 || v.sunk) this._sinkVehicle(v); }
@@ -844,6 +846,7 @@ export class Game {
       this.player.update(dt);
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);
       this.missions.update(dt);
+      this.dialogue.update(dt);
       if (this.plane) this._updatePlane(dt); else this.cameraRig.update(dt, input, this.player);
       this.hud.update(dt);
       this._hints();
@@ -869,7 +872,10 @@ export class Game {
     const input = this.input, p = this.player;
     if (p.dead) return;
     if (input.action('garage')) { this.openGarage(); return; }
-    if (!p.vehicle && !this.missionHint && input.action('mission')) { const h = this._houseDoor(); if (h) { this._useDoor(h); return; } }
+    if (!p.vehicle && !this.missionHint && input.action('mission')) {
+      const ped = this.dialogue.target(); if (ped) { this.dialogue.start(ped); return; }
+      const h = this._houseDoor(); if (h) { this._useDoor(h); return; }
+    }
     if (this.isAdmin) {
       if (input.action('fly')) this.toggleFly();
       if (input.action('admin')) { this.openAdmin(); return; }
@@ -957,6 +963,7 @@ export class Game {
   _hints() {
     const p = this.player;
     if (this.plane) return;
+    if (this.dialogue.open) { this.hud.hint(null); return; }
     let hint = this.missionHint;
     if (!hint && !p.vehicle && !p.ragdoll) {
       const v = this.nearestEnterable();
@@ -964,6 +971,7 @@ export class Game {
     }
     if (!hint && p.vehicle?.phys.isUpsideDown() && p.vehicle.speed < 2) hint = '<kbd>R</kbd> Auto aufrichten';
     if (!hint && !p.vehicle && this.parkedPlane && p.position.distanceTo(this.parkedPlane.position) < 22) hint = '<kbd>F</kbd> Einsteigen · <b>Jumbojet</b>';
+    if (!hint && !p.vehicle && !p.dead) { const ped = this.dialogue.target(); if (ped) hint = this.dialogue.hint(ped); }
     if (!hint && !p.vehicle && !p.dead) { const h = this._houseDoor(); if (h) hint = h.inside ? '<kbd>E</kbd> Haus verlassen' : '<kbd>E</kbd> Haus betreten'; }
     this.hud.hint(hint);
   }

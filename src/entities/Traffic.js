@@ -79,6 +79,7 @@ export class Traffic {
 
   update(dt) {
     const game = this.game;
+    this.honkCD = Math.max(0, (this.honkCD || 0) - dt);
     const p = game.player.position;
     const all = game.allVehicles();
     // spawn / despawn around the player
@@ -151,7 +152,7 @@ export class Traffic {
     }
     if (ai.pIdx >= ai.path.length - 1 && distEnd < 3 && !ai.inIntersection && (st === 'G')) this._planNext(v);
     // car following: nearest obstacle in a forward cone
-    let gap = Infinity, obstacleSpeed = 0;
+    let gap = Infinity, obstacleSpeed = 0, blocker = null;
     for (const o of all) {
       if (o === v) continue;
       const ox = o.position.x - pos.x, oz = o.position.z - pos.z;
@@ -159,14 +160,15 @@ export class Traffic {
       const lat = Math.abs(ox * rightX + oz * rightZ);
       if (lat > 2.0 + Math.abs(steer) * 1.5) continue;
       const g = along - (o.spec ? o.spec.halfExtents[2] : 0.5) - v.spec.halfExtents[2];
-      if (g < gap) { gap = g; obstacleSpeed = o.forwardSpeed ?? 0; }
+      if (g < gap) { gap = g; obstacleSpeed = o.forwardSpeed ?? 0; blocker = o; }
     }
     // pedestrians / player on foot
     for (const ped of this.game.pedestriansOnRoad()) {
       const ox = ped.x - pos.x, oz = ped.z - pos.z;
       const along = ox * _f.x + oz * _f.z; if (along < 0 || along > 25) continue;
       if (Math.abs(ox * rightX + oz * rightZ) > 2.2) continue;
-      gap = Math.min(gap, along - v.spec.halfExtents[2] - 0.8);
+      const g = along - v.spec.halfExtents[2] - 0.8;
+      if (g < gap) { gap = g; blocker = ped; }
     }
     if (gap < 40) {
       const safe = 3 + Math.max(0, speed) * 1.0;
@@ -174,10 +176,18 @@ export class Traffic {
       vt = Math.min(vt, Math.max(0, vFollow));
       if (gap < 2.5) vt = 0;
     }
-    // honk when blocked by the player for a while
+    // honk – rarely: only when the player blocks the way for a few seconds (or a real jam lasts long),
+    // never just for waiting in a queue at a red light; at most one horn every 10 s in the whole city
+    const pl = this.game.player;
+    const byPlayer = blocker && (blocker === pl.vehicle || blocker === pl.position);
     const blocked = gap < 8 && speed < 1;
     ai.honkT = blocked ? ai.honkT + dt : 0;
-    if (ai.honkT > 2.5 && this.r() < dt * 0.8) { this.game.audio?.play('horn', { pos: v.position, short: true }); }
+    ai.honkCD = Math.max(0, (ai.honkCD || 0) - dt);
+    if (ai.honkT > (byPlayer ? 3 : 25) && ai.honkCD <= 0 && this.honkCD <= 0) {
+      const d = v.position.distanceTo(pl.position);
+      if (d < 90) this.game.audio?.play('horn', { pos: v.position, short: true, vol: 1 - d / 90 });
+      ai.honkCD = byPlayer ? 20 + this.r() * 10 : 60 + this.r() * 30; this.honkCD = 10; ai.honkT = 0;
+    }
     // longitudinal control
     const err = vt - speed;
     let throttle = 0, brake = 0;

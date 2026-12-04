@@ -893,7 +893,9 @@ export class Game {
     if (v) {
       const d = this.freezeControls ? { throttle: 0, brake: 0, steer: 0, handbrake: 1 } : input.driveAxes();
       v.setInput(d.throttle, d.brake, d.steer, d.handbrake);
-      if (input.action('horn') && !this._hornT) { this.audio.play('horn'); this._hornT = 0.5; this.peds.panicAt(v.position, 12); }
+      const horn = input.action('horn'); // one honk per press (holding the key does not repeat it)
+      if (horn && !this._hornHeld && !this._hornT) { this.audio.play('horn'); this._hornT = 0.5; this.peds.panicAt(v.position, 12); }
+      this._hornHeld = horn;
       this._hornT = Math.max(0, (this._hornT || 0) - dt);
       if (input.action('camera')) this.cameraRig.cycleView();
       if (input.action('lights')) v.lightsOn = !v.lightsOn;

@@ -44,7 +44,7 @@ export class TouchControls {
     const lend = (e) => { if (e.pointerId === lid) lid = null; };
     look.addEventListener('pointerup', lend); look.addEventListener('pointercancel', lend);
     // buttons
-    const codes = { enter: 'KeyF', jump: 'Space', sprint: 'ShiftLeft', horn: 'KeyH', mission: 'KeyE', map: 'KeyM', pause: 'Escape', chat: 'KeyT', fire: 'Mouse0', weapon: 'KeyQ', garage: 'KeyG', fly: 'KeyK', admin: 'KeyO' };
+    const codes = this.codes = { enter: 'KeyF', jump: 'Space', sprint: 'ShiftLeft', horn: 'KeyH', mission: 'KeyE', map: 'KeyM', pause: 'Escape', chat: 'KeyT', fire: 'Mouse0', weapon: 'KeyQ', garage: 'KeyG', fly: 'KeyK', admin: 'KeyO' };
     root.querySelectorAll('[data-b]').forEach((b) => {
       const k = b.dataset.b;
       b.addEventListener('pointerdown', (e) => {
@@ -63,6 +63,7 @@ export class TouchControls {
     this.root.style.display = v ? '' : 'none';
     // a button or the stick may have been held while the controls were hidden: nothing may stay pressed
     if (v) { this.root.querySelectorAll('[data-b]').forEach((b) => { b.style.filter = ''; }); this.root.querySelector('.stick i').style.transform = ''; }
-    const t = this.game.input.touch; t.move.x = 0; t.move.y = 0; t.buttons.clear();
+    const inp = this.game.input, t = inp.touch; t.move.x = 0; t.move.y = 0; t.buttons.clear();
+    for (const c of Object.values(this.codes || {})) inp.keys.delete(c);
   }
 }

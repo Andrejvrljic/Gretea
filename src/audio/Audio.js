@@ -163,7 +163,8 @@ export class Audio {
         const g = ctx.createGain(); g.connect(this.sfx);
         const dur = opts.short ? 0.35 : 0.6;
         for (const f of [392, 494]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; o.connect(lp); lp.connect(g); o.start(t); o.stop(t + dur); }
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(opts.pos ? 0.05 : 0.12, t + 0.02); g.gain.setValueAtTime(opts.pos ? 0.05 : 0.12, t + dur - 0.05); g.gain.linearRampToValueAtTime(0, t + dur);
+        const hv = opts.pos ? 0.05 * Math.max(0.15, opts.vol ?? 1) : 0.12;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(hv, t + 0.02); g.gain.setValueAtTime(hv, t + dur - 0.05); g.gain.linearRampToValueAtTime(0, t + dur);
         break;
       }
       case 'cash': case 'checkpoint': {

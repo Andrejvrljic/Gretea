@@ -82,6 +82,7 @@ async function boot() {
     if (!focused && !('ontouchstart' in window)) return 10;
     return +settings.get('fpsCap') || 0;
   };
+  const perf = window.__perf = { upd: 0, rnd: 0, frames: 0, focused: 0, limit: 0, hz: 60 };
   const loop = () => {
     const tc = performance.now();
     vsync[vi++ % 30] = Math.min(50, Math.max(4, tc - lastCb)); lastCb = tc;
@@ -98,10 +99,18 @@ async function boot() {
     if (!q.get('frames')) adapt(raw);
     // an error in one frame must never freeze the game: log it and keep the loop running
     try {
+      const t0 = performance.now();
       game.update(q.get('frames') ? 1 / 30 : dt);
+      const t1 = performance.now();
       // while paused the scene is frozen: draw it once and then stop rendering (saves battery and heat)
       if (game.mode === 'paused') game.pausedFrames = (game.pausedFrames || 0) + 1; else game.pausedFrames = 0;
       if (game.pausedFrames < 3) engine.render(dt);
+      // statistics for the performance test in the settings (CPU time per frame, focus, display refresh)
+      if (game.mode === 'playing') {
+        perf.upd += (t1 - t0 - perf.upd) * 0.05; perf.rnd += (performance.now() - t1 - perf.rnd) * 0.05;
+        perf.frames++; if (document.hasFocus()) perf.focused++; perf.limit = fps; perf.hz = 1000 / vMin;
+        if (perf.frames > 600) { perf.frames >>= 1; perf.focused >>= 1; }
+      }
     } catch (e) {
       if (!loop.errors) console.error('frame error', e);
       loop.errors = (loop.errors || 0) + 1;

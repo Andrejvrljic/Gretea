@@ -281,7 +281,10 @@ export class Engine {
     // screen's native resolution and the upscaler reconstructs the final image there (sharp instead of stretched)
     // lowest dynamic scale: down to 60 % of the screen's NATIVE resolution (not of a supersampled / 4K request), so
     // a too-high resolution setting can always be rescued before the frame rate collapses
-    this.minDyn = Math.max(0.1, Math.min(0.6, (0.6 * dpr) / Math.max(pr, 0.01))); // never above the old 0.6 floor
+    // Retina / scaled 4K desktop screens (2 device pixels per CSS pixel) may go down to 1 internal pixel per CSS pixel:
+    // still a full-HD image, sharpened up by the upscaler, instead of a juddering frame rate
+    const floor = !this.maxPixelRatio && dpr >= 1.75 ? 0.5 : 0.6;
+    this.minDyn = Math.max(0.1, Math.min(floor, (floor * dpr) / Math.max(pr, 0.01))); // never above the old 0.6 floor
     const internal = Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3);
     const out = this.composer ? Math.max(dpr, internal) : internal;
     this.renderer.setPixelRatio(out);

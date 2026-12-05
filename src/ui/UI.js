@@ -264,6 +264,66 @@ function gpuInfo(e) {
     : `${name} <span style="color:#7dff9a">✓</span><br><small>Bild: ${rt.width}×${rt.height}</small>`;
 }
 
+/**
+ * Performance test: renders the current view under several settings and waits for the GPU after each frame
+ * (readPixels), so the times are real GPU+CPU frame times. Nothing is saved; every setting is restored.
+ */
+async function perfTest(g) {
+  const e = g.engine, s = g.settings, gl = e.renderer.getContext(), px = new Uint8Array(4), P = window.__perf || {};
+  const tick = () => new Promise((r) => setTimeout(r, 40));
+  const frame = () => { e.render(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+  const measure = async (n = 8) => {
+    frame(); frame(); await tick();
+    const t = [];
+    for (let i = 0; i < n; i++) { const t0 = performance.now(); frame(); t.push(performance.now() - t0); }
+    await tick();
+    return t.sort((a, b) => a - b)[n >> 1];
+  };
+  const base = { ...s.data }, dyn = e.dynScale;
+  const withCfg = async (patch, dynScale = dyn) => {
+    Object.assign(s.data, patch); e.dynScale = dynScale; e.applySettings(); e.resize();
+    const ms = await measure();
+    Object.assign(s.data, base); e.dynScale = dyn; e.applySettings(); e.resize();
+    return ms;
+  };
+  const rt = () => `${e.composer.renderTarget1.width}×${e.composer.renderTarget1.height}`;
+  // true display refresh: rAF intervals while nothing heavy is drawn (the paused game renders nothing)
+  const hz = await new Promise((r) => { const t = []; let last = 0; const f = (ts) => { if (last) t.push(ts - last); last = ts; if (t.length < 40) requestAnimationFrame(f); else r(1000 / t.sort((a, b) => a - b)[20]); }; requestAnimationFrame(f); });
+  const res = rt();
+  const full = await withCfg({});
+  const half = await withCfg({}, Math.max(0.1, dyn * 0.5));
+  const noAO = await withCfg({ ao: false });
+  const noSh = await withCfg({ shadows: 0 });
+  const noMS = await withCfg({ msaa: 0 });
+  const high = await withCfg({ ...{ shadowRes: 2048, viewDistance: 2200 } });
+  frame();
+  const focus = P.frames ? Math.round((P.focused / P.frames) * 100) : 100;
+  const f = (ms) => `${ms.toFixed(1)} ms (${Math.min(999, Math.round(1000 / ms))} FPS)`;
+  const notes = [];
+  if (focus < 90) notes.push('Das Spielfenster hatte oft keinen Fokus → das Spiel drosselt dann absichtlich auf 10 FPS.');
+  if (hz < 50) notes.push(`Bildschirm/Browser liefert nur ${Math.round(hz)} Hz.`);
+  if (P.upd > 25) notes.push('Spiel-Logik (CPU) ist sehr langsam.');
+  if (full > 25 && half < full * 0.6) notes.push('Engpass: Auflösung (Pixel). Weniger Auflösung hilft stark.');
+  else if (full > 25) notes.push('Engpass liegt nicht an der Auflösung.');
+  if (full > 25 && noSh < full * 0.75) notes.push('Schatten kosten viel.');
+  if (full > 25 && noAO < full * 0.8) notes.push('Ambient Occlusion kostet viel.');
+  if (full > 25 && noMS < full * 0.8) notes.push('Kantenglättung (MSAA) kostet viel.');
+  if (!notes.length) notes.push('Grafik ist schnell genug – der Engpass liegt woanders.');
+  const gpu = (e.gpuName || '?').replace(/^ANGLE \(|\)$/g, '').slice(0, 70);
+  return [
+    `NEON COAST Leistungstest`,
+    `GPU: ${gpu}${e.softwareGpu ? ' (SOFTWARE!)' : ''}`,
+    `Stufe: ${s.get('preset')} · Auflösung-Einst.: ${s.get('renderScale')} · Bild: ${res} · dyn ${Math.round(dyn * 100)} %`,
+    `Fenster: ${innerWidth}×${innerHeight} · dpr ${devicePixelRatio} · ${Math.round(hz)} Hz · Limit ${P.limit ?? '?'} · Fokus ${focus} %`,
+    `CPU Logik ${(P.upd || 0).toFixed(1)} ms · Zeichnen ${(P.rnd || 0).toFixed(1)} ms`,
+    `Bild komplett: ${f(full)}`,
+    `halbe Auflösung: ${f(half)}`,
+    `ohne AO: ${f(noAO)} · ohne Schatten: ${f(noSh)}`,
+    `ohne MSAA: ${f(noMS)} · Schatten 2048/Sicht 2200: ${f(high)}`,
+    `→ ${notes.join(' ')}`,
+  ].join('\n');
+}
+
 /** Start menu, pause menu and settings panels. */
 export class Menu {
   constructor(game) {
@@ -470,6 +530,8 @@ export class Menu {
       <div class="row"><label>Bildraten-Limit</label>${sel('fpsCap', [['30', '30 FPS (Akku sparen)'], ['60', '60 FPS (empfohlen)'], ['0', 'Unbegrenzt']])}</div>
       <div class="row"><label>FPS anzeigen</label>${chk('showFps')}</div>
       <div class="row"><label>Grafikchip</label><span class="gpu-info">${gpuInfo(this.game.engine)}</span></div>
+      <div class="row"><label>Leistungstest<br><small style="color:var(--muted)">misst ca. 10 Sekunden, was bremst</small></label><span><button class="btn" data-perf>Test starten</button> <button class="btn ghost hidden" data-perfcopy>Ergebnis kopieren</button></span></div>
+      <pre class="perf-out hidden" style="white-space:pre-wrap;font:12px/1.45 monospace;background:rgba(0,0,0,.35);padding:8px 10px;border-radius:8px;margin:4px 0 8px;user-select:text"></pre>
       <h3>Zeit</h3>
       <div class="row"><label>Tageszeit-Geschwindigkeit</label>${sel('timeScale', [['0', 'Angehalten'], ['0.5', 'Langsam'], ['1', 'Normal (1 h = 2 min)'], ['4', 'Schnell']])}</div>
       <h3>Audio</h3>
@@ -481,6 +543,15 @@ export class Menu {
       <div class="row"><label>Mausempfindlichkeit</label>${rng('mouseSensitivity', 0.2, 3, 0.1)}</div>
       <div class="row"><label>Y-Achse invertieren</label>${chk('invertY')}</div>
       <p style="font-size:12px;color:var(--muted)">Dichte-Einstellungen gelten nach einem Neustart vollständig.</p>`);
+    const out = p.querySelector('.perf-out'), copyBtn = p.querySelector('[data-perfcopy]');
+    p.querySelector('[data-perf]').addEventListener('click', async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; out.classList.remove('hidden'); out.textContent = 'Test läuft … bitte ca. 10 Sekunden warten.';
+      try { out.textContent = await perfTest(this.game); copyBtn.classList.remove('hidden'); } catch (e) { out.textContent = 'Test fehlgeschlagen: ' + (e?.message || e); }
+      b.disabled = false;
+    });
+    copyBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(out.textContent); copyBtn.textContent = 'Kopiert ✓'; } catch { const r = document.createRange(); r.selectNodeContents(out); getSelection().removeAllRanges(); getSelection().addRange(r); copyBtn.textContent = 'Markiert – Cmd/Win + C'; }
+    });
     p.querySelectorAll('[data-k]').forEach((el) => el.addEventListener('change', () => {
       const k = el.dataset.k;
       let v = el.type === 'checkbox' ? el.checked : el.value;

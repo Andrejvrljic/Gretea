@@ -8,7 +8,8 @@ import { makeCanvas, canvasTexture, clamp } from '../core/utils.js';
  * tracers and impact puffs. Hits on other players are sent to the server, which decides the damage.
  */
 export const WEAPON = { FIST: 0, PISTOL: 1, GRENADE: 2 };
-const MAX_NADES = 10, THROW_TIME = 0.62, THROW_RELEASE = 0.2, THROW_GAP = 0.9;
+export const MAX_GRENADES = 100;
+const THROW_TIME = 0.62, THROW_RELEASE = 0.2, THROW_GAP = 0.9;
 const MAG = 12, RELOAD = 1.3, FIRE_GAP = 0.22, RANGE = 150, PUNCH_TIME = 0.5, PUNCH_HIT_AT = 0.16, PUNCH_RANGE = 1.75;
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _pq = new THREE.Quaternion();
@@ -439,7 +440,7 @@ export class Combat {
   saveData() { return { weapon: this.weapon, ammo: this.ammo, grenades: this.grenades }; }
   load(s) {
     if (!s) return;
-    this.grenades = clamp(Math.floor(+s.grenades || 0), 0, MAX_NADES);
+    this.grenades = clamp(Math.floor(+s.grenades || 0), 0, MAX_GRENADES);
     this.weapon = s.weapon === WEAPON.PISTOL ? WEAPON.PISTOL : s.weapon === WEAPON.GRENADE && this.grenades > 0 ? WEAPON.GRENADE : WEAPON.FIST;
     this.ammo = clamp(s.ammo ?? this.magazine, 0, this.magazine);
   }

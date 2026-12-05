@@ -13,7 +13,7 @@ import { armRig } from './Combat.js';
  * asphalt, sand) and scorches walls. Everything repairs itself 3 minutes after it was destroyed.
  * Crater / scorch textures: Poly Haven (CC0) – burned_ground_01, concrete_debris, coast_sand_04, damaged_plaster.
  */
-export const MAX_GRENADES = 10;
+export { MAX_GRENADES } from './Combat.js';
 const FUSE = 3.0, THROW_SPEED = 17, BLAST_R = 9, CRATER_R = 2.8, RESET_S = 180, MAX_DEBRIS = 40;
 const SURF = { dirt: 'burned_ground_01', rubble: 'concrete_debris', sand: 'coast_sand_04', wall: 'damaged_plaster' };
 const TILE = { dirt: 2.6, rubble: 2.2, sand: 2.4, wall: 2.0 }; // metres per texture repeat

@@ -26,7 +26,7 @@ export const ITEMS = {
   coffee: { name: 'Kaffee to go', desc: '+10 Gesundheit · 45 s schneller', price: 6, heal: 10, energy: 45 },
   sandwich: { name: 'Club-Sandwich', desc: '+30 Gesundheit', price: 12, heal: 30 },
   medkit: { name: 'Erste-Hilfe-Kasten', desc: 'Volle Gesundheit', price: 150, heal: 100 },
-  grenade: { name: 'Splittergranate', desc: 'Einzeln · Taste 3 (Touch: WAFFE) wählen, rechte Maustaste zielt, Klick wirft · 3 s Zünder, Radius 9 m', price: 300, grenade: 1 },
+  grenade: { name: 'Splittergranate', desc: 'Einzeln oder 10er-Pack · max. 100 · Taste 3 (Touch: WAFFE) wählen, rechte Maustaste zielt, Klick wirft · 3 s Zünder, Radius 9 m', price: 300, grenade: 1 },
   vest: { name: 'Schutzweste', desc: 'Volle Panzerung (fängt 70 % des Schadens ab)', price: 450, armor: 100 },
   mag: { name: 'Erweitertes Magazin', desc: 'Pistole: 20 statt 12 Schuss', price: 3500, upgrade: 'mag' },
   reload: { name: 'Schnellladegriff', desc: 'Pistole: Nachladen fast doppelt so schnell', price: 2500, upgrade: 'reload' },
@@ -356,7 +356,11 @@ export class Shops {
     if (def.items) {
       body += '<h3>Angebot</h3>' + def.items.map((id) => {
         const it = ITEMS[id];
-        if (it.grenade) { const n = g.combat.grenades; return row(id, `${it.name} <span class="shop-count">${n} / ${MAX_GRENADES}</span>`, it.desc, n >= MAX_GRENADES ? 'Voll' : $(it.price), n >= MAX_GRENADES || money < it.price ? 'ghost' : '', n >= MAX_GRENADES); }
+        if (it.grenade) {
+          const n = g.combat.grenades, full = n >= MAX_GRENADES, k = Math.min(10, MAX_GRENADES - n);
+          const pack = !full && k > 1 ? `<button class="btn ${money >= it.price * k ? '' : 'ghost'}" data-buy="${id}" data-n="${k}">${k}× ${$(it.price * k)}</button>` : '';
+          return `<div class="row shop-row"><label><b>${it.name} <span class="shop-count">${n} / ${MAX_GRENADES}</span></b><br><small>${it.desc}</small></label>${pack}<button class="btn ${full || money < it.price ? 'ghost' : ''}" data-buy="${id}" ${full ? 'disabled' : ''}>${full ? 'Voll' : $(it.price)}</button></div>`;
+        }
         if (it.upgrade && st.upgrades[it.upgrade]) return row(id, it.name, it.desc, 'Gekauft', 'ghost', true);
         if (it.tune && (st.tuning[it.tune[0]] || 0) >= it.tune[1]) return row(id, it.name, it.desc, 'Eingebaut', 'ghost', true);
         if (it.needs && !(st.tuning[ITEMS[it.needs].tune[0]] >= ITEMS[it.needs].tune[1])) return row(id, it.name, it.desc + ' · erst ' + ITEMS[it.needs].name, $(it.price), 'ghost', true);
@@ -411,6 +415,12 @@ export class Shops {
     if (it.heal && !it.energy && p.health >= 100) return this._deny(btn, 'Schon gesund');
     if (it.armor && p.armor >= 100) return this._deny(btn, 'Weste ist voll');
     if (it.grenade && g.combat.grenades >= MAX_GRENADES) return this._deny(btn, `Tasche voll (${MAX_GRENADES})`);
+    if (it.grenade && +btn.dataset.n > 1) { // pack: as many as still fit (max. 10), paid at once
+      const k = Math.min(+btn.dataset.n, MAX_GRENADES - g.combat.grenades);
+      if (!this._pay(it.price * k, btn)) return;
+      g.combat.grenades += k; g.grenades?.prepare(); g.audio.play('reload', { vol: 0.6 }); g.save(false);
+      return this._refresh();
+    }
     if (it.repair) {
       const v = p.vehicle; if (!v) return this._deny(btn, 'Fahr mit dem Auto rein');
       if (v.phys.health >= 999 && !v.damage) return this._deny(btn, 'Auto ist heil');

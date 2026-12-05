@@ -86,10 +86,10 @@ export class Assets {
   }
 
   /** Loads a Poly Haven style PBR set: diff (sRGB), nor (GL), arm (AO/Rough/Metal). */
-  async pbr(name, { arm: withArm = true } = {}) {
+  async pbr(name, { arm: withArm = true, dir = this.texDir } = {}) {
     const [map, normalMap, arm] = await Promise.all([
-      this.texture(`${this.texDir}/${name}_diff.jpg`), this.texture(`${this.texDir}/${name}_nor.jpg`, { srgb: false }),
-      withArm ? this.texture(`${this.texDir}/${name}_arm.jpg`, { srgb: false }) : Promise.resolve(null),
+      this.texture(`${dir}/${name}_diff.jpg`), this.texture(`${dir}/${name}_nor.jpg`, { srgb: false }),
+      withArm ? this.texture(`${dir}/${name}_arm.jpg`, { srgb: false }) : Promise.resolve(null),
     ]);
     return arm ? { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm } : { map, normalMap };
   }

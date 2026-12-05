@@ -537,6 +537,11 @@ export class Game {
     this.freezeControls = true;
     this.hud.notify('<b>Jumbojet</b> · Joystick/WASD: Nase + Rollen · Shift/GAS: mehr Schub · Leertaste/BREMSE: weniger · <kbd>F</kbd> Fallschirm-Absprung', 3000);
   }
+  /** Helicopter control legend (keyboard or touch). */
+  _heliKeys() {
+    return document.body.classList.contains('touch-on') ? 'Joystick: vor/zurück/links/rechts · SPRUNG/GAS hoch · SPRINT/BREMSE runter'
+      : '<kbd>W</kbd> vor · <kbd>S</kbd> zurück · <kbd>A</kbd> links · <kbd>D</kbd> rechts · <kbd>Leertaste</kbd> hoch · <kbd>Shift</kbd> runter';
+  }
   _updatePlane(dt) {
     const pl = this.plane, p = this.player;
     const st = pl.kind === 'heli' ? pl.update(dt, this.military.heliInput(this.input)) : pl.update(dt, this.input);
@@ -553,7 +558,7 @@ export class Game {
     } else this.military.aircraftCamera(dt, pl, this.input);
     if (pl.landed) { pl.landed = false; if (pl.kind === 'plane') { this.addMoney(2000); this.hud.big('Gelandet!', 'passed', 'Port Solana International · +$2.000', 3000); this.audio.play('mission'); } }
     if (pl.kind === 'heli') this.hud.hint(st.rotor < 0.85 ? `Rotor läuft an … ${Math.round(st.rotor * 100)}% · <kbd>F</kbd> Aussteigen`
-      : `${st.kmh} km/h · Höhe ${st.alt} m · <kbd>W</kbd><kbd>S</kbd> vor/zurück · <kbd>A</kbd><kbd>D</kbd> drehen · Shift/GAS steigen · Leertaste/BREMSE sinken · Klick/SCHUSS Bordkanone · <kbd>F</kbd> ${st.ground ? 'Aussteigen' : 'Absprung'}`);
+      : `${st.kmh} km/h · Höhe ${st.alt} m · ${this._heliKeys()} · Klick/SCHUSS Bordkanone · <kbd>F</kbd> ${st.ground ? 'Aussteigen' : 'Absprung'}`);
     else this.hud.hint(st.ground ? `${st.kmh} km/h · Am Boden · Schub ${st.thr}% · Lenken links/rechts · BREMSE bremsen · S + Vollgas = Start${st.kmh < 30 ? ' · <kbd>F</kbd> Aussteigen' : ''}`
       : `${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < (pl.kind === 'jet' ? 150 : 200) ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''}${pl.kind === 'jet' ? ' · Klick/SCHUSS Bordkanone' : ''} · <kbd>F</kbd> Absprung`);
     // the F press that boarded the aircraft must not also get the player straight out again

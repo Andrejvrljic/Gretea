@@ -49,6 +49,7 @@ export class MilitaryJobs {
   _atOffice() {
     const p = this.game.player.position;
     if (Math.hypot(p.x - RECRUIT.door.x, p.z - (RECRUIT.door.z + 1)) < 4) return true;
+    if (Math.abs(p.x - RECRUIT.x) < 6 && Math.abs(p.z - RECRUIT.z) < 2.3) return true; // inside the office
     // the gate guards take applications too (only while nobody is being hunted)
     const G = this.m.garrison; if (G.level) return false;
     return Math.hypot(p.x - GATE.x, p.z - (GATE.z + 2)) < 9 && G.soldiers.some((s) => s.role === 'gate' && s.hp > 0);

@@ -279,7 +279,7 @@ export function buildJetMesh(engine) {
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const DOWN = { x: 0, y: -1, z: 0 };
 /**
- * Arcade helicopter: W/S fly forwards/backwards, A/D turn, Shift/GAS climb, Space/BREMSE sink. Banks and pitches
+ * Arcade helicopter: W/S fly forwards/backwards, A/D turn left/right, Space climb, Shift sink. Banks and pitches
  * with the manoeuvre. Lands on any flat ground; hitting things fast or a hard landing is a crash.
  * Used by the player and (with an AI controller) by the base's gunships.
  */
@@ -369,8 +369,10 @@ export class Helicopter {
 /** Player controls for the helicopter (keyboard / touch / pad). */
 export function heliControls(input) {
   const ax = input.moveAxis();
-  const up = input.down('ShiftLeft') || input.down('ShiftRight') || input.touch.buttons.has('gas');
-  const down = input.down('Space') || input.down('ControlLeft') || input.touch.buttons.has('brake');
+  // Space (touch SPRUNG / GAS, pad A) climbs, Shift (touch SPRINT / BREMSE, pad X) sinks
+  const pad = input._pad?.();
+  const up = input.down('Space') || input.touch.buttons.has('gas') || !!pad?.buttons[0]?.pressed;
+  const down = input.down('ShiftLeft') || input.down('ShiftRight') || input.down('ControlLeft') || input.touch.buttons.has('brake') || !!pad?.buttons[2]?.pressed;
   const side = (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0);
   return { fwd: ax.y, turn: ax.x, lift: (up ? 1 : 0) - (down ? 1 : 0), side };
 }

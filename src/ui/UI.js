@@ -599,7 +599,7 @@ export class Menu {
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
       <kbd>E</kbd><span>Mission starten · Läden betreten · Leute ansprechen · Haus betreten</span>
-      <kbd>E</kbd><span>Militär-Job: am grünen Marker vor Fort Solana (oder bei der Torwache) bewerben</span><kbd>F</kbd><span>In Panzer, Hubschrauber und Jets einsteigen (ohne Pass oder Schicht gibt es Alarm)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
+      <kbd>E</kbd><span>Militär-Job: am grünen Marker vor Fort Solana (oder bei der Torwache) bewerben</span><kbd>F</kbd><span>In Panzer, Hubschrauber und Jets einsteigen (ohne Pass oder Schicht gibt es Alarm)</span><kbd>Hubschrauber</kbd><span>W vor · S zurück · A links · D rechts · Leertaste hoch · Shift runter</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);
   }
 

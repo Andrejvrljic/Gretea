@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BASE, BASE_CENTER, GATE, HELIPADS, JET_SPOTS, TANK_SPOTS, inBase, buildMilitaryBase } from '../world/MilitaryBase.js';
+import { BASE, BASE_CENTER, GATE, HELIPADS, JET_SPOTS, TANK_SPOTS, RECRUIT, inBase, buildMilitaryBase } from '../world/MilitaryBase.js';
 import { Helicopter, heliControls, buildJetMesh, loadMilitaryTextures } from '../entities/MilitaryVehicles.js';
 import { Airplane } from '../entities/Airplane.js';
 import { onRunway } from '../world/Airport.js';
@@ -63,7 +63,7 @@ export class Military {
   _pos() { const g = this.game; return g.plane ? g.plane.position : g.player.vehicle ? g.player.vehicle.position : g.player.position; }
   tryInteract() { return this.jobs.tryInteract(); }
   blips() {
-    const out = this.base ? this.jobs.blips() : [{ x: -1232.5, z: -596, color: '#8cff6a', shape: 'square', size: 6, name: 'Rekrutierungsbüro' }];
+    const out = this.base ? this.jobs.blips() : [{ x: RECRUIT.door.x, z: RECRUIT.door.z, color: '#8cff6a', shape: 'square', size: 6, name: 'Rekrutierungsbüro' }];
     for (const h of this.garrison.gunships) out.push({ x: h.position.x, z: h.position.z, color: '#ff4a3d', size: 7, edge: true, name: 'Kampfhubschrauber' });
     for (const v of this.garrison.aiTanks) out.push({ x: v.position.x, z: v.position.z, color: '#ff4a3d', shape: 'square', size: 7, edge: true, name: 'Panzer' });
     return out;
@@ -130,7 +130,7 @@ export class Military {
     g.plane = c; g.freezeControls = true; g.audio.play('door');
     this.camYaw = 0; this.camPitch = 0.22;
     g.hud.notify(c.kind === 'heli'
-      ? '<b>Kampfhubschrauber Kestrel</b> · Rotor läuft an.<br>W/S vor/zurück · A/D drehen · Shift/GAS steigen · Leertaste/BREMSE sinken · Q/E seitlich · Maus zielen · Klick/SCHUSS Bordkanone'
+      ? `<b>Kampfhubschrauber Kestrel</b> · Rotor läuft an.<br>${document.body.classList.contains('touch-on') ? 'Joystick vor/zurück/links/rechts · SPRUNG hoch · SPRINT runter' : 'W vor · S zurück · A links · D rechts · Leertaste hoch · Shift runter · Q/E seitlich'} · Maus zielen · Klick/SCHUSS Bordkanone`
       : '<b>Kampfjet Falke</b> · Rollen: Shift/GAS Schub, A/D lenken – auf der Startbahn ab 220 km/h mit S hochziehen.<br>Flug: W/S Nase, A/D rollen · Klick/SCHUSS Bordkanone', 9000);
     this.onVehicleUse(c.kind);
     return true;

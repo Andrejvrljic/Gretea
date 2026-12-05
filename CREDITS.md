@@ -18,6 +18,11 @@
   gravel_floor_02, aerial_asphalt_01, asphalt_02, concrete_floor_worn_001, concrete_wall_004 (Gelände, Flugfeld, Gebäude), Maschendraht aus modular_chainlink_fence;
   Modelle chainlink_post, old_military_crate, wooden_military_crate, ammo_box, metal_jerrycan_green, flood_light_stand, portable_searchlight,
   portable_generator, Barrel_02, old_military_compressor, bolt_action_rifle_7_62 (Gewehre der Soldaten)
+- **Innenräume Fort Solana (Kasernen, Kommandantur, Wache, Rekrutierungsbüro):** Texturen plastered_wall_04 (Wände), ceiling_interior (Decken),
+  floor_tiles_06, wood_floor, concrete_floor_worn_001 (Böden), dirty_carpet (Läufer, Teppiche), fabric_pattern_05 (Matratzen, Decken),
+  metal_plate_02 (Spinde); Modelle old_bed_frame, metal_office_desk, SchoolChair_01, drawer_cabinet, steel_frame_shelves_01,
+  mounted_fluorescent_lights, vintage_radio_transceiver, korean_fire_extinguisher_01, wall_clock, metal_stool_01, ArmChair_01,
+  painted_wooden_cabinet, standing_chalkboard_01, WoodenTable_01
 
 Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
 

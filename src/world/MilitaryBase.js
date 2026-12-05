@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeCanvas, canvasTexture, rng } from '../core/utils.js';
 import { instanceModel } from './Vegetation.js';
 import { culling } from './Culling.js';
+import { buildInteriors } from './MilitaryInteriors.js';
 
 /**
  * Fort Solana – military base at the north-west edge of the city, in the flat valley between the west hills and
@@ -29,7 +30,7 @@ const HQ = { x0: -1302, x1: -1250, z0: -714, z1: -690, h: 10 };
 const PARADE = { x0: -1312, x1: -1238, z0: -800, z1: -732 };
 export const GATEHOUSE = { x: -1228, z: -646 };
 /** Recruiting office outside the fence (reachable without a pass). */
-export const RECRUIT = { x: -1243, z: -598, door: { x: -1232.5, z: -596 } };
+export const RECRUIT = { x: -1238, z: -598, door: { x: -1234, z: -595.7 } };
 export const TOWERS = [[-1432, -638], [-1088, -638], [-1432, -975], [-1088, -975], [-1432, -1312], [-1088, -1312]].map(([x, z]) => ({ x, z, deck: 7.2 }));
 
 /** Rectangles for the map (drawn into the pre-rendered minimap). */
@@ -272,9 +273,7 @@ export async function buildMilitaryBase(engine, physics, assets) {
 
   // ---- gate: guard house, barrier boom, jersey barriers, signs
   const gh = GATEHOUSE;
-  solid(9, 3.4, 7, M.block, gh.x, Y, gh.z);
-  add(boxGeo(10, 0.35, 8, 2), M.roof, gh.x, Y + 3.55, gh.z);
-  for (const [w, d, x, z] of [[7.6, 0.06, gh.x, gh.z + 3.53], [7.6, 0.06, gh.x, gh.z - 3.53], [0.06, 5.4, gh.x + 4.53, gh.z]]) { const m = add(new THREE.BoxGeometry(w, 1.3, d), M.glass, x, Y + 2.0, z, { cast: false }); windows.push(m); }
+  add(boxGeo(10, 0.35, 8, 2), M.roof, gh.x, Y + 3.575, gh.z); // walk-in guard room: see MilitaryInteriors
   const boomPivot = new THREE.Group(); boomPivot.position.set(GATE.x - GATE.w / 2 + 0.6, Y + 1.05, GATE.z - 5); group.add(boomPivot);
   add(boxGeo(0.5, 1.05, 0.5, 1), M.steel, GATE.x - GATE.w / 2 + 0.6, Y + 0.52, GATE.z - 5);
   const boomC = makeCanvas(512, 32), bg = boomC.getContext('2d');
@@ -299,10 +298,7 @@ export async function buildMilitaryBase(engine, physics, assets) {
   // ---- recruiting office outside the fence (portable office container)
   {
     const r = RECRUIT;
-    solid(12, 3, 4.6, M.containers[0], r.x, Y * 0.4, r.z, 2);
-    add(boxGeo(12.4, 0.2, 5, 2), M.roof, r.x, Y * 0.4 + 3.1, r.z);
-    windows.push(add(new THREE.BoxGeometry(3, 1.2, 0.06), M.glass, r.x - 2.5, Y * 0.4 + 1.8, r.z + 2.32, { cast: false }));
-    add(new THREE.BoxGeometry(1.1, 2.2, 0.08), M.door, r.door.x, Y * 0.4 + 1.1, r.z + 2.32, { cast: false });
+    add(boxGeo(12.4, 0.2, 5, 2), M.roof, r.x, Y * 0.4 + 3.1, r.z); // walk-in office: see MilitaryInteriors
     const rs = canvasSign(['REKRUTIERUNG', 'Wache · Mechaniker · Pilot – jetzt bewerben!'], { w: 1024, h: 256, bg: '#2f3d2a', fg: '#e8e2cf', border: '#c9a54a', font: ['bold 100px Arial', 'bold 40px Arial'] });
     add(new THREE.PlaneGeometry(6, 1.5), std({ map: rs, roughness: 0.7 }), r.x, Y * 0.4 + 3.95, r.z + 2.36, { cast: false });
     add(boxGeo(1.6, 0.2, 1.4, 1), M.concrete, r.door.x, Y * 0.4 + 0.1, r.z + 3.0);
@@ -398,17 +394,16 @@ export async function buildMilitaryBase(engine, physics, assets) {
   // ---- barracks: two-storey concrete block buildings with windows, doors and a corrugated roof
   for (const b of BARRACKS) {
     const w = b.x1 - b.x0, cx = (b.x0 + b.x1) / 2;
-    solid(w, b.h, b.d, M.block, cx, Y, b.z, 2);
     const roofG = new THREE.CylinderGeometry(b.d / 2 + 0.8, b.d / 2 + 0.8, w + 1.2, 3, 1); roofG.rotateZ(Math.PI / 2); roofG.scale(1, 0.33, 1);
     { const u = roofG.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * (b.d + 2) * 1.5 / 2.7, u.getY(i) * w / 2.7); }
     add(roofG, M.roof, cx, Y + b.h + 1.1, b.z);
     for (let x = b.x0 + 3; x < b.x1 - 2; x += 4) for (const fl of [1.9, 5.2]) for (const s of [-1, 1]) {
       if (fl < 3 && Math.abs(x - cx) < 3) continue; // main door
-      const wnd = add(new THREE.BoxGeometry(1.6, 1.3, 0.08), M.glass, x, Y + fl, b.z + s * (b.d / 2 + 0.02), { cast: false }); windows.push(wnd);
+      // ground floor windows are real openings (MilitaryInteriors), the upper ones glass panes on the closed block
+      const wnd = fl < 3 ? null : add(new THREE.BoxGeometry(1.6, 1.3, 0.08), M.glass, x, Y + fl, b.z + s * (b.d / 2 + 0.02), { cast: false }); if (wnd) windows.push(wnd);
       add(boxGeo(1.9, 0.12, 0.25, 1), M.concrete, x, Y + fl - 0.72, b.z + s * (b.d / 2 + 0.1), { cast: false });
     }
     for (const s of [-1, 1]) {
-      add(new THREE.BoxGeometry(2.2, 2.6, 0.1), M.door, cx, Y + 1.3, b.z + s * (b.d / 2 + 0.04), { cast: false });
       add(boxGeo(3.4, 0.25, 2, 1), M.concrete, cx, Y + 0.12, b.z + s * (b.d / 2 + 1));
       add(boxGeo(3.6, 0.15, 2.2, 1), M.roof, cx, Y + 3.1, b.z + s * (b.d / 2 + 1.1), { cast: false });
     }
@@ -419,18 +414,18 @@ export async function buildMilitaryBase(engine, physics, assets) {
   // ---- HQ (Kommandantur) with parade ground and flag
   {
     const w = HQ.x1 - HQ.x0, d = HQ.z1 - HQ.z0, cx = (HQ.x0 + HQ.x1) / 2, cz = (HQ.z0 + HQ.z1) / 2;
-    solid(w, HQ.h, d, M.block, cx, Y, cz, 2);
     add(boxGeo(w + 0.6, 0.9, d + 0.6, 2), M.blockDark, cx, Y + HQ.h + 0.45, cz);
     for (let x = HQ.x0 + 3; x < HQ.x1 - 2; x += 3.5) for (const fl of [2.2, 6.6]) for (const s of [-1, 1]) {
-      if (fl < 3 && Math.abs(x - cx) < 4) continue;
+      if (fl < 3) continue; // ground floor: real windows (MilitaryInteriors)
       windows.push(add(new THREE.BoxGeometry(2, 1.8, 0.08), M.glass, x, Y + fl, cz + s * (d / 2 + 0.02), { cast: false }));
     }
     add(boxGeo(8, 0.3, 4, 2), M.concrete, cx, Y + 3.6, HQ.z1 + 2, { cast: false });
     for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.2, 0.2, 3.5, 10), M.white, cx + s * 3.6, Y + 1.75, HQ.z1 + 3.7);
-    windows.push(add(new THREE.BoxGeometry(3.2, 2.8, 0.1), M.glass, cx, Y + 1.4, HQ.z1 + 0.04, { cast: false }));
     const hs = canvasSign(['KOMMANDANTUR'], { w: 1024, h: 160, bg: '#2f3d2a', fg: '#e8e2cf', border: '#c9a54a', font: 'bold 96px Arial' });
     add(new THREE.PlaneGeometry(10, 1.6), std({ map: hs, roughness: 0.7 }), cx, Y + 4.6, HQ.z1 + 0.06, { cast: false });
   }
+  // ---- walk-in interiors: barracks, HQ, guard house, recruiting office
+  const interiors = await buildInteriors({ assets, engine, physics, add, collide, boxGeo, planeGeo, std, pbr, M, Y, group, concreteSet: concrete, canvasSign, flagTex: flagTexture(), BARRACKS, HQ, GATEHOUSE, RECRUIT });
   const flagPole = { x: (PARADE.x0 + PARADE.x1) / 2, z: PARADE.z1 - 4 };
   add(new THREE.CylinderGeometry(0.07, 0.11, 14, 10), M.white, flagPole.x, Y + 7, flagPole.z);
   physics?.addStaticCylinder(flagPole.x, Y, flagPole.z, 0.12, 14);
@@ -512,6 +507,7 @@ export async function buildMilitaryBase(engine, physics, assets) {
     /** Gate barrier 0 = closed, 1 = open. */
     setBarrier(k) { boomPivot.rotation.z = k * 1.35; },
     update(dt, t, night, camPos) {
+      interiors.update(camPos);
       // flag waves near the camera only
       if (camPos.distanceToSquared(flag.position) < 300 * 300) {
         const p = flagGeo.attributes.position;
@@ -519,7 +515,7 @@ export async function buildMilitaryBase(engine, physics, assets) {
         p.needsUpdate = true; flagGeo.computeVertexNormals();
       }
       const n = night > 0.35;
-      if (Math.abs(_night.v - night) > 0.02) { _night.v = night; M.glass.emissiveIntensity = Math.max(0, night - 0.25) * 2.4; coneMat.uniforms.opacity.value = n ? 0.35 * Math.min(1, (night - 0.35) * 4) : 0; poolMat.opacity = Math.max(0, Math.min(1, (night - 0.3) * 3)); pools.visible = night > 0.3; }
+      if (Math.abs(_night.v - night) > 0.02) { _night.v = night; interiors.setNight(night); M.glass.emissiveIntensity = Math.max(0, night - 0.25) * 2.4; coneMat.uniforms.opacity.value = n ? 0.35 * Math.min(1, (night - 0.35) * 4) : 0; poolMat.opacity = Math.max(0, Math.min(1, (night - 0.3) * 3)); pools.visible = night > 0.3; }
       for (const c of cones) { c.mesh.visible = n; if (n) c.mesh.rotation.y = c.phase + Math.sin(t * 0.25 + c.phase) * 1.6; }
     },
   };

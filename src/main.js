@@ -153,4 +153,28 @@ async function devTest(engine, assets, physics, settings) {
   loop();
 }
 
-boot().catch((e) => { console.error(e); window.__error = String(e && e.stack || e); const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:10px;top:10px;color:#f66;z-index:99;white-space:pre-wrap;font:12px monospace'; d.textContent = 'Fehler beim Start:\n' + (e && e.stack || e); document.body.appendChild(d); });
+/**
+ * The browser took the graphics context away (iOS does this when the GPU memory runs short, e.g. right after a
+ * previous tab crashed). Nothing can be drawn any more: save, then start again by itself (with lighter graphics,
+ * see the crash guard). At most 2 automatic restarts within 3 minutes, so it can never loop.
+ */
+function contextReload() {
+  const K = 'neoncoast.ctxreload';
+  let n = 0; try { const v = JSON.parse(sessionStorage.getItem(K) || '{}'); n = Date.now() - (v.t || 0) < 180000 ? v.n || 0 : 0; } catch { /* ignore */ }
+  if (n >= 2) return false;
+  try { sessionStorage.setItem(K, JSON.stringify({ n: n + 1, t: Date.now() })); } catch { /* ignore */ }
+  try { window.__game?._saveOnExit?.(); } catch { /* ignore */ }
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(10,6,20,.92);color:#fff;font:600 17px Inter,system-ui,sans-serif';
+  d.textContent = 'Der Browser hat den Grafikspeicher zurückgesetzt – das Spiel startet gleich neu …';
+  document.body.appendChild(d);
+  setTimeout(() => location.reload(), 1500);
+  return true;
+}
+const contextLost = (e) => {
+  if (/shaderSource|createShader|createProgram|context/i.test(String(e && (e.stack || e.message) || e))) return true;
+  try { const c = document.getElementById('game-canvas'); const gl = c && (c.getContext('webgl2') || c.getContext('webgl')); return !!gl?.isContextLost?.(); } catch { return false; }
+};
+window.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); contextReload(); }, true);
+
+boot().catch((e) => { console.error(e); if (contextLost(e) && contextReload()) return; window.__error = String(e && e.stack || e); const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:10px;top:10px;color:#f66;z-index:99;white-space:pre-wrap;font:12px monospace'; d.textContent = 'Fehler beim Start:\n' + (e && e.stack || e); document.body.appendChild(d); });

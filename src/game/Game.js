@@ -338,7 +338,7 @@ export class Game {
     if (s) {
       Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) },
         biz: s.biz && typeof s.biz === 'object' ? s.biz : {}, homes: Array.isArray(s.homes) ? s.homes : [], upgrades: s.upgrades || {}, tuning: s.tuning || {},
-        outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default' });
+        outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default', military: s.military && typeof s.military === 'object' ? s.military : {} });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
       if (this.player.vehicle) this.exitVehicle(true);
@@ -361,7 +361,7 @@ export class Game {
       if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
       this.state.money = 1500; this.state.collected = []; this.state.cars = []; this.player.health = 100; this.player.armor = 0;
-      Object.assign(this.state, { biz: {}, homes: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default' });
+      Object.assign(this.state, { biz: {}, homes: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {} });
       this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character
@@ -616,7 +616,7 @@ export class Game {
     return {
       ...this.state, hour: this.sky.hour, position: { x: pos.x, y: Math.max(pos.y, 0.2), z: pos.z, heading }, character: this.settings.get('character'),
       // the car the player sits in (type + colour) is restored when re-joining
-      vehicle: v ? { type: v.type, color: typeof v.color === 'number' ? v.color : null } : null,
+      vehicle: v && v.type !== 'tank' ? { type: v.type, color: typeof v.color === 'number' ? v.color : null } : null, // tanks stay at the base
       health: Math.round(p.dead ? 100 : p.health), armor: Math.round(p.armor), ...this.combat.saveData(),
     };
   }
@@ -651,7 +651,7 @@ export class Game {
     this.mp?.sendDied(killer?.id);
     this.audio.play('wasted');
     this.engine.finish.uniforms.wasted.value = 1;
-    this.police.clear(); this.missions.active && this.missions.fail('Du bist gestorben.');
+    this.police.clear(); this.military.onPlayerDown(); this.missions.active && this.missions.fail('Du bist gestorben.');
     const home = this.shops.homeSpawn();
     setTimeout(() => (home ? this._respawn(home, `Du wachst zu Hause auf · <b>${home.name}</b>`, 0) : this._respawn(HOSPITAL, 'Port Solana General Hospital · Behandlungskosten −$200', 200)), 4200);
   }
@@ -662,7 +662,7 @@ export class Game {
     this.engine.finish.uniforms.wasted.value = 0.8;
     if (this.player.vehicle) this.exitVehicle(true);
     this.missions.active && this.missions.fail('Du wurdest festgenommen.');
-    this.police.clear();
+    this.police.clear(); this.military.onPlayerDown();
     setTimeout(() => this._respawn(POLICE_HQ, 'Polizeirevier Downtown · Kaution −$400', 400), 3200);
   }
 
@@ -901,6 +901,7 @@ export class Game {
     if (p.dead) return;
     if (input.action('garage')) { this.openGarage(); return; }
     if (!this.missionHint && input.action('mission')) { const s = this.shops.target(); if (s) { this.shops.open(s); return; } }
+    if (!p.vehicle && !this.missionHint && input.action('mission') && this.military.tryInteract()) return;
     if (!p.vehicle && !this.missionHint && input.action('mission')) {
       const ped = this.dialogue.target(); if (ped) { this.dialogue.start(ped); return; }
       const h = this._houseDoor(); if (h) { this._useDoor(h); return; }
@@ -1097,6 +1098,7 @@ export class Game {
     const out = this.missions.blips();
     for (const b of this.shops.blips()) out.push(b);
     for (const b of this.mp.blips()) out.push(b);
+    for (const b of this.military.blips()) out.push(b);
     for (const c of this.police.cars) out.push({ x: c.position.x, z: c.position.z, color: Math.floor(this.engine.time * 4) % 2 ? '#e33' : '#36f', size: 5, edge: this.police.wanted > 0 });
     if (this.player.vehicle) return out;
     return out;

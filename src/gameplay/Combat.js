@@ -379,6 +379,7 @@ export class Combat {
       const t = rayCapsule(start, dir, r.pos.x, r.pos.y + 0.15, r.pos.y + 1.65, r.pos.z, 0.32);
       if (t < best.t) best = { t, kind: 'player', remote: r };
     }
+    const sh = g.military?.traceSoldiers(start, dir, best.t); if (sh) best = sh;
     const hit = start.clone().addScaledVector(dir, best.t);
     const muzzle = this._muzzle();
     this.fx.shot(muzzle, hit);
@@ -395,6 +396,11 @@ export class Combat {
       g.peds.knockDown(best.ped, bulletPusher(dir, 7));
       g.police.report(2, 'Schüsse auf Passanten');
       g.hud.hitMarker?.();
+    } else if (best.kind === 'soldier') {
+      this.fx.impact(hit, true); this.fx.blood(hit, dir, best.soldier.pos.y, 1);
+      g.military.hurtSoldier(best.soldier, 34, dir, true); g.hud.hitMarker?.();
+    } else if (best.kind === 'gunship') {
+      this.fx.impact(hit); g.military.garrison.hurtGunship(best.heli, 4, true);
     } else if (best.kind === 'player') {
       this.fx.impact(hit, true); this.fx.blood(hit, dir, best.remote.pos.y, 1);
       g.mp.sendHit(best.remote.id, 'pistol');
@@ -414,9 +420,11 @@ export class Combat {
     };
     for (const ped of g.peds.active) if (!ped.ragdoll) consider(ped.x, ped.y, ped.z, { ped });
     if (g.mp) for (const r of g.mp.remotes.values()) if (r.avatar && !r.car) consider(r.pos.x, r.pos.y, r.pos.z, { remote: r });
+    for (const s of g.military?.garrison.soldiers || []) if (s.hp > 0 && !s.ragdoll) consider(s.pos.x, s.pos.y, s.pos.z, { soldier: s });
     if (!best) { g.audio.play('swing'); return; }
     g.audio.play('punch');
     g.cameraRig.shake += 0.01;
+    if (best.soldier) { g.military.hurtSoldier(best.soldier, 12, fwd, true); g.hud.hitMarker?.(); return; }
     const tgt = best.ped ? new THREE.Vector3(best.ped.x, best.ped.y + 1.55, best.ped.z) : best.remote.pos.clone().setY(best.remote.pos.y + 1.55);
     this.fx.blood(tgt, fwd, tgt.y - 1.55, 0.45);
     if (best.ped) { g.peds.knockDown(best.ped, bulletPusher(fwd, 3.2)); g.police.report(1, 'Körperverletzung'); }

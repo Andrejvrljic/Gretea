@@ -198,6 +198,12 @@ export class Audio {
         notes.forEach((f, i) => { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; const g = ctx.createGain(); o.connect(g); g.connect(this.sfx); g.gain.setValueAtTime(0, t + i * 0.08); g.gain.linearRampToValueAtTime(0.18, t + i * 0.08 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.08 + 0.35); o.start(t + i * 0.08); o.stop(t + i * 0.08 + 0.4); });
         break;
       }
+      case 'alarm': { // base alarm: two-tone siren for ~2 s
+        const o = ctx.createOscillator(); o.type = 'square'; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; const g = ctx.createGain();
+        for (let i = 0; i < 8; i++) o.frequency.setValueAtTime(i % 2 ? 620 : 860, t + i * 0.25);
+        o.connect(lp); lp.connect(g); g.connect(this.sfx); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.05); g.gain.setValueAtTime(0.05, t + 1.8); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
+        o.start(t); o.stop(t + 2.2); break;
+      }
       case 'ui': { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 880; const g = ctx.createGain(); o.connect(g); g.connect(this.sfx); env(g, 0.005, 0.08, 0.08); o.start(t); o.stop(t + 0.12); break; }
       case 'wasted': { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(55, t + 1.6); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; const g = ctx.createGain(); o.connect(lp); lp.connect(g); g.connect(this.sfx); env(g, 0.02, 0.3, 1.8); o.start(t); o.stop(t + 2); break; }
       case 'mission': { [523, 659, 784, 1047].forEach((f, i) => { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; const g = ctx.createGain(); o.connect(lp); lp.connect(g); g.connect(this.sfx); g.gain.setValueAtTime(0, t + i * 0.11); g.gain.linearRampToValueAtTime(0.08, t + i * 0.11 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.45); o.start(t + i * 0.11); o.stop(t + i * 0.11 + 0.5); }); break; }

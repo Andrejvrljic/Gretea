@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { BASE, BASE_CENTER, HELIPADS, JET_SPOTS, TANK_SPOTS, inBase, buildMilitaryBase } from '../world/MilitaryBase.js';
+import { BASE, BASE_CENTER, GATE, HELIPADS, JET_SPOTS, TANK_SPOTS, inBase, buildMilitaryBase } from '../world/MilitaryBase.js';
 import { Helicopter, heliControls, buildJetMesh, loadMilitaryTextures } from '../entities/MilitaryVehicles.js';
 import { Airplane } from '../entities/Airplane.js';
 import { onRunway } from '../world/Airport.js';
 import { GROUP, groups } from '../physics/Physics.js';
 import { rayCapsule } from './Combat.js';
+import { Garrison } from './Garrison.js';
+import { MilitaryJobs } from './MilitaryJobs.js';
 import { clamp, angleDiff } from '../core/utils.js';
 
 const LOAD_DIST = 1500; // the base is built when the player comes this close (streams in during the drive)
@@ -21,6 +23,19 @@ export const JET = {
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 
 /**
+ * Soldier rifle (Poly Haven "bolt_action_rifle_7_62", CC0). The scan's barrel runs along +X with the butt at the
+ * origin; it is turned so the barrel points along +Z with the grip at the origin (held like the pistol).
+ */
+function rifleModel(gltf, engine) {
+  const root = new THREE.Group(), inner = gltf.scene.clone();
+  inner.rotation.y = -Math.PI / 2; inner.position.set(0, -0.045, 0.27);
+  inner.traverse((o) => { if (o.isMesh) { o.castShadow = true; engine.prepMaterial(o.material); } });
+  root.add(inner);
+  const muzzle = new THREE.Object3D(); muzzle.name = 'muzzle'; muzzle.position.set(0, 0.005, 0.87); root.add(muzzle);
+  return root;
+}
+
+/**
  * Fort Solana gameplay: streams the base in, owns its vehicles (tanks, helicopters, jets) and their weapons,
  * the soldiers, the restricted zone with its alert levels, and the jobs (shifts, pay, military pass).
  */
@@ -33,6 +48,25 @@ export class Military {
     const r = document.createElement('div'); r.id = 'milret';
     r.innerHTML = '<i></i><b></b><s></s>';
     document.getElementById('ui-root')?.appendChild(r); this.ret = r; this._retOn = false;
+    this.garrison = new Garrison(this); this.jobs = new MilitaryJobs(this); this.barrier = 0;
+  }
+
+  // ------------------------------------------------------------------ hooks used by weapons, game and HUD
+  authorized() { return this.jobs.authorized(); }
+  traceSoldiers(start, dir, maxT) { return this.garrison.trace(start, dir, maxT); }
+  hurtSoldier(s, dmg, dir, byPlayer) { this.garrison.hurt(s, dmg, dir, byPlayer); }
+  onBlast(pos, R, own) { this.garrison.blast(pos, R, own); }
+  onPlayerDown() { this.garrison.onPlayerDown(); }
+  /** Unauthorised use of a military vehicle / firing its weapons on the compound. */
+  onVehicleUse(kind) { if (!this.authorized()) this.garrison.raise(2, 'Diebstahl eines Militärfahrzeugs'); }
+  onVehicleFire(kind) { const p = this._pos(); if (inBase(p.x, p.z, 120) && !this.authorized()) this.garrison.raise(3, 'Schüsse auf dem Stützpunkt'); }
+  _pos() { const g = this.game; return g.plane ? g.plane.position : g.player.vehicle ? g.player.vehicle.position : g.player.position; }
+  tryInteract() { return this.jobs.tryInteract(); }
+  blips() {
+    const out = this.base ? this.jobs.blips() : [{ x: -1232.5, z: -596, color: '#8cff6a', shape: 'square', size: 6, name: 'Rekrutierungsbüro' }];
+    for (const h of this.garrison.gunships) out.push({ x: h.position.x, z: h.position.z, color: '#ff4a3d', size: 7, edge: true, name: 'Kampfhubschrauber' });
+    for (const v of this.garrison.aiTanks) out.push({ x: v.position.x, z: v.position.z, color: '#ff4a3d', shape: 'square', size: 7, edge: true, name: 'Panzer' });
+    return out;
   }
 
   get ready() { return !!this.base; }
@@ -42,7 +76,8 @@ export class Military {
     if (this.base) return Promise.resolve(this.base);
     if (!this._loading) {
       const g = this.game;
-      this._loading = Promise.all([buildMilitaryBase(g.engine, g.physics, g.assets), loadMilitaryTextures(g.assets)]).then(async ([b]) => {
+      this._loading = Promise.all([buildMilitaryBase(g.engine, g.physics, g.assets), loadMilitaryTextures(g.assets), g.assets.model('props/rifle.glb')]).then(async ([b, , rifle]) => {
+        this.rifle = rifleModel(rifle, g.engine);
         this.base = b;
         this._spawnFleet();
         try { await g.engine.renderer.compileAsync(g.engine.scene, g.engine.camera); } catch { /* compiles on first draw */ }
@@ -97,12 +132,13 @@ export class Military {
     g.hud.notify(c.kind === 'heli'
       ? '<b>Kampfhubschrauber Kestrel</b> · Rotor läuft an.<br>W/S vor/zurück · A/D drehen · Shift/GAS steigen · Leertaste/BREMSE sinken · Q/E seitlich · Maus zielen · Klick/SCHUSS Bordkanone'
       : '<b>Kampfjet Falke</b> · Rollen: Shift/GAS Schub, A/D lenken – auf der Startbahn ab 220 km/h mit S hochziehen.<br>Flug: W/S Nase, A/D rollen · Klick/SCHUSS Bordkanone', 9000);
-    this.onVehicleUse?.(c.kind);
+    this.onVehicleUse(c.kind);
     return true;
   }
   hint() {
     const p = this.game.player;
     if (p.vehicle || this.game.plane) return null;
+    const j = this.jobs.hint(); if (j) return j;
     const c = this._nearestParked(); return c ? `<kbd>F</kbd> Einsteigen · <b>${c.name}</b>` : null;
   }
   heliInput(input) { return heliControls(input); }
@@ -151,7 +187,7 @@ export class Military {
       if (ped.ragdoll || !ped.char.root.visible) continue;
       const t = rayCapsule(start, dir, ped.x, ped.y + 0.15, ped.y + 1.65, ped.z, 0.35); if (t < best.t) best = { t, kind: 'ped', ped };
     }
-    const sh = this.traceSoldiers?.(start, dir, best.t); if (sh) best = sh;
+    const sh = this.traceSoldiers(start, dir, best.t); if (sh) best = sh;
     if (!npc && g.mp) for (const r of g.mp.remotes.values()) {
       if (!r.avatar || !r.avatar.root.visible || r.car) continue;
       const t = rayCapsule(start, dir, r.pos.x, r.pos.y + 0.15, r.pos.y + 1.65, r.pos.z, 0.4); if (t < best.t) best = { t, kind: 'player', remote: r };
@@ -184,8 +220,10 @@ export class Military {
       if (!npc) { g.police.report(2, 'Schüsse auf Passanten'); g.hud.hitMarker?.(); }
     } else if (hit.kind === 'soldier') {
       fx.impact(hit.point, true); fx.blood(hit.point, _d, hit.soldier.pos.y, 1);
-      this.hurtSoldier?.(hit.soldier, dmg * 2, _d, !npc);
+      this.hurtSoldier(hit.soldier, dmg * 2, _d, !npc);
       if (!npc) g.hud.hitMarker?.();
+    } else if (hit.kind === 'gunship') {
+      fx.impact(hit.point); this.garrison.hurtGunship(hit.heli, dmg * 0.5, !npc); if (!npc) g.hud.hitMarker?.();
     } else if (hit.kind === 'player') {
       fx.impact(hit.point, true); fx.blood(hit.point, _d, hit.remote.pos.y, 1);
       g.mp.sendHit(hit.remote.id, 'cannon'); g.hud.hitMarker?.();
@@ -207,7 +245,8 @@ export class Military {
     if (!npc) g.cameraRig.addShake(0.5);
     if (shooter) try { shooter.phys.body.applyImpulse({ x: -dir.x * 26000, y: 0, z: -dir.z * 26000 }, true); } catch { /* ignore */ }
     const at = hit.point.clone().addScaledVector(dir, -0.4);
-    if (hit.kind === 'soldier') this.hurtSoldier?.(hit.soldier, 500, dir, !npc);
+    if (hit.kind === 'soldier') this.hurtSoldier(hit.soldier, 500, dir, !npc);
+    if (hit.kind === 'gunship') this.garrison.hurtGunship(hit.heli, 200, !npc);
     if (hit.kind === 'me') g.player.damage(80, 'military');
     // the shell detonates at the impact (in the compound: no police, the military reacts instead)
     g.grenades.explode(at, !npc, { r: 1.25, police: !inBase(at.x, at.z, 60), shell: true });
@@ -219,7 +258,7 @@ export class Military {
     const near = (c) => c.position.distanceTo(pos) < R * 1.4;
     if (g.plane?.home === this && near(g.plane) && g.plane.kind === 'heli') g.plane.hurt(90 * (1 - g.plane.position.distanceTo(pos) / (R * 1.4)));
     for (const c of [...this.parked]) if (near(c) && !opts.chain) { this.lostAircraft(c); const at = c.position.clone(); setTimeout(() => g.grenades.explode(at, false, { police: false, chain: true }), 180); }
-    this.onBlast?.(pos, R, own, opts);
+    this.onBlast(pos, R, own, opts);
   }
 
   // ------------------------------------------------------------------ per frame
@@ -235,13 +274,14 @@ export class Military {
     for (const v of this.tanks) if (v.tank && v.root.visible) v.tank.roll(v.forwardSpeed * dt);
     let aim = null;
     const pv = g.player.vehicle, input = g.input;
+    if (pv !== this._lastPV) { this._lastPV = pv; if (pv?.type === 'tank') { this.onVehicleUse('tank'); this.garrison._releaseTank(pv); g.hud.notify('<b>Kampfpanzer Bison</b> · W/S fahren, A/D drehen (auch auf der Stelle)<br>Maus/Kamera richtet den Turm · Klick/SCHUSS feuert (3 s Nachladen)', 7000); } }
     if (pv?.type === 'tank' && g.mode === 'playing') {
       const tk = pv.tank, tgt = this._aimPoint(pv.position, pv.body);
       this._aimTurret(pv, tgt, dt);
       tk.muzzle.getWorldPosition(_p); _d.set(0, 0, 1).transformDirection(tk.gun.matrixWorld);
       aim = this.game.physics.raycast(_p, _d, 700, groups(0xffff, GROUP.STATIC | GROUP.VEHICLE), pv.body)?.point ?? _p.clone().addScaledVector(_d, 700);
       if (input.action('fire') && !g.freezeControls) {
-        if (this.reload <= 0) { this.fireShell(_p.clone(), _d.clone(), { exclude: pv.body, shooter: pv }); this.reload = 3.2; this.onVehicleFire?.('tank'); }
+        if (this.reload <= 0) { this.fireShell(_p.clone(), _d.clone(), { exclude: pv.body, shooter: pv }); this.reload = 3.2; this.onVehicleFire('tank'); }
         else g.audio.play('empty');
       }
     }
@@ -253,12 +293,12 @@ export class Military {
         pl.aimAt(aim);
         if (firing && pl.rotor > 0.5 && this.gunT <= 0) {
           this.gunT = 0.11; const m = pl.mesh.userData.muzzle; m.getWorldPosition(_p);
-          this.fireGun(_p.clone(), aim.clone().sub(_p).normalize(), { dmg: 30 }); this.onVehicleFire?.('heli');
+          this.fireGun(_p.clone(), aim.clone().sub(_p).normalize(), { dmg: 30 }); this.onVehicleFire('heli');
         }
       } else if (pl.kind === 'jet') {
         const f = pl.forward; pl.mesh.userData.muzzle.getWorldPosition(_p);
         aim = _p.clone().addScaledVector(f, 300);
-        if (firing && !pl.onGround && this.gunT <= 0) { this.gunT = 0.07; this.fireGun(_p.clone(), f, { dmg: 26 }); this.onVehicleFire?.('jet'); }
+        if (firing && !pl.onGround && this.gunT <= 0) { this.gunT = 0.07; this.fireGun(_p.clone(), f, { dmg: 26 }); this.onVehicleFire('jet'); }
       }
     }
     this._reticle(aim);
@@ -278,7 +318,11 @@ export class Military {
         this.respawn.push({ kind: 'tank', i: v.milSpot, t: RESPAWN_S });
       }
     }
-    this.updateZone?.(dt);
+    this.garrison.update(dt);
+    this.jobs.update(dt);
+    // gate barrier: opens for whoever may enter (and when soldiers storm out)
+    const q = this._pos(), want = (this.authorized() || this.garrison.level >= 2) && Math.hypot(q.x - GATE.x, q.z - GATE.z) < 26 ? 1 : 0;
+    if (want !== this.barrier) { this.barrier += clamp(want - this.barrier, -dt * 0.8, dt * 0.8); this.base.setBarrier(this.barrier); }
   }
 
   /** Turns the turret / lifts the gun of tank `v` towards world point `tgt` (limited traverse speed). */

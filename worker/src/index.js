@@ -77,7 +77,7 @@ export class GameRoom extends DurableObject {
       const s = { x: num(m.x), y: num(m.y), z: num(m.z), h: num(m.h, 10), sp: num(m.sp, 200), f: num(m.f, 1024) | 0 };
       if (Array.isArray(m.q) && m.q.length === 4) s.q = m.q.map((v) => num(v, 2));
       if (typeof m.v === 'string' && /^[a-z]{3,10}$/.test(m.v)) { s.v = m.v; s.c = num(m.c, 0x1000000) | 0; }
-      s.w = num(m.w, 4) | 0; // weapon in hand (0 fist, 1 pistol)
+      s.w = num(m.w, 4) | 0; // weapon in hand (0 fist, 1 pistol, 2 grenade)
       a.s = s; ws.serializeAttachment(a);
       this.broadcast(JSON.stringify({ t: 's', id: a.id, ...s }), ws);
     } else if (m.t === 'chat' && typeof m.m === 'string') {
@@ -94,6 +94,8 @@ export class GameRoom extends DurableObject {
       const fx = { t: 'fx', id: a.id, k: m.k };
       if (m.k === 'shot') { fx.x = num(m.x); fx.y = num(m.y); fx.z = num(m.z); }
       this.broadcast(fx, ws);
+    } else if (m.t === 'fx' && m.k === 'nade') {
+      this.grenade(ws, a, m);
     } else if (m.t === 'hit' && typeof m.id === 'string' && WEAPONS[m.k]) {
       this.hit(ws, a, m);
     } else if (m.t === 'admin' && a.admin && (m.cmd === 'time' || m.cmd === 'weather')) {
@@ -130,6 +132,31 @@ export class GameRoom extends DurableObject {
     let w = await this.ctx.storage.get('world');
     if (!w) { w = { hour: 9.5, t0: Date.now(), rain: false }; await this.ctx.storage.put('world', w); }
     return w;
+  }
+
+  /**
+   * Hand grenade of player `a` exploded at (x, y, z): every other client shows the blast + destruction, the room
+   * applies the area damage to players on foot (falloff over 9 m). Max. one per second, only near the thrower.
+   */
+  grenade(ws, a, m) {
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5 ? Math.round(v * 100) / 100 : null);
+    const x = num(m.x), y = num(m.y), z = num(m.z);
+    if (x === null || y === null || z === null || !a.s || a.s.v) return;
+    const now = Date.now();
+    if (a.nadeT && now - a.nadeT < 900) return;
+    if (Math.hypot(a.s.x - x, a.s.z - z) > 60) return;    // thrown range + rolling + own movement during the fuse
+    a.nadeT = now; ws.serializeAttachment(a);
+    this.broadcast({ t: 'fx', id: a.id, k: 'nade', x, y, z }, ws);
+    for (const target of this.ctx.getWebSockets()) {
+      if (target === ws) continue;                         // the thrower damages itself locally
+      const b = target.deserializeAttachment();
+      if (!b || !b.s || b.s.v) continue;                   // cars shield their passengers
+      const d = Math.hypot(b.s.x - x, b.s.y + 1 - y, b.s.z - z);
+      if (d >= 9) continue;
+      const dmg = Math.round(110 * Math.pow(1 - d / 9, 1.3));
+      if (dmg < 1) continue;
+      try { target.send(JSON.stringify({ t: 'hurt', from: a.id, name: a.name, k: 'grenade', d: dmg, x, z })); } catch { /* closing */ }
+    }
   }
 
   /** A player hit another player: validate and forward the damage to the victim. */

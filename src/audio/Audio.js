@@ -150,6 +150,32 @@ export class Audio {
         break;
       }
       case 'thud': noiseHit(90, 1, 0.5, 0.25, 'lowpass'); break;
+      case 'explosion': { // grenade: sharp crack, deep boom, long rumble + falling debris; sound arrives later from far away
+        const v = clamp(opts.vol ?? 1, 0, 1); if (v < 0.02) break;
+        const t0 = t + Math.min(1.2, (opts.far || 0) / 343);
+        const near = clamp(1 - (opts.far || 0) / 120, 0, 1); // the crack and debris fade out with distance first
+        const layer = (freq, q, peak, a, dur, type, off = 0) => {
+          const s = ctx.createBufferSource(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.55 + Math.random() * 0.2;
+          const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+          const g = ctx.createGain(); s.connect(f); f.connect(g); g.connect(this.sfx);
+          const st = t0 + off;
+          g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(peak, st + a); g.gain.exponentialRampToValueAtTime(0.0001, st + a + dur);
+          s.start(st, Math.random()); s.stop(st + a + dur + 0.1);
+          return f;
+        };
+        layer(3200, 0.5, 0.5 * v * near, 0.002, 0.16, 'highpass');                 // crack
+        const lp = layer(420, 0.8, 0.95 * v, 0.006, 1.4, 'lowpass');               // boom
+        lp.frequency.setValueAtTime(900, t0); lp.frequency.exponentialRampToValueAtTime(120, t0 + 1.2);
+        layer(70, 1.2, 0.8 * v, 0.03, 2.6, 'lowpass', 0.05);                       // rumble
+        const o = ctx.createOscillator(); o.type = 'sine'; // sub thump
+        o.frequency.setValueAtTime(70, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + 0.6);
+        const og = ctx.createGain(); o.connect(og); og.connect(this.sfx);
+        og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(0.7 * v, t0 + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.8);
+        o.start(t0); o.stop(t0 + 0.9);
+        layer(650, 0.6, 0.25 * v, 0.02, 1.8, 'lowpass', 0.35);                     // echo between the buildings
+        if (near > 0.05) for (let i = 0; i < 7; i++) layer(2200 + Math.random() * 3000, 3, (0.04 + Math.random() * 0.05) * v * near, 0.003, 0.06, 'bandpass', 0.5 + Math.random() * 1.3); // debris rain
+        break;
+      }
       case 'shot': { // pistol: sharp crack + low body; quieter when it is someone else's shot far away
         const v = opts.vol ?? 1; if (v < 0.02) break;
         noiseHit(2600, 0.6, 0.55 * v, 0.09, 'highpass'); noiseHit(900, 0.9, 0.5 * v, 0.14); noiseHit(150, 1, 0.6 * v, 0.22, 'lowpass');

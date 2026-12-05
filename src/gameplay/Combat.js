@@ -7,7 +7,8 @@ import { makeCanvas, canvasTexture, clamp } from '../core/utils.js';
  * procedural arm poses on the skeleton (there are no punch/aim clips), a pistol model, muzzle flash,
  * tracers and impact puffs. Hits on other players are sent to the server, which decides the damage.
  */
-export const WEAPON = { FIST: 0, PISTOL: 1 };
+export const WEAPON = { FIST: 0, PISTOL: 1, GRENADE: 2 };
+const MAX_NADES = 10, THROW_TIME = 0.62, THROW_RELEASE = 0.2, THROW_GAP = 0.9;
 const MAG = 12, RELOAD = 1.3, FIRE_GAP = 0.22, RANGE = 150, PUNCH_TIME = 0.5, PUNCH_HIT_AT = 0.16, PUNCH_RANGE = 1.75;
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _pq = new THREE.Quaternion();
@@ -76,8 +77,30 @@ export function applySwimPose(char, phase, head, belly, amp = 1) {
  * Applies the combat pose after the animation mixer ran.
  * aim: 0..1 (right arm stretched along `aimDir`), punch: 0..1 phase of a punch along `fwd`.
  */
-export function applyArmPose(char, { aim = 0, aimDir = null, punch = -1, fwd = null } = {}) {
+export function applyArmPose(char, { aim = 0, aimDir = null, punch = -1, fwd = null, ready = 0, toss = -1 } = {}) {
   const r = armRig(char); if (!r) return;
+  if ((ready > 0 || toss >= 0) && fwd) {
+    // overhand throw: arm cocked back above the shoulder, whipped forward over the head, follow-through down
+    const back = new THREE.Vector3(-fwd.x * 0.55, 0.8, -fwd.z * 0.55).normalize();
+    const fore = new THREE.Vector3(-fwd.x * 0.2, 1, -fwd.z * 0.2).normalize();
+    let d1 = back, d2 = fore, w = ready;
+    if (toss >= 0) {
+      const t = toss;
+      if (t < THROW_RELEASE) { w = Math.max(ready, t / THROW_RELEASE); }
+      else {
+        const k = Math.min(1, (t - THROW_RELEASE) / 0.16); // fast whip
+        d1 = new THREE.Vector3().copy(back).lerp(new THREE.Vector3(fwd.x, -0.25, fwd.z), k).normalize();
+        d2 = new THREE.Vector3().copy(fore).lerp(new THREE.Vector3(fwd.x, -0.1, fwd.z), k).normalize();
+        w = Math.max(0, 1 - Math.max(0, t - THROW_RELEASE - 0.16) / 0.26);
+      }
+    }
+    pointBone(r.RightArm, r.RightForeArm, d1, w);
+    pointBone(r.RightForeArm, r.RightHand, d2, w * 0.9);
+    if (r.LeftArm && r.LeftForeArm) { // the free arm points ahead for balance
+      const la = new THREE.Vector3(fwd.x, 0.15, fwd.z).normalize();
+      pointBone(r.LeftArm, r.LeftForeArm, la, w * 0.6);
+    }
+  }
   if (aim > 0 && aimDir) {
     pointBone(r.RightArm, r.RightForeArm, aimDir, aim);
     pointBone(r.RightForeArm, r.RightHand, aimDir, aim);
@@ -244,13 +267,15 @@ export class Combat {
     this.weapon = WEAPON.FIST; this.ammo = MAG; this.reloadT = 0; this.cool = 0;
     this.punchT = -1; this.punchHit = false; this.aimHold = 0; this.aiming = false; this.aimK = 0;
     this.lastAttacker = null; this.lastAttackerT = 0;
+    this.grenades = 0; this.tossT = -1; this.tossed = false; this.readyK = 0;
     this.fx = new CombatFx(game.engine);
     this.pistol = createPistol(game.engine); this.pistol.visible = false; game.engine.scene.add(this.pistol);
   }
 
-  get weaponName() { return this.weapon === WEAPON.PISTOL ? 'Pistole' : 'Faust'; }
+  get weaponName() { return this.weapon === WEAPON.PISTOL ? 'Pistole' : this.weapon === WEAPON.GRENADE ? 'Granate' : 'Faust'; }
   setWeapon(w) {
-    if (this.weapon === w) return;
+    if (w === WEAPON.GRENADE && this.grenades <= 0) { this.game.hud?.notify('Keine <b>Granaten</b> – einzeln im Waffenladen (Coast Defense) kaufen.'); return; }
+    if (this.weapon === w || this.tossT >= 0) return;
     this.weapon = w; this.reloadT = 0; this.punchT = -1;
     this.game.audio.play('reload', { vol: 0.5 });
   }
@@ -263,16 +288,23 @@ export class Combat {
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = this.magazine; } }
     const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
     if (!able) {
-      this.aiming = false; p.aiming = false; this.punchT = -1;
+      this.aiming = false; p.aiming = false; this.punchT = -1; this.tossT = -1;
+      g.grenades?.preview(false);
       // the pose (and with it the pistol placement) is not updated in a car / as ragdoll: hide the gun
       if (p.vehicle || p.ragdoll || p.dead || p.swimming || g.mode !== 'playing') this.pistol.visible = false;
       return;
     }
     if (input.action('weapon1')) this.setWeapon(WEAPON.FIST);
     if (input.action('weapon2')) this.setWeapon(WEAPON.PISTOL);
-    if (input.action('weaponNext')) this.setWeapon(this.weapon === WEAPON.FIST ? WEAPON.PISTOL : WEAPON.FIST);
+    if (input.action('weapon3')) this.setWeapon(WEAPON.GRENADE);
+    if (input.action('weaponNext')) this.setWeapon(this.weapon === WEAPON.FIST ? WEAPON.PISTOL : this.weapon === WEAPON.PISTOL && this.grenades > 0 ? WEAPON.GRENADE : WEAPON.FIST);
     const fire = input.action('fire');
-    if (this.weapon === WEAPON.PISTOL) {
+    if (this.weapon === WEAPON.GRENADE) {
+      if (fire && this.tossT < 0 && this.cool <= 0 && this.grenades > 0) { this.tossT = 0; this.tossed = false; this.cool = THROW_GAP; }
+      const touch = document.body.classList.contains('touch-on');
+      this.aiming = input.action('aim');
+      g.grenades?.preview(this.tossT < 0 && (this.aiming || touch) && this.grenades > 0);
+    } else if (this.weapon === WEAPON.PISTOL) {
       if (input.action('reload') && this.ammo < this.magazine && this.reloadT <= 0) this._reload();
       if (fire && this.cool <= 0 && this.reloadT <= 0) {
         if (this.ammo > 0) this._shoot(); else { this.game.audio.play('empty'); this._reload(); }
@@ -281,6 +313,13 @@ export class Combat {
     } else {
       this.aiming = false;
       if (fire && this.punchT < 0) { this.punchT = 0; this.punchHit = false; g.mp?.sendFx('punch'); }
+    }
+    if (this.tossT >= 0) {
+      this.tossT += dt;
+      if (!this.tossed && this.tossT >= THROW_RELEASE) {
+        this.tossed = true; this.grenades--; g.grenades.throw();
+      }
+      if (this.tossT >= THROW_TIME) { this.tossT = -1; if (this.grenades <= 0) { this.weapon = WEAPON.FIST; g.grenades?.preview(false); } }
     }
     if (this.punchT >= 0) {
       this.punchT += dt;
@@ -295,13 +334,18 @@ export class Combat {
   /** Pose + pistol placement; runs right after the player's animation mixer. */
   pose(dt) {
     const g = this.game, p = g.player;
-    const show = this.weapon === WEAPON.PISTOL && !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.char.root.visible;
-    this.aimK += ((this.aiming ? 1 : 0) - this.aimK) * Math.min(1, dt * 14);
+    const free = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.char.root.visible;
+    const show = this.weapon === WEAPON.PISTOL && free;
+    const nade = this.weapon === WEAPON.GRENADE && free;
+    this.aimK += ((this.aiming && !nade ? 1 : 0) - this.aimK) * Math.min(1, dt * 14);
+    this.readyK += ((nade && this.aiming ? 1 : 0) - this.readyK) * Math.min(1, dt * 12);
     const cam = g.engine.camera;
     const aimDir = cam.getWorldDirection(new THREE.Vector3());
     const fwd = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
-    applyArmPose(p.char, { aim: show ? this.aimK : 0, aimDir, punch: this.punchT, fwd });
+    applyArmPose(p.char, { aim: show ? this.aimK : 0, aimDir, punch: this.punchT, fwd, ready: nade ? this.readyK : 0, toss: nade ? this.tossT : -1 });
     placePistol(this.pistol, p.char, show, this.aimK > 0.5 ? aimDir : null);
+    // the grenade stays in the hand until it is released
+    g.grenades?.holdInHand(p.char, nade && this.grenades > 0 && !(this.tossT >= 0 && this.tossed));
   }
 
   _muzzle() {
@@ -384,6 +428,7 @@ export class Combat {
     if (p.dead || p.vehicle) return;
     this.lastAttacker = m.from; this.lastAttackerT = performance.now(); this.lastAttackerName = m.name;
     if (m.k === 'fist') p.knockTimer = Math.max(p.knockTimer, 0.25);
+    if (m.k === 'grenade') g.cameraRig.addShake(0.6);
     p.damage(m.d, 'player');
   }
 
@@ -391,8 +436,13 @@ export class Combat {
   killer() { return this.lastAttacker && performance.now() - this.lastAttackerT < 6000 ? { id: this.lastAttacker, name: this.lastAttackerName } : null; }
 
   /** Save-game fields. */
-  saveData() { return { weapon: this.weapon, ammo: this.ammo }; }
-  load(s) { if (s) { this.weapon = s.weapon === WEAPON.PISTOL ? WEAPON.PISTOL : WEAPON.FIST; this.ammo = clamp(s.ammo ?? this.magazine, 0, this.magazine); } }
+  saveData() { return { weapon: this.weapon, ammo: this.ammo, grenades: this.grenades }; }
+  load(s) {
+    if (!s) return;
+    this.grenades = clamp(Math.floor(+s.grenades || 0), 0, MAX_NADES);
+    this.weapon = s.weapon === WEAPON.PISTOL ? WEAPON.PISTOL : s.weapon === WEAPON.GRENADE && this.grenades > 0 ? WEAPON.GRENADE : WEAPON.FIST;
+    this.ammo = clamp(s.ammo ?? this.magazine, 0, this.magazine);
+  }
   get magazine() { return this.game.state.upgrades?.mag ? 20 : MAG; } // extended magazine from Coast Defense
 }
 

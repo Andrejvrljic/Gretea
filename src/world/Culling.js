@@ -44,7 +44,8 @@ export class CulledInstances {
    * minDist / maxDist allow detail bands (LOD): the same instances split over several meshes by distance.
    * LOD borders scale with the screen resolution (lodScale), the outermost limit with the view distance (cullScale).
    */
-  constructor(meshes, matrices, { minDist = 0, maxDist = 300, lodMax = false, radius = 10, shadowPad = 60 } = {}) {
+  constructor(meshes, matrices, { minDist = 0, maxDist = 300, lodMax = false, radius = 10, shadowPad = 60, hidden = null } = {}) {
+    this.hidden = hidden; // optional Set of instance indices that are not drawn (destroyed objects)
     this.meshes = meshes; this.matrices = matrices; this.maxDist = maxDist; this.minDist = minDist; this.lodMax = lodMax; this.radius = radius; this.shadowPad = shadowPad;
     this.pos = matrices.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
     for (const m of meshes) { m.frustumCulled = false; m.count = 0; }
@@ -63,6 +64,7 @@ export class CulledInstances {
       const p = this.pos[i];
       const d2 = p.distanceToSquared(camera.position);
       if (d2 > maxD2 || d2 < minD2) continue;
+      if (this.hidden && this.hidden.size && this.hidden.has(i)) continue;
       if (d2 > near2) { _sphere.set(p, this.radius + this.shadowPad * 0.5); if (!_frustum.intersectsSphere(_sphere)) continue; }
       for (const m of this.meshes) m.setMatrixAt(n, this.matrices[i]);
       n++;
@@ -72,6 +74,8 @@ export class CulledInstances {
       m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;
     }
   }
+  /** Re-pack the instances at the next update (after `hidden` changed). */
+  refresh() { this.lastCam.set(1e9, 0, 0); }
 }
 export const culledSets = [];
 let cullScale = 1, lodScale = 1;

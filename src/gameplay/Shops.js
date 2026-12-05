@@ -3,6 +3,7 @@ import { CURB_H, BEACH_BAR } from '../world/CityLayout.js';
 import { beachHeight } from '../world/Ground.js';
 import { instanceModel } from '../world/Vegetation.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MAX_GRENADES } from './Grenades.js';
 
 /*
  * Shops, businesses and homes.
@@ -25,6 +26,7 @@ export const ITEMS = {
   coffee: { name: 'Kaffee to go', desc: '+10 Gesundheit · 45 s schneller', price: 6, heal: 10, energy: 45 },
   sandwich: { name: 'Club-Sandwich', desc: '+30 Gesundheit', price: 12, heal: 30 },
   medkit: { name: 'Erste-Hilfe-Kasten', desc: 'Volle Gesundheit', price: 150, heal: 100 },
+  grenade: { name: 'Splittergranate', desc: 'Einzeln · Taste 3 (Touch: WAFFE) wählen, rechte Maustaste zielt, Klick wirft · 3 s Zünder, Radius 9 m', price: 300, grenade: 1 },
   vest: { name: 'Schutzweste', desc: 'Volle Panzerung (fängt 70 % des Schadens ab)', price: 450, armor: 100 },
   mag: { name: 'Erweitertes Magazin', desc: 'Pistole: 20 statt 12 Schuss', price: 3500, upgrade: 'mag' },
   reload: { name: 'Schnellladegriff', desc: 'Pistole: Nachladen fast doppelt so schnell', price: 2500, upgrade: 'reload' },
@@ -64,7 +66,7 @@ export const HOMES = [
 export const SHOPS = [
   { id: 'beachbar', name: 'Sunset Shack', kind: 'Beach Bar', color: '#ffb347', items: ['cocktail', 'smoothie', 'tacos', 'energy'], biz: { price: 18000, income: 300 }, beach: true },
   { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['water', 'coffee', 'sandwich', 'energy', 'medkit'], biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
-  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
+  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
   { id: 'threads', name: 'Neon Threads', kind: 'Modegeschäft', color: '#ff3d8b', outfits: true, biz: { price: 30000, income: 460 }, district: 'downtown', near: [60, -300] },
   { id: 'customs', name: 'Coast Customs', kind: 'Tuning-Werkstatt', color: '#3de0ff', items: ['eng1', 'eng2', 'eng3', 'brakes', 'tyres', 'plating'], biz: { price: 60000, income: 900 }, district: 'industrial', near: [-470, -430], drive: true },
   { id: 'carwash', name: 'Bubble Wash', kind: 'Autowaschanlage', color: '#6fb8ff', items: ['wash'], biz: { price: 22000, income: 340 }, district: 'midtown', near: [240, 280], drive: true },
@@ -354,6 +356,7 @@ export class Shops {
     if (def.items) {
       body += '<h3>Angebot</h3>' + def.items.map((id) => {
         const it = ITEMS[id];
+        if (it.grenade) { const n = g.combat.grenades; return row(id, `${it.name} <span class="shop-count">${n} / ${MAX_GRENADES}</span>`, it.desc, n >= MAX_GRENADES ? 'Voll' : $(it.price), n >= MAX_GRENADES || money < it.price ? 'ghost' : '', n >= MAX_GRENADES); }
         if (it.upgrade && st.upgrades[it.upgrade]) return row(id, it.name, it.desc, 'Gekauft', 'ghost', true);
         if (it.tune && (st.tuning[it.tune[0]] || 0) >= it.tune[1]) return row(id, it.name, it.desc, 'Eingebaut', 'ghost', true);
         if (it.needs && !(st.tuning[ITEMS[it.needs].tune[0]] >= ITEMS[it.needs].tune[1])) return row(id, it.name, it.desc + ' · erst ' + ITEMS[it.needs].name, $(it.price), 'ghost', true);
@@ -407,6 +410,7 @@ export class Shops {
     const it = ITEMS[id]; if (!it) return;
     if (it.heal && !it.energy && p.health >= 100) return this._deny(btn, 'Schon gesund');
     if (it.armor && p.armor >= 100) return this._deny(btn, 'Weste ist voll');
+    if (it.grenade && g.combat.grenades >= MAX_GRENADES) return this._deny(btn, `Tasche voll (${MAX_GRENADES})`);
     if (it.repair) {
       const v = p.vehicle; if (!v) return this._deny(btn, 'Fahr mit dem Auto rein');
       if (v.phys.health >= 999 && !v.damage) return this._deny(btn, 'Auto ist heil');
@@ -416,6 +420,7 @@ export class Shops {
     if (it.armor) p.armor = Math.min(100, p.armor + it.armor);
     if (it.energy) this.energyT = Math.max(this.energyT, it.energy);
     if (it.upgrade) { st.upgrades[it.upgrade] = true; g.combat.ammo = g.combat.magazine; }
+    if (it.grenade) { g.combat.grenades = Math.min(MAX_GRENADES, g.combat.grenades + 1); g.grenades?.prepare(); g.audio.play('reload', { vol: 0.6 }); g.save(false); }
     if (it.tune) st.tuning[it.tune[0]] = it.tune[1];
     if (it.repair) { const v = p.vehicle; v.phys.health = 1000; v.phys.engineOn = true; v.damage = 0; v.smoke = 0; g.hud.notify('Auto gewaschen und repariert.'); }
     if (it.sleep) { this.close(); this.sleep(); return; }

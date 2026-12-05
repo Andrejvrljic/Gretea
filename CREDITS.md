@@ -10,6 +10,8 @@
   Modelle island_tree_01, island_tree_02, tree_small_02 (Bäume, Blätter mit Original-Alphamaske), coastal_cliff_04 (Küstenklippen), coast_land_rocks_04 (Felsen)
 - **Modelle:** street_lamp_01, fire_hydrant, metal_trash_can, painted_wooden_bench, modular_street_seating, planter_box_01,
   concrete_road_barrier, wooden_crate_01, Barrel_01, CoffeeCart_01, shrub_02
+- **Granaten-Krater (4K auf Ultra, sonst 2K/1K):** burned_ground_01 (Erde/Rasen), concrete_debris (Asphalt, Gehweg, Beton),
+  coast_sand_04 (Strand), damaged_plaster (Brandspuren an Wänden) – von Rob Tuytel, Amal Kumar sowie Rob Tuytel & Dario Barresi
 
 Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
 

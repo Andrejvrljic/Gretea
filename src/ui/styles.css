@@ -245,6 +245,7 @@ body.touch-on #talk .opts kbd { display: none; }
 .shop-panel .shop-row { gap: 12px; }
 .shop-panel .shop-row label { flex: 1; min-width: 0; }
 .shop-panel .shop-row small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.shop-panel .shop-count { margin-left: 6px; padding: 1px 7px; border-radius: 9px; background: rgba(255,90,90,.18); color: #ffb0a0; font-size: 12px; font-weight: 600; }
 .shop-panel .shop-row .btn { min-width: 92px; justify-content: center; flex-shrink: 0; }
 .shop-panel .shop-row .btn[disabled] { opacity: .55; pointer-events: none; }
 .shop-panel .btn-pair { display: flex; gap: 6px; flex-shrink: 0; }

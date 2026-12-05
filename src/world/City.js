@@ -74,15 +74,21 @@ export class City {
     this.palmCount = palms.length;
     const pv = createPalms(palms, engine, { foliage: this.settings.get('foliage') });
     this.group.add(pv.group);
-    for (const c of pv.colliders) physics?.addStaticCylinder(c.x, c.y, c.z, c.r, c.h);
+    // destructible objects (grenades): visual instance + its static collider, switched off while destroyed
+    this.destructibles = [];
+    const reg = (items, colliders) => {
+      const refs = colliders.map((c) => physics?.addStaticCylinder(c.x, c.y, c.z, c.r, c.h));
+      for (const it of items) { it.collider = refs[it.colliderIdx] || null; this.destructibles.push(it); }
+    };
+    reg(pv.items, pv.colliders);
 
     onStep('Straßenbeleuchtung');
     this.streetLights = createStreetLights(layout, engine);
     this.group.add(this.streetLights.group);
-    for (const c of this.streetLights.colliders) physics?.addStaticCylinder(c.x, c.y, c.z, c.r, c.h);
+    reg(this.streetLights.items, this.streetLights.colliders);
     this.trafficLights = new TrafficLights(layout, engine);
     this.group.add(this.trafficLights.group);
-    for (const c of this.trafficLights.colliders) physics?.addStaticCylinder(c.x, c.y, c.z, c.r, c.h);
+    reg(this.trafficLights.items, this.trafficLights.colliders);
 
     onStep('Stadtmobiliar');
     const fp = streetFurniturePlacements(layout, 11);

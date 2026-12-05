@@ -94,9 +94,10 @@ export class Input {
       case 'fly': return this.hit('KeyK');
       case 'admin': return this.hit('KeyO');
       case 'chat': return this.hit('KeyT') || this.hit('KeyY');
-      // combat (on foot): 1 fist, 2 pistol, Q switch, left click / RT fire, right mouse / LT aim, R reload
+      // combat (on foot): 1 fist, 2 pistol, 3 grenade, Q switch, left click / RT fire, right mouse / LT aim, R reload
       case 'weapon1': return this.hit('Digit1') || this.hit('Numpad1');
       case 'weapon2': return this.hit('Digit2') || this.hit('Numpad2');
+      case 'weapon3': return this.hit('Digit3') || this.hit('Numpad3');
       case 'weaponNext': return this.hit('KeyQ') || padHit(5);
       case 'fire': return (this.hit('Mouse0') && (this.locked || document.body.classList.contains('touch-on'))) || padHit(7);
       case 'aim': return this.mouse.right || (p?.buttons[6]?.value || 0) > 0.4;

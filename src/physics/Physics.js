@@ -30,40 +30,68 @@ export class Physics {
 
   flushStatic(cell = 220) {
     this.batching = false;
-    const cells = new Map();
+    this.staticCells = this.staticCells || new Map();
+    const touched = new Set();
     for (const b of this.batch) {
       const k = Math.floor(b.x / cell) + ',' + Math.floor(b.z / cell);
-      if (!cells.has(k)) cells.set(k, []);
-      cells.get(k).push(b);
+      if (!this.staticCells.has(k)) this.staticCells.set(k, { list: [], collider: null });
+      this.staticCells.get(k).list.push(b); b.cell = k; touched.add(k);
     }
     let n = 0;
-    for (const list of cells.values()) {
-      const v = [], idx = [];
-      for (const b of list) {
-        const base = v.length / 3;
-        if (b.type === 'box') {
-          for (let i = 0; i < 8; i++) v.push(b.x + (i & 1 ? b.hx : -b.hx), b.y + (i & 2 ? b.hy : -b.hy), b.z + (i & 4 ? b.hz : -b.hz));
-          const f = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-          for (const [a, bb, c, d] of f) idx.push(base + a, base + bb, base + c, base + a, base + c, base + d);
-        } else {
-          const S = 8;
-          for (let i = 0; i < S; i++) { const a = (i / S) * Math.PI * 2; v.push(b.x + Math.cos(a) * b.r, b.y, b.z + Math.sin(a) * b.r, b.x + Math.cos(a) * b.r, b.y + b.h, b.z + Math.sin(a) * b.r); }
-          for (let i = 0; i < S; i++) {
-            const a0 = base + i * 2, a1 = base + ((i + 1) % S) * 2;
-            idx.push(a0, a1, a0 + 1, a1, a1 + 1, a0 + 1);
-            if (i > 0 && i < S - 1) { idx.push(base, a0, a1); idx.push(base + 1, a1 + 1, a0 + 1); }
-          }
-        }
-      }
-      const d = RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(idx)).setFriction(0.8).setCollisionGroups(groups(GROUP.STATIC, 0xffff));
-      this.world.createCollider(d, this.staticBody); n++;
+    for (const k of touched) { // a later batch can add to a cell that already has a collider: rebuild it
+      const c = this.staticCells.get(k);
+      if (c.collider) this.world.removeCollider(c.collider, false);
+      c.collider = this._cellCollider(c.list); n++;
     }
     const total = this.batch.length; this.batch = [];
     return { colliders: n, shapes: total };
   }
 
+  /** One triangle-mesh collider for all enabled shapes of a cell. */
+  _cellCollider(list) {
+    const v = [], idx = [];
+    for (const b of list) {
+      if (b.off) continue;
+      const base = v.length / 3;
+      if (b.type === 'box') {
+        for (let i = 0; i < 8; i++) v.push(b.x + (i & 1 ? b.hx : -b.hx), b.y + (i & 2 ? b.hy : -b.hy), b.z + (i & 4 ? b.hz : -b.hz));
+        const f = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+        for (const [a, bb, c, d] of f) idx.push(base + a, base + bb, base + c, base + a, base + c, base + d);
+      } else {
+        const S = 8;
+        for (let i = 0; i < S; i++) { const a = (i / S) * Math.PI * 2; v.push(b.x + Math.cos(a) * b.r, b.y, b.z + Math.sin(a) * b.r, b.x + Math.cos(a) * b.r, b.y + b.h, b.z + Math.sin(a) * b.r); }
+        for (let i = 0; i < S; i++) {
+          const a0 = base + i * 2, a1 = base + ((i + 1) % S) * 2;
+          idx.push(a0, a1, a0 + 1, a1, a1 + 1, a0 + 1);
+          if (i > 0 && i < S - 1) { idx.push(base, a0, a1); idx.push(base + 1, a1 + 1, a0 + 1); }
+        }
+      }
+    }
+    if (!idx.length) return null;
+    const d = RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(idx)).setFriction(0.8).setCollisionGroups(groups(GROUP.STATIC, 0xffff));
+    return this.world.createCollider(d, this.staticBody);
+  }
+
+  /**
+   * Switches one batched static shape (handle returned by addStaticBox/addStaticCylinder) on or off, e.g. a
+   * lamp post knocked over by an explosion. The cell's collider is rebuilt by rebuildStatic().
+   */
+  setStaticEnabled(b, on) {
+    if (!b || !b.cell || !b.off === on) return;
+    b.off = !on; (this._dirtyCells || (this._dirtyCells = new Set())).add(b.cell);
+  }
+  rebuildStatic() {
+    if (!this._dirtyCells?.size) return;
+    for (const k of this._dirtyCells) {
+      const c = this.staticCells.get(k); if (!c) continue;
+      if (c.collider) this.world.removeCollider(c.collider, true);
+      c.collider = this._cellCollider(c.list);
+    }
+    this._dirtyCells.clear();
+  }
+
   addStaticBox(x, y, z, hx, hy, hz, opts = {}) {
-    if (this.batching && !opts.rotation && Math.max(hx, hz) < 120) { this.batch.push({ type: 'box', x, y, z, hx, hy, hz }); return null; }
+    if (this.batching && !opts.rotation && Math.max(hx, hz) < 120) { const b = { type: 'box', x, y, z, hx, hy, hz }; this.batch.push(b); return b; }
     const d = RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(opts.friction ?? 0.9)
       .setCollisionGroups(groups(GROUP.STATIC, 0xffff));
     if (opts.rotation) d.setRotation(opts.rotation);
@@ -71,7 +99,7 @@ export class Physics {
   }
 
   addStaticCylinder(x, y, z, r, h) {
-    if (this.batching) { this.batch.push({ type: 'cyl', x, y, z, r, h }); return null; }
+    if (this.batching) { const b = { type: 'cyl', x, y, z, r, h }; this.batch.push(b); return b; }
     const d = RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z).setCollisionGroups(groups(GROUP.STATIC, 0xffff));
     return this.world.createCollider(d, this.staticBody);
   }

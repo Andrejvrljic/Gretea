@@ -18,6 +18,7 @@ import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
+import { Grenades } from '../gameplay/Grenades.js';
 import { Airplane } from '../entities/Airplane.js';
 import { buildAirport } from '../world/Airport.js';
 import { buildNorthHills, lookoutBays } from '../world/NorthHills.js';
@@ -94,6 +95,7 @@ export class Game {
     this.rain = new Rain(this.engine.scene);
     this.smoke = new Smoke(this.engine.scene);
     this.combat = new Combat(this);
+    this.grenades = new Grenades(this);
     this.dialogue = new Dialogue(this);
     this.shops = new Shops(this);
     await this.shops.build();
@@ -252,7 +254,7 @@ export class Game {
       ped.anim.play('walk', 0); ped.char.mixer.update(0.1); shown.push(ped);
     }
     const pl = this.player.char.root; pl.visible = true; pl.position.set(554, CURB_H, 60);
-    this.combat.fx.warm(new THREE.Vector3(553, 1.5, 56)); this.combat.pistol.visible = true; this.combat.pistol.position.set(553, 1.2, 58);
+    this.combat.fx.warm(new THREE.Vector3(553, 1.5, 56)); this.grenades.warm(new THREE.Vector3(551, 1.5, 56)); this.combat.pistol.visible = true; this.combat.pistol.position.set(553, 1.2, 58);
     this.rain.mesh.visible = true; this.rain.mat.uniforms.amount.value = 0.5;
     const L = this.lampLights; L.forEach((l) => { l.intensity = 1; l.position.set(556, 6, 50); });
     culling.forceAll(cam);
@@ -264,7 +266,7 @@ export class Game {
       if (!this.traffic.pool.has(v.type)) this.traffic.pool.set(v.type, []); this.traffic.pool.get(v.type).push(v); }
     for (const p of shown) p.char.root.visible = false;
     pl.visible = false;
-    this.combat.pistol.visible = false; this.combat.fx.update(1);
+    this.combat.pistol.visible = false; this.combat.fx.update(1); this.grenades.warm(new THREE.Vector3(), false);
     this.rain.mesh.visible = false; this.rain.mat.uniforms.amount.value = 0;
     L.forEach((l) => { l.intensity = 0; });
     cam.position.copy(camPos); cam.quaternion.copy(camQ); cam.updateMatrixWorld();
@@ -341,6 +343,7 @@ export class Game {
       this.player.teleport(p.x, p.y + 0.3, p.z, p.heading || 0);
       this.player.health = clamp(s.health ?? 100, 1, 100); this.player.armor = clamp(s.armor ?? 0, 0, 100);
       this.combat.load(s);
+      if (this.combat.grenades > 0) this.grenades.prepare();
       // back into the car the player was driving when leaving
       if (s.vehicle && s.vehicle.type) {
         try {
@@ -849,6 +852,7 @@ export class Game {
       this.police.update(dt);
       if (this._jack) this._updateCarjack(dt);
       this._updateDoors(dt);
+      this.grenades.update(dt);
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);
@@ -1016,6 +1020,7 @@ export class Game {
         for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
           const cell = this._lampGrid.get(gx + ',' + gz); if (!cell) continue;
           for (const i of cell) {
+            if (lamps[i].off) continue; // knocked over by an explosion
             const d = lamps[i].distanceToSquared(cam);
             if (d >= dd[N - 1]) continue;
             let k = N - 1; while (k > 0 && dd[k - 1] > d) { dd[k] = dd[k - 1]; idx[k] = idx[k - 1]; k--; }
@@ -1042,7 +1047,9 @@ export class Game {
     let nearest = null, nd = 70;
     for (const c of this.police.cars) { const d = c.position.distanceTo(cam); if (c.siren && d < nd) { nd = d; nearest = c; } }
     if (v?.siren) nearest = v;
-    if (nearest) {
+    this.sirenLight.distance = 30;
+    if (this.grenades?.applyFlash(this.sirenLight)) { this._sirenVol = nearest ? clamp(1 - nd / 70, 0, 1) : 0; } // explosion light has priority
+    else if (nearest) {
       const ph = Math.floor(this.engine.time * 6) % 2;
       this.sirenLight.color.setRGB(ph ? 1 : 0.05, 0.05, ph ? 0.05 : 1);
       this.sirenLight.position.copy(nearest.position).add(new THREE.Vector3(0, 2.2, 0));

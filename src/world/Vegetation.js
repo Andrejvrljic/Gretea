@@ -166,15 +166,26 @@ export function createPalms(placements, engine, { foliage = 1 } = {}) {
   const count = Math.floor(placements.length * Math.min(1, foliage + 0.15));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
   const colliders = [];
+  // destructible palms (grenades): each can be hidden and replaced by a falling copy until it grows back
+  const items = [];
+  const debrisTrunk = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: barkMap, roughness: 0.95, color: new THREE.Color(0.95, 0.92, 0.88) }));
+  const debrisFrond = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: frondMap, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.72 }));
   const used = placements.slice(0, count);
   used.forEach((p, i) => { p.variant = i % variants.length; });
   variants.forEach((v, vi) => {
     const list = used.filter((p) => p.variant === vi); if (!list.length) return;
+    const hidden = new Set(), sets = [];
     const mats = list.map((p, i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot ?? (i * 2.399));
       const sc = p.scale ?? 1; s.set(sc, sc, sc);
       colliders.push({ x: p.x, z: p.z, y: p.y ?? 0, r: 0.3, h: v.height * sc });
-      return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
+      const mat = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
+      items.push({
+        kind: 'palm', x: p.x, y: p.y ?? 0, z: p.z, h: v.height * sc, r: 0.35, matrix: mat, colliderIdx: colliders.length - 1,
+        parts: [{ geo: v.trunkGeo, mat: debrisTrunk }, { geo: v.frondGeo, mat: debrisFrond, depth: depthMat }],
+        hide(on) { if (on) hidden.add(i); else hidden.delete(i); for (const st of sets) st.refresh(); },
+      });
+      return mat;
     });
     lods[vi].forEach((lv, li) => {
       const trunk = new THREE.InstancedMesh(lv.trunkGeo, trunkMat, list.length);
@@ -182,10 +193,10 @@ export function createPalms(placements, engine, { foliage = 1 } = {}) {
       crown.customDepthMaterial = depthMat;
       for (const im of [trunk, crown]) { im.castShadow = true; im.receiveShadow = true; group.add(im); }
       const [minDist, maxDist] = BANDS[li];
-      new CulledInstances([trunk, crown], mats, { minDist, maxDist, lodMax: li < BANDS.length - 1, radius: 9, shadowPad: 70 });
+      sets.push(new CulledInstances([trunk, crown], mats, { minDist, maxDist, lodMax: li < BANDS.length - 1, radius: 9, shadowPad: 70, hidden }));
     });
   });
-  return { group, colliders };
+  return { group, colliders, items };
 }
 
 /** Instances Poly Haven shrub models from a loaded glTF. */

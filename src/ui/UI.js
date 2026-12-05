@@ -215,10 +215,10 @@ export class HUD {
     // weapon / crosshair
     const cb = g.combat, onFoot = !p.vehicle && !p.dead;
     if (cb) {
-      const pistol = cb.weapon === 1;
+      const pistol = cb.weapon === 1, nade = cb.weapon === 2;
       this._hide('.weapon', !onFoot);
-      this._txt('.weapon .wn', pistol ? 'PISTOLE' : 'FAUST');
-      this._txt('.weapon .ammo', pistol ? (cb.reloadT > 0 ? 'lädt …' : `${cb.ammo} / ${cb.magazine}`) : '');
+      this._txt('.weapon .wn', pistol ? 'PISTOLE' : nade ? 'GRANATE' : 'FAUST');
+      this._txt('.weapon .ammo', pistol ? (cb.reloadT > 0 ? 'lädt …' : `${cb.ammo} / ${cb.magazine}`) : nade ? `× ${cb.grenades}` : cb.grenades > 0 ? `💣 ${cb.grenades}` : '');
       this._hide('.crosshair', !(onFoot && pistol));
       const ch = this._els['.crosshair'] || (this._els['.crosshair'] = this.$('.crosshair'));
       if (onFoot && pistol) ch.classList.toggle('aim', !!cb.aiming);

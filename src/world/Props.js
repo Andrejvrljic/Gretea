@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCanvas, canvasTexture, rng } from '../core/utils.js';
 import { N_ROADS, ROAD_HALF, SIDEWALK, CURB_H, roadPos, LANE_W } from './CityLayout.js';
 
@@ -21,6 +22,16 @@ function push(im, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) {
   _m.compose(_p, _q, _s); im.setMatrixAt(im.count++, _m);
 }
 
+/** Hides / restores single instances of plain InstancedMeshes (destroyed street furniture). */
+const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+function instToggle(entries, on) {
+  for (const [im, i] of entries) {
+    im.userData.saved = im.userData.saved || new Map();
+    if (on) { if (!im.userData.saved.has(i)) { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); im.userData.saved.set(i, m); im.setMatrixAt(i, _zero); } } else if (im.userData.saved.has(i)) { im.setMatrixAt(i, im.userData.saved.get(i)); im.userData.saved.delete(i); }
+    im.instanceMatrix.needsUpdate = true;
+  }
+}
+
 /** Road-side street lights (cobra-head poles) + night light pools. */
 export function createStreetLights(layout, engine) {
   const group = new THREE.Group(); group.name = 'streetlights';
@@ -37,6 +48,8 @@ export function createStreetLights(layout, engine) {
   const pools = instanced(poolGeo, poolMat, MAX, false); pools.receiveShadow = false; pools.renderOrder = 2;
   const lights = []; // world positions of lamp heads (for dynamic point lights)
   const colliders = [];
+  const items = [];
+  const debrisGeo = mergeGeometries([poleGeo.clone().toNonIndexed(), armGeo.clone().toNonIndexed(), headGeo.clone().toNonIndexed()].map((g) => { g.deleteAttribute('uv'); return g; }));
   // place along every road side, facing the road
   const spacing = 32;
   const place = (x, z, faceX, faceZ) => {
@@ -46,6 +59,12 @@ export function createStreetLights(layout, engine) {
     push(pools, hx, 0.03, hz, 0, 15, 1, 15);
     lights.push(new THREE.Vector3(hx, 8.5, hz));
     colliders.push({ x, z, y: CURB_H, r: 0.16, h: 9 });
+    const k = lights.length - 1, light = lights[k];
+    items.push({
+      kind: 'lamp', x, y: CURB_H, z, h: 9, r: 0.2, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, CURB_H, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1)),
+      colliderIdx: colliders.length - 1, parts: [{ geo: debrisGeo, mat: metal }],
+      hide(on) { light.off = on; instToggle([[pole, k], [arm, k], [head, k], [lens, k], [pools, k]], on); },
+    });
   };
   for (let j = 0; j < N_ROADS; j++) for (let i = 0; i < N_ROADS - 1; i++) {
     const z = roadPos(j), xa = roadPos(i) + ROAD_HALF + 14, xb = roadPos(i + 1) - ROAD_HALF - 14;
@@ -63,7 +82,7 @@ export function createStreetLights(layout, engine) {
   }
   for (const im of [pole, arm, head, lens, pools]) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); group.add(im); }
   return {
-    group, lights, colliders, poolMat,
+    group, lights, colliders, poolMat, items,
     setNight(f) {
       lensMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.4 + f * 6);
       poolMat.opacity = f * 0.32; pools.visible = f > 0.02;
@@ -95,6 +114,9 @@ export class TrafficLights {
     this.lens = instanced(lensGeo, lensMat, MAX * 6, false);
     this.approaches = []; // {i,j,dir, lensStart}
     this.colliders = [];
+    this.items = []; // destructible (grenades)
+    const hgeo = housingGeo.clone(); hgeo.translate(0, 5.5, 0);
+    this.debrisGeo = mergeGeometries([poleGeo.clone().toNonIndexed(), hgeo.toNonIndexed()].map((g) => { g.deleteAttribute('uv'); return g; }));
     const color = new THREE.Color();
     for (let i = 0; i < N_ROADS; i++) for (let j = 0; j < N_ROADS; j++) {
       const cx = roadPos(i), cz = roadPos(j);
@@ -129,6 +151,16 @@ export class TrafficLights {
         }
         this.approaches.push({ i, j, dir, lensStart });
         this.colliders.push({ x: px, z: pz, y: CURB_H, r: 0.16, h: 6.4 });
+        const a = this.approaches.length - 1, hs = this.housing.count - 2, self = this;
+        this.items.push({
+          kind: 'signal', x: px, y: CURB_H, z: pz, h: 6.4, r: 0.2, matrix: new THREE.Matrix4().compose(new THREE.Vector3(px, CURB_H, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1)),
+          colliderIdx: this.colliders.length - 1, parts: [{ geo: this.debrisGeo, mat: metal }],
+          hide(on) {
+            const e = [[self.pole, a], [self.arm, a], [self.housing, hs], [self.housing, hs + 1]];
+            for (let n = 0; n < 6; n++) e.push([self.lens, lensStart + n], [self.visor, lensStart + n]);
+            instToggle(e, on);
+          },
+        });
       }
     }
     for (const im of [this.pole, this.arm, this.housing, this.visor, this.lens]) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); this.group.add(im); }

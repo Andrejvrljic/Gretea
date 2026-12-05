@@ -47,7 +47,7 @@ async function boot() {
   // dynamic resolution controller, measured over ~1 s windows. Uses the MEDIAN frame time, so single hitches
   // (loading, shader compile) never lower the resolution; it always recovers when the frame rate allows it
   // (the old version could stay stuck at 50-80 % resolution for the whole session).
-  let win = [], wsum = 0, warm = 0, slow = 0;
+  let win = [], wsum = 0, warm = 0, slow = 0, floorSlow = 0, hinted = false;
   const adapt = (rawDt) => {
     if (game.mode !== 'playing' || !document.hasFocus()) { win = []; wsum = 0; return; }
     if (rawDt > 0.5) return; // tab switch etc.
@@ -56,8 +56,15 @@ async function boot() {
     if (wsum < 1) return;
     const med = win.sort((a, b) => a - b)[win.length >> 1]; win = []; wsum = 0;
     const s = engine.dynScale;
-    if (med > 1 / 27) { if (++slow >= 2) { slow = 0; engine.setDynamicScale(Math.max(0.6, s * 0.9)); } return; } // only after 2 slow seconds in a row
-    slow = 0;
+    if (med > 1 / 27) {
+      // still slow at the lowest resolution: suggest a lighter preset once per session (never changed silently)
+      if (s <= (engine.minDyn ?? 0.6) + 0.01 && ++floorSlow >= 10 && !hinted) {
+        const lower = { ultra: 'Hoch', high: 'Mittel', medium: 'Niedrig' }[settings.get('preset')];
+        if (lower) { hinted = true; game.hud?.notify?.(`Dein Gerät schafft diese Grafikstufe nicht flüssig (${Math.round(1 / med)} FPS). Tipp: <b>Einstellungen → Grafik → ${lower}</b>.`, 9000); }
+      }
+      if (++slow >= 2) { slow = 0; engine.setDynamicScale(Math.max(engine.minDyn ?? 0.6, s * 0.9)); } return; // only after 2 slow seconds in a row
+    }
+    slow = 0; floorSlow = 0;
     if (med < 1 / 46 && s < 1) engine.setDynamicScale(Math.min(1, s * 1.06));
     else if (med < 1 / 34 && s < 0.85) engine.setDynamicScale(s * 1.05);
     else if (med > 1 / 40 && s > 0.85) engine.setDynamicScale(Math.max(0.85, s * 0.95));

@@ -328,8 +328,11 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     if (nearestRoad(x, z).d < 20 || (x > LOOKOUT.x0 - 10 && x < LOOKOUT.x1 + 10 && z > LOOKOUT.z0 - 10 && z < LOOKOUT.z1 + 10)) continue;
     stones.push({ x, y: terrainHeight(x, z) - 0.35, z, s: 1.0 + r() * 1.6, sy: 1.6 + r() * 1.2, rot: r() * 6.28 });
   }
-  instanceLods(group, engine, [cliff.scene], cliffs, [[0, 1600]], { radius: 20, shadowPad: 80 });
-  instanceLods(group, engine, [rocks.scene], stones, [[0, 900]], { radius: 6, shadowPad: 40 });
+  // far bands: the same scans with a reduced index buffer (all vertices, normals and UVs unchanged; max. deviation
+  // 0.3 % of the scan size = under one pixel at the band border, which also grows with the screen resolution)
+  await MeshoptSimplifier.ready;
+  instanceLods(group, engine, [cliff.scene, cliff.scene], cliffs, [[0, 350], [350, 1600]], { radius: 20, shadowPad: 80, simplify: [0, 0.003] });
+  instanceLods(group, engine, [rocks.scene, rocks.scene], stones, [[0, 220], [220, 900]], { radius: 6, shadowPad: 40, simplify: [0, 0.003] });
   if (physics) {
     physics.beginBatch();
     // walk/drive onto cliffs and rocks: simplified copies of the scans as one triangle-mesh collider
@@ -491,6 +494,16 @@ function simplifiedShape(scene, tris) {
   return { pos, idx };
 }
 
+/** Fewer triangles over the same vertices: only the index buffer changes (UV seams stay closed). */
+function simplifyIndex(g, maxError) {
+  const pa = g.attributes.position, p = new Float32Array(pa.count * 3);
+  for (let i = 0; i < pa.count; i++) { p[i * 3] = pa.getX(i); p[i * 3 + 1] = pa.getY(i); p[i * 3 + 2] = pa.getZ(i); }
+  const src = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: pa.count }, (_, i) => i);
+  const [out] = MeshoptSimplifier.simplify(src, p, 3, Math.floor(src.length * 0.05 / 3) * 3, maxError, []);
+  if (out.length >= 3 && out.length < src.length) g.setIndex(new THREE.BufferAttribute(pa.count > 65535 ? out : Uint16Array.from(out), 1));
+  g.userData.lodTris = [src.length / 3, out.length / 3];
+}
+
 /** Instanced detail levels of a (multi-mesh) scanned model; bands = [[minDist, maxDist], ...] per level. */
 function instanceLods(group, engine, scenes, placements, bands, opts) {
   if (!placements.length) return;
@@ -502,6 +515,7 @@ function instanceLods(group, engine, scenes, placements, bands, opts) {
     scene.traverse((o) => {
       if (!o.isMesh) return;
       const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      if (opts.simplify?.[li]) simplifyIndex(g, opts.simplify[li]);
       const m = o.material;
       engine.prepMaterial(m);
       if (m.transparent || m.alphaTest > 0) { m.alphaTest = li > 0 ? 0.28 : 0.42; m.transparent = false; m.side = THREE.DoubleSide; } // far level: lower cut-off so mip-mapped leaves stay dense

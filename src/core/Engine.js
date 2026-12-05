@@ -5,6 +5,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { installAtmosphere, atmosphere } from './Atmosphere.js';
 import { setLodScale } from '../world/Culling.js';
@@ -119,6 +121,30 @@ const UpscaleShader = {
     }`,
 };
 
+/**
+ * Draws the scene into its own (multisampled) target. Only this one target carries MSAA: the post passes
+ * ping-pong between plain targets, so each full-screen pass no longer writes 4 samples per pixel and resolves
+ * them again (that cost ~6 MSAA resolves of the whole screen per frame, the main cost at 1440p / 4K).
+ * The image is identical: post passes only ever read the resolved colour.
+ */
+class ScenePass extends Pass {
+  constructor(scene, camera, rt) {
+    super();
+    this.needsSwap = false;
+    this.inner = new RenderPass(scene, camera);
+    this.rt = rt;
+    this.readsScene = null; // the pass that reads this.rt directly (AO): set by the engine
+    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), vertexShader: CopyShader.vertexShader, fragmentShader: CopyShader.fragmentShader, depthTest: false, depthWrite: false }));
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    if (this.readsScene?.enabled) { this.inner.render(renderer, null, this.rt); return; } // AO reads the scene target itself
+    if (!this.rt.samples) { this.inner.render(renderer, null, readBuffer); return; } // no MSAA: draw straight into the chain
+    this.inner.render(renderer, null, this.rt);
+    this.copy.material.uniforms.tDiffuse.value = this.rt.texture;
+    renderer.setRenderTarget(readBuffer); this.copy.render(renderer);
+  }
+}
+
 export class Engine {
   constructor(container, settings) {
     this.settings = settings;
@@ -191,11 +217,15 @@ export class Engine {
     const size = r.getDrawingBufferSize(new THREE.Vector2());
     // the scene render target carries a depth texture so ambient occlusion can reuse the main depth
     // instead of rendering the whole city a second time
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings.get('msaa'), depthTexture: new THREE.DepthTexture(size.x, size.y) });
+    this.sceneRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings.get('msaa'), depthTexture: new THREE.DepthTexture(size.x, size.y) });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType }); // post chain: no MSAA
     this.composer = new EffectComposer(r, rt);
-    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.renderPass = new ScenePass(this.scene, this.camera, this.sceneRT);
     this.composer.addPass(this.renderPass);
     this.gtao = new GTAOPass(this.scene, this.camera, size.x, size.y);
+    this.renderPass.readsScene = this.gtao;
+    const gtaoRender = this.gtao.render.bind(this.gtao);
+    this.gtao.render = (renderer, writeBuffer, readBuffer, dt, mask) => gtaoRender(renderer, writeBuffer, this.sceneRT, dt, mask);
     // AO is soft and low-frequency: compute it at half resolution (a quarter of the pixels), depth from the main pass
     const gtaoSetSize = this.gtao.setSize.bind(this.gtao);
     this.gtao.setSize = (w, h) => gtaoSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
@@ -222,6 +252,8 @@ export class Engine {
     this.gtao.enabled = !!s.get('ao');
     this.bloom.enabled = !!s.get('bloom');
     this.smaa.enabled = !s.get('msaa');
+    const ms = +s.get('msaa') || 0;
+    if (this.sceneRT.samples !== ms) { this.sceneRT.samples = ms; this.sceneRT.dispose(); } // reallocated on next use
     this.camera.far = s.get('viewDistance'); this.camera.fov = s.get('fov'); this.camera.updateProjectionMatrix();
     if (this.csm) {
       this.csm.maxFar = Math.min(s.get('viewDistance') * 0.3, 700);
@@ -241,6 +273,9 @@ export class Engine {
     const pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
     // internal = resolution the 3D scene is rendered at (unchanged cost); the canvas always has at least the
     // screen's native resolution and the upscaler reconstructs the final image there (sharp instead of stretched)
+    // lowest dynamic scale: down to 60 % of the screen's NATIVE resolution (not of a supersampled / 4K request), so
+    // a too-high resolution setting can always be rescued before the frame rate collapses
+    this.minDyn = Math.max(0.1, Math.min(0.6, (0.6 * dpr) / Math.max(pr, 0.01))); // never above the old 0.6 floor
     const internal = Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3);
     const out = this.composer ? Math.max(dpr, internal) : internal;
     this.renderer.setPixelRatio(out);
@@ -255,6 +290,7 @@ export class Engine {
       this.upscale.uniforms.srcSize.value.copy(ds);
       this.finish.uniforms.grain.value = up ? 0 : 0.02; // grain moves to the native-resolution pass
       this.finish.uniforms.resolution.value.copy(ds);
+      this.sceneRT.setSize(ds.x, ds.y);
       this.gtao.setSize(ds.x, ds.y);
       this.lodScale = Math.max(1, ds.y / 1080); // LOD switch distances scale with the rendered resolution
       setLodScale(this.lodScale);
@@ -264,7 +300,7 @@ export class Engine {
 
   /** Dynamic resolution: keeps the frame rate up by rendering slightly fewer pixels when needed. */
   setDynamicScale(s) {
-    s = Math.min(1, Math.max(0.5, s));
+    s = Math.min(1, Math.max(this.minDyn ?? 0.5, s));
     if (Math.abs(s - this.dynScale) < 0.02) return;
     this.dynScale = s; this.resize();
   }
@@ -317,7 +353,7 @@ export class Engine {
     this._scheduleShadows();
     this.renderer.info.reset();
     if (this.gtao.enabled) {
-      const dt0 = this.composer.readBuffer.depthTexture;
+      const dt0 = this.sceneRT.depthTexture;
       if (dt0 && this.gtao.depthTexture !== dt0) {
         this.gtao.setGBuffer(dt0); // normals are reconstructed from depth (no extra geometry pass)
         if (!this._gtaoShared) { this._gtaoShared = true; this.gtao.gtaoMaterial.needsUpdate = true; this.gtao.pdMaterial.needsUpdate = true; }

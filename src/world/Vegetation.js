@@ -40,8 +40,7 @@ function barkTexture() {
   return canvasTexture(c, { repeat: true });
 }
 
-function frondGeometry(L, W, elev, droop, fold, tint) {
-  const segs = 12;
+function frondGeometry(L, W, elev, droop, fold, tint, segs = 12) {
   const pos = [], uv = [], col = [], idx = [];
   for (let i = 0; i <= segs; i++) {
     const s = i / segs;
@@ -62,10 +61,12 @@ function frondGeometry(L, W, elev, droop, fold, tint) {
   return g;
 }
 
-function palmVariant(seed, H) {
+// lod 0 = full detail; 1 / 2 = the same palm (same random shape) with fewer segments for the distance band
+// (from 130 m: 4 frond segments still bend within ~0.4 px of the full 12-segment curve)
+function palmVariant(seed, H, lod = 0) {
   const r = rng(seed);
   // trunk: curved tapered tube
-  const radial = 9, hs = 14;
+  const radial = [9, 6, 5][lod], hs = [14, 6, 3][lod];
   const lean = (r() - 0.5) * 0.25 * H, leanDir = r() * Math.PI * 2;
   const trunk = new THREE.CylinderGeometry(0.17, 0.27, H, radial, hs, true);
   trunk.translate(0, H / 2, 0);
@@ -82,7 +83,7 @@ function palmVariant(seed, H) {
   trunk.computeVertexNormals();
   const top = new THREE.Vector3(Math.cos(leanDir) * curve(H), H, Math.sin(leanDir) * curve(H));
   // crown shaft / boot
-  const boot = new THREE.CylinderGeometry(0.22, 0.2, 0.9, 8, 1); boot.translate(top.x, top.y + 0.2, top.z);
+  const boot = new THREE.CylinderGeometry(0.22, 0.2, 0.9, [8, 5, 4][lod], 1); boot.translate(top.x, top.y + 0.2, top.z);
   const trunkGeo = mergeGeometries([trunk.toNonIndexed(), boot.toNonIndexed()]);
 
   const fronds = [];
@@ -92,20 +93,20 @@ function palmVariant(seed, H) {
     const elev = 0.15 + r() * 0.85, droop = 0.55 + r() * 0.35;
     const g = 0.8 + r() * 0.3;
     const tint = [0.95 * g, 0.95 * g, 0.85 * g];
-    const fg = frondGeometry(L, W, elev, droop, 0.35, tint);
+    const fg = frondGeometry(L, W, elev, droop, 0.35, tint, [12, 6, 4][lod]);
     fg.rotateY((i / n) * Math.PI * 2 + r() * 0.3);
     fg.translate(top.x, top.y + 0.55, top.z);
     fronds.push(fg);
   }
   // dead hanging fronds
   for (let i = 0; i < 4; i++) {
-    const fg = frondGeometry(3.0, 0.6, -1.0 - r() * 0.3, 0.1, 0.2, [0.55, 0.42, 0.25]);
+    const fg = frondGeometry(3.0, 0.6, -1.0 - r() * 0.3, 0.1, 0.2, [0.55, 0.42, 0.25], [12, 6, 4][lod]);
     fg.rotateY(r() * Math.PI * 2); fg.translate(top.x, top.y + 0.3, top.z); fronds.push(fg);
   }
   // coconuts
   const nuts = [];
   for (let i = 0; i < 5; i++) {
-    const s = new THREE.SphereGeometry(0.13, 6, 5); const a = r() * Math.PI * 2;
+    const s = new THREE.SphereGeometry(0.13, [6, 5, 4][lod], [5, 4, 3][lod]); const a = r() * Math.PI * 2;
     s.translate(top.x + Math.cos(a) * 0.25, top.y + 0.1 + r() * 0.2, top.z + Math.sin(a) * 0.25);
     const c = new Float32Array(s.attributes.position.count * 3).fill(0); for (let k = 0; k < c.length; k += 3) { c[k] = 0.35; c[k + 1] = 0.3; c[k + 2] = 0.12; }
     s.setAttribute('color', new THREE.BufferAttribute(c, 3)); s.deleteAttribute('uv');
@@ -155,7 +156,13 @@ export function createPalms(placements, engine, { foliage = 1 } = {}) {
   });
   const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: frondMap, alphaTest: 0.45, side: THREE.DoubleSide });
 
-  const variants = [palmVariant(1, 9.5), palmVariant(2, 12.5), palmVariant(3, 7.5), palmVariant(4, 14.5), palmVariant(5, 10.5)];
+  const SPEC = [[1, 9.5], [2, 12.5], [3, 7.5], [4, 14.5], [5, 10.5]];
+  // detail bands (scaled with the rendered resolution): a far palm is only a few pixels tall, so its fronds need
+  // fewer segments; shape, colours and placement are identical in every band (same random seed)
+  // (two bands only: every band is another draw call per variant and shadow cascade)
+  const BANDS = [[0, 130], [130, 800]];
+  const variants = SPEC.map(([sd, h]) => palmVariant(sd, h, 0));
+  const lods = SPEC.map(([sd, h], i) => [variants[i], palmVariant(sd, h, 2)]);
   const count = Math.floor(placements.length * Math.min(1, foliage + 0.15));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
   const colliders = [];
@@ -163,17 +170,20 @@ export function createPalms(placements, engine, { foliage = 1 } = {}) {
   used.forEach((p, i) => { p.variant = i % variants.length; });
   variants.forEach((v, vi) => {
     const list = used.filter((p) => p.variant === vi); if (!list.length) return;
-    const trunk = new THREE.InstancedMesh(v.trunkGeo, trunkMat, list.length);
-    const crown = new THREE.InstancedMesh(v.frondGeo, frondMat, list.length);
-    crown.customDepthMaterial = depthMat;
     const mats = list.map((p, i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot ?? (i * 2.399));
       const sc = p.scale ?? 1; s.set(sc, sc, sc);
       colliders.push({ x: p.x, z: p.z, y: p.y ?? 0, r: 0.3, h: v.height * sc });
       return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, s);
     });
-    for (const im of [trunk, crown]) { im.castShadow = true; im.receiveShadow = true; group.add(im); }
-    new CulledInstances([trunk, crown], mats, { maxDist: 800, radius: 9, shadowPad: 70 });
+    lods[vi].forEach((lv, li) => {
+      const trunk = new THREE.InstancedMesh(lv.trunkGeo, trunkMat, list.length);
+      const crown = new THREE.InstancedMesh(lv.frondGeo, frondMat, list.length);
+      crown.customDepthMaterial = depthMat;
+      for (const im of [trunk, crown]) { im.castShadow = true; im.receiveShadow = true; group.add(im); }
+      const [minDist, maxDist] = BANDS[li];
+      new CulledInstances([trunk, crown], mats, { minDist, maxDist, lodMax: li < BANDS.length - 1, radius: 9, shadowPad: 70 });
+    });
   });
   return { group, colliders };
 }

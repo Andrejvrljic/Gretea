@@ -68,7 +68,7 @@ export class CulledInstances {
       n++;
     }
     for (const m of this.meshes) {
-      m.count = n;
+      m.count = n; m.visible = n > 0; // an empty band costs no draw calls (main + every shadow cascade)
       m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;
     }
   }

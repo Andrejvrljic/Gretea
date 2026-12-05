@@ -109,11 +109,23 @@ float northY(vec2 p) {
   });
 
   // dense grid near the coast, coarse far away
-  const near = new THREE.PlaneGeometry(1400, 2400, 280, 480); near.rotateX(-Math.PI / 2); near.translate(BEACH.shoreX - 60 + 700, 0, 0);
-  const bay = new THREE.PlaneGeometry(1650, 790, 220, 102); bay.rotateX(-Math.PI / 2); bay.translate(-225, 0, BAY.wallZ - 395); // x -1050..600: ends under the west shore // reaches the North Hills beach
+  // The dense grids are split into tiles that are frustum-culled: same vertices (snapped to the identical grid,
+  // so neighbouring tiles share bit-identical edges), but water behind the camera is no longer processed.
+  const add = (g, y = SEA_LEVEL, cull = false) => { const m = new THREE.Mesh(g, mat); m.position.y = y; m.receiveShadow = true; m.frustumCulled = cull; group.add(m); return m; };
+  const tiled = (W, H, sx, sz, cx, cz, nx, nz) => {
+    const cw = W / sx, ch = H / sz, x0 = cx - W / 2, z0 = cz - H / 2;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const g = new THREE.PlaneGeometry(W / nx, H / nz, sx / nx, sz / nz); g.rotateX(-Math.PI / 2);
+      g.translate(x0 + (i + 0.5) * W / nx, 0, z0 + (j + 0.5) * H / nz);
+      const p = g.attributes.position;
+      for (let k = 0; k < p.count; k++) { p.setX(k, x0 + Math.round((p.getX(k) - x0) / cw) * cw); p.setZ(k, z0 + Math.round((p.getZ(k) - z0) / ch) * ch); }
+      g.computeBoundingSphere(); g.boundingSphere.radius += 12; // room for the wave displacement
+      add(g, SEA_LEVEL, true);
+    }
+  };
+  tiled(1400, 2400, 280, 480, BEACH.shoreX - 60 + 700, 0, 4, 6); // dense grid near the coast
+  tiled(1650, 790, 220, 102, -225, BAY.wallZ - 395, 4, 2); // bay: x -1050..600, ends under the west shore, reaches the North Hills beach
   const far = new THREE.PlaneGeometry(12000, 12000, 40, 40); far.rotateX(-Math.PI / 2);
-  const add = (g, y = SEA_LEVEL) => { const m = new THREE.Mesh(g, mat); m.position.y = y; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; };
-  add(near); add(bay);
   const farMesh = add(far, SEA_LEVEL - 0.25); farMesh.renderOrder = -1;
   group.userData.material = mat;
   return group;

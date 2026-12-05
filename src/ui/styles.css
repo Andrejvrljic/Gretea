@@ -269,3 +269,5 @@ body.touch-on #talk .opts kbd { display: none; }
 #hud .milalert.l3 i.on { background: #ff3b3b; animation: blink .5s steps(2) infinite; }
 #hud .milalert em { font-style: normal; color: #fff; min-width: 86px; text-align: right; }
 #hud .milalert.l3 em { color: #ff6b6b; }
+body.touch-on #hud .milalert { position: absolute; right: 100%; top: 6px; margin: 0 14px 0 0; white-space: nowrap; }
+body.touch-on #hud .milalert em { min-width: 0; }

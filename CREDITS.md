@@ -13,6 +13,12 @@
 - **Granaten-Krater (4K auf Ultra, sonst 2K/1K):** burned_ground_01 (Erde/Rasen), concrete_debris (Asphalt, Gehweg, Beton),
   coast_sand_04 (Strand), damaged_plaster (Brandspuren an Wänden) – von Rob Tuytel, Amal Kumar sowie Rob Tuytel & Dario Barresi
 
+- **Militärbasis Fort Solana:** Texturen green_metal_rust (Panzer, Zäune, Tore), worn_corrugated_iron, corrugated_iron, corrugated_iron_02,
+  rusty_corrugated_iron (Hangars, Kasernen), container_side (Container), metal_grate_rusty (Panzerketten, Wachtürme), metal_plate_02 (Hubschrauber, Jets),
+  gravel_floor_02, aerial_asphalt_01, asphalt_02, concrete_floor_worn_001, concrete_wall_004 (Gelände, Flugfeld, Gebäude), Maschendraht aus modular_chainlink_fence;
+  Modelle chainlink_post, old_military_crate, wooden_military_crate, ammo_box, metal_jerrycan_green, flood_light_stand, portable_searchlight,
+  portable_generator, Barrel_02, old_military_compressor, bolt_action_rifle_7_62 (Gewehre der Soldaten)
+
 Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
 
 ## three.js Beispiel-Assets (https://github.com/mrdoob/three.js)

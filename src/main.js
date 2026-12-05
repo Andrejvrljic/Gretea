@@ -34,6 +34,9 @@ async function boot() {
   const assets = new Assets(engine.renderer);
   if (mobile || settings.get('preset') === 'low') assets.texDir = 'tex1k';
   if (mobile) { engine.maxPixelRatio = 1.5; engine.resize(); }
+  // phones (not tablets) have the least memory per tab: smaller textures, after a crash even smaller
+  const phone = /iPhone|iPod/i.test(navigator.userAgent) || (/Android/i.test(navigator.userAgent) && /Mobile/i.test(navigator.userAgent));
+  if (phone) assets.maxTexSize = crashed ? 256 : 512;
 
   if (q.get('test')) return devTest(engine, assets, physics, settings);
 

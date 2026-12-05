@@ -13,6 +13,7 @@ for (const [type, base] of Object.entries(REALISTIC_BASE)) {
   Object.assign(s, { wheelRadius: b.wheelRadius, wheelBase: b.wheelBase, track: b.track, halfExtents: [...b.halfExtents], comY: b.comY, susp: { ...b.susp } });
 }
 import { rng } from '../core/utils.js';
+import { buildTankModel, tankParts } from './MilitaryVehicles.js';
 
 const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _m4 = new THREE.Matrix4();
@@ -100,6 +101,7 @@ export class VehicleFactory {
 
   _buildRaw(type, color) {
     const spec = VEHICLE_SPECS[type];
+    if (type === 'tank') return buildTankModel(this.engine);
     if (type === 'sports') return fitGltfCar(this.gltf.sports, ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'], spec, this.engine, { color, paintMatch: /^Body_Color$/ });
     if (type === 'concept') return fitGltfCar(this.gltf.concept, ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], spec, this.engine, { color, paintMatch: /^Paint 1/ });
     return buildProceduralCar(type, color, this.engine);
@@ -137,6 +139,7 @@ export class Vehicle {
     this.damage = 0; this.smoke = 0;
     this.prevPos = new THREE.Vector3(pos.x, pos.y, pos.z);
     this.position = new THREE.Vector3(); this.quaternion = new THREE.Quaternion();
+    if (type === 'tank') this.tank = tankParts(model.shell, factory.engine);
     this.sync(1);
   }
 

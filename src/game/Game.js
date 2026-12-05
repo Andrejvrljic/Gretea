@@ -175,7 +175,7 @@ export class Game {
         const mass = ph.spec.mass;
         const g = f / (mass * 9.81);
         if (g < 6) continue;
-        ph.health = Math.max(0, ph.health - Math.min(120, (g - 6) * 1.1) * (ph.tune?.armor ? 0.5 : 1));
+        ph.health = Math.max(0, ph.health - Math.min(120, (g - 6) * 1.1) * (ph.tune?.armor ? 0.5 : 1) * (ph.spec.tracked ? 0.1 : 1));
         const v = ph.owner;
         if (v === this.player.vehicle) {
           this.cameraRig.addShake(Math.min(1, g / 40));
@@ -539,25 +539,30 @@ export class Game {
   }
   _updatePlane(dt) {
     const pl = this.plane, p = this.player;
-    const st = pl.update(dt, this.input);
+    const st = pl.kind === 'heli' ? pl.update(dt, this.military.heliInput(this.input)) : pl.update(dt, this.input);
     p.teleport(pl.position.x, pl.position.y - 8, pl.position.z, p.heading);
     p.char.root.visible = false;
-    // chase camera
-    const cam = this.engine.camera, f = pl.forward, up = new THREE.Vector3(0, 1, 0).applyQuaternion(pl.quaternion);
-    const flat = new THREE.Vector3(f.x, 0, f.z).normalize();
-    const want = pl.position.clone().addScaledVector(flat, -52).add(new THREE.Vector3(0, 11 - f.y * 30, 0));
-    this._planeCam = this._planeCam ? this._planeCam.lerp(want, Math.min(1, dt * 4)) : want;
-    cam.position.copy(this._planeCam);
-    cam.lookAt(pl.position.clone().addScaledVector(f, 25));
-    if (pl.landed) { pl.landed = false; this.addMoney(2000); this.hud.big('Gelandet!', 'passed', 'Port Solana International · +$2.000', 3000); this.audio.play('mission'); }
-    this.hud.hint(st.ground ? `${st.kmh} km/h · Am Boden · Schub ${st.thr}% · Lenken links/rechts · BREMSE bremsen · S + Vollgas = Start${st.kmh < 30 ? ' · <kbd>F</kbd> Aussteigen' : ''}`
-      : `${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < 200 ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''} · <kbd>F</kbd> Absprung`);
+    // chase camera (the military aircraft have their own aimable camera)
+    if (pl.kind === 'plane') {
+      const cam = this.engine.camera, f = pl.forward;
+      const flat = new THREE.Vector3(f.x, 0, f.z).normalize();
+      const want = pl.position.clone().addScaledVector(flat, -52).add(new THREE.Vector3(0, 11 - f.y * 30, 0));
+      this._planeCam = this._planeCam ? this._planeCam.lerp(want, Math.min(1, dt * 4)) : want;
+      cam.position.copy(this._planeCam);
+      cam.lookAt(pl.position.clone().addScaledVector(f, 25));
+    } else this.military.aircraftCamera(dt, pl, this.input);
+    if (pl.landed) { pl.landed = false; if (pl.kind === 'plane') { this.addMoney(2000); this.hud.big('Gelandet!', 'passed', 'Port Solana International · +$2.000', 3000); this.audio.play('mission'); } }
+    if (pl.kind === 'heli') this.hud.hint(st.rotor < 0.85 ? `Rotor läuft an … ${Math.round(st.rotor * 100)}% · <kbd>F</kbd> Aussteigen`
+      : `${st.kmh} km/h · Höhe ${st.alt} m · <kbd>W</kbd><kbd>S</kbd> vor/zurück · <kbd>A</kbd><kbd>D</kbd> drehen · Shift/GAS steigen · Leertaste/BREMSE sinken · Klick/SCHUSS Bordkanone · <kbd>F</kbd> ${st.ground ? 'Aussteigen' : 'Absprung'}`);
+    else this.hud.hint(st.ground ? `${st.kmh} km/h · Am Boden · Schub ${st.thr}% · Lenken links/rechts · BREMSE bremsen · S + Vollgas = Start${st.kmh < 30 ? ' · <kbd>F</kbd> Aussteigen' : ''}`
+      : `${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < (pl.kind === 'jet' ? 150 : 200) ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''}${pl.kind === 'jet' ? ' · Klick/SCHUSS Bordkanone' : ''} · <kbd>F</kbd> Absprung`);
     if (this.input.action('enter')) {
       if (pl.onGround && pl.speed < 8) {
-        // get out on the ground: the plane stays parked and can be boarded again
-        this.plane = null; this.parkedPlane = pl; this.freezeControls = false; this._planeCam = null;
-        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(pl.quaternion);
-        p.teleport(pl.position.x + side.x * 9, 0.2, pl.position.z + side.z * 9, p.heading); p.char.root.visible = true;
+        // get out on the ground: the aircraft stays parked and can be boarded again
+        this.plane = null; this.freezeControls = false; this._planeCam = null;
+        if (pl.home) pl.home.parkAircraft(pl); else this.parkedPlane = pl;
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(pl.quaternion).setY(0).normalize();
+        p.teleport(pl.position.x + side.x * (pl.exitSide || 9), (pl.groundY ?? 0) + 0.2, pl.position.z + side.z * (pl.exitSide || 9), p.heading); p.char.root.visible = true;
         this.audio.play('door'); return;
       }
       if (!pl.onGround) { this._leavePlane(true); return; }
@@ -565,6 +570,7 @@ export class Game {
     if (pl.crashed) {
       const at = pl.position.clone();
       this.audio.play('crash', { strength: 1 });
+      if (pl.kind !== 'plane') this.grenades.explode(at.clone().setY(Math.max(at.y, (pl.groundY ?? 0) + 0.5)), false);
       for (let i = 0; i < 40; i++) this.smoke?.emit?.(at.x + (Math.random() - 0.5) * 20, Math.max(at.y, 1) + Math.random() * 6, at.z + (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 6, 3 + Math.random() * 5, (Math.random() - 0.5) * 6, 4 + Math.random() * 3, 6 + Math.random() * 6, 0.25);
       this._leavePlane(false);
       this.onPlayerDeath('crash');
@@ -574,7 +580,7 @@ export class Game {
   _leavePlane(jump) {
     const pl = this.plane, p = this.player; if (!pl) return;
     this.plane = null; this.freezeControls = false; this._planeCam = null;
-    pl.dispose();
+    if (pl.home) pl.home.lostAircraft(pl); else pl.dispose();
     if (jump) {
       p.teleport(pl.position.x, pl.position.y - 10, pl.position.z, p.heading);
       p.parachute = true; p.char.root.visible = true;
@@ -908,6 +914,7 @@ export class Game {
     if (this.parkedPlane && !p.vehicle && p.position.distanceTo(this.parkedPlane.position) < 22 && input.action('enter')) {
       this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this.audio.play('door'); return;
     }
+    if (!p.vehicle && input.action('enter') && this.military.tryBoard()) return;
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
       else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.speed < 6) this._startCarjack(v, v.isTraffic); else this.enterVehicle(v); } }
@@ -997,6 +1004,7 @@ export class Game {
     }
     if (!hint && p.vehicle?.phys.isUpsideDown() && p.vehicle.speed < 2) hint = '<kbd>R</kbd> Auto aufrichten';
     if (!hint && !p.vehicle && this.parkedPlane && p.position.distanceTo(this.parkedPlane.position) < 22) hint = '<kbd>F</kbd> Einsteigen · <b>Jumbojet</b>';
+    if (!hint && !p.dead) hint = this.military.hint();
     if (!hint && !p.vehicle && !p.dead) { const ped = this.dialogue.target(); if (ped) hint = this.dialogue.hint(ped); }
     if (!hint && !p.vehicle && !p.dead) { const h = this._houseDoor(); if (h) hint = h.inside ? '<kbd>E</kbd> Haus verlassen' : '<kbd>E</kbd> Haus betreten'; }
     this.hud.hint(hint);

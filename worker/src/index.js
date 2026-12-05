@@ -13,7 +13,7 @@ const MAX_MSG = 1024;           // bytes
 const MAX_RATE = 30;            // messages per second per player
 const CHARS = /^[a-z_]{3,24}$/;
 // combat: damage is decided here (not by the client), hits are checked against the last known positions
-const WEAPONS = { fist: { dmg: 8, range: 3.5 }, pistol: { dmg: 20, range: 150 } };
+const WEAPONS = { fist: { dmg: 8, range: 3.5 }, pistol: { dmg: 20, range: 150 }, cannon: { dmg: 34, range: 600, from: ['heli', 'jet', 'tank'] } }; // cannon: Fort Solana vehicles
 const MAX_HITS = 6;             // hits per second per attacker
 
 export class GameRoom extends DurableObject {
@@ -165,8 +165,8 @@ export class GameRoom extends DurableObject {
     if (a.hwin !== sec) { a.hwin = sec; a.hn = 0; }
     if (++a.hn > MAX_HITS) { ws.serializeAttachment(a); return; }
     ws.serializeAttachment(a);
-    if (m.id === a.id || !a.s || a.s.v) return;            // no self hits, no hits from inside a car
     const weapon = WEAPONS[m.k];
+    if (m.id === a.id || !a.s || (a.s.v && !weapon.from?.includes(a.s.v))) return; // no self hits, no hits from inside a car (armed vehicles excepted)
     for (const target of this.ctx.getWebSockets(m.id)) {
       const b = target.deserializeAttachment();
       if (!b || !b.s || b.s.v) continue;                   // victims inside cars are protected by the car

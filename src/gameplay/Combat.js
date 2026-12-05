@@ -244,7 +244,7 @@ export class CombatFx {
 
 // ------------------------------------------------------------------ ray helpers
 /** Distance along a ray (origin o, unit dir d) to a vertical capsule, or Infinity. */
-function rayCapsule(o, d, x, y0, y1, z, r) {
+export function rayCapsule(o, d, x, y0, y1, z, r) {
   // closest points between the ray and the capsule axis segment (vertical)
   const wx = o.x - x, wy = o.y - y0, wz = o.z - z;
   const segL = y1 - y0;

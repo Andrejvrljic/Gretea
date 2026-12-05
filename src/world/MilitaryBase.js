@@ -182,7 +182,7 @@ export async function buildMilitaryBase(engine, physics, assets) {
     apron: pbr(concrete, { color: 0xd2d0ca, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     asphalt: pbr(asphalt, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     runway: pbr(runway, { color: 0xc4c4c4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    gravel: pbr(gravel, { color: 0xd8d6d0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    gravel: pbr(gravel, { color: 0xa6a299, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     corr: pbr(corr, { color: 0xc4c4bc, side: THREE.DoubleSide }),
     roof: pbr(roofT, { color: 0xa4a49c, roughness: 0.6, metalness: 0.6 }),
     olive: pbr(olive, { color: 0xb8c0a4 }),

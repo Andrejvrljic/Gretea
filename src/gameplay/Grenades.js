@@ -14,7 +14,7 @@ import { armRig } from './Combat.js';
  * Crater / scorch textures: Poly Haven (CC0) – burned_ground_01, concrete_debris, coast_sand_04, damaged_plaster.
  */
 export { MAX_GRENADES } from './Combat.js';
-const FUSE = 3.0, THROW_SPEED = 17, BLAST_R = 9, CRATER_R = 2.8, RESET_S = 180, MAX_DEBRIS = 40;
+const FUSE = 3.0, THROW_SPEED = 17, BASE_BLAST_R = 9, BLAST_R = BASE_BLAST_R, CRATER_R = 2.8, RESET_S = 180, MAX_DEBRIS = 40;
 const SURF = { dirt: 'burned_ground_01', rubble: 'concrete_debris', sand: 'coast_sand_04', wall: 'damaged_plaster' };
 const TILE = { dirt: 2.6, rubble: 2.2, sand: 2.4, wall: 2.0 }; // metres per texture repeat
 const TINT = { dirt: 0.85, rubble: 0.58, sand: 1.0, wall: 0.8 }; // matches the brightness of the surrounding surface
@@ -266,7 +266,8 @@ export class Grenades {
    * Blast at `pos`. own = thrown by the local player (applies damage to peds / cars / our own player and tells the
    * server); remote explosions (other players) only show the effects and the destruction.
    */
-  explode(pos, own = true) {
+  explode(pos, own = true, opts = {}) {
+    const BLAST_R = BASE_BLAST_R * (opts.r || 1);
     const g = this.game, ph = g.physics, cam = g.engine.camera;
     const dist = cam.position.distanceTo(pos);
     // ground below: crater surface + water check
@@ -322,7 +323,7 @@ export class Grenades {
     for (const v of g.allVehicles()) {
       const d = v.position.distanceTo(pos); if (d > BLAST_R + 2) continue;
       const f = Math.max(0, 1 - d / (BLAST_R + 2));
-      if (own || !g.mp) v.phys.health = Math.max(0, v.phys.health - 1100 * f * f - 120 * f);
+      if (own || !g.mp) v.phys.health = Math.max(0, v.phys.health - (1100 * f * f + 120 * f) * (v.type === 'tank' ? 0.3 : 1)); // armour
       _v2.subVectors(v.position, pos).setY(0).normalize();
       const m = v.spec.mass * (2 + 9 * f);
       try { v.phys.body.wakeUp(); v.phys.body.applyImpulseAtPoint({ x: _v2.x * m, y: m * 0.9, z: _v2.z * m }, { x: pos.x + _v2.x * 0.5, y: v.position.y - 0.3, z: pos.z + _v2.z * 0.5 }, true); } catch { /* ignore */ }
@@ -333,7 +334,7 @@ export class Grenades {
       const d = Math.hypot(tgt.x - pos.x, tgt.y + 1 - pos.y, tgt.z - pos.z);
       if (d < BLAST_R) {
         const f = 1 - d / BLAST_R;
-        if (p.vehicle) p.damage(35 * f * f, 'explosion');
+        if (p.vehicle) p.damage(35 * f * f * (p.vehicle.type === 'tank' ? 0.3 : 1), 'explosion');
         else {
           // own blast or no server: damage locally (remote players' blasts are applied by the server)
           if (own || !(g.mp?.ws?.readyState === 1)) p.damage(Math.round(110 * Math.pow(f, 1.3)), 'explosion');
@@ -346,8 +347,9 @@ export class Grenades {
         }
       }
     }
+    g.military?.onExplosion(pos, BLAST_R, own, opts);
     if (own) {
-      g.police.report(3, 'Explosion');
+      if (opts.police !== false) g.police.report(3, 'Explosion');
       g.mp?.sendFx('nade', pos);
     }
   }

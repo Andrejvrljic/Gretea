@@ -85,6 +85,7 @@ export class VehiclePhysics {
     const rate = 2.8 + (Math.abs(inp.steer) < 0.05 ? 2.5 : 0);
     this.steer += Math.max(-rate * dt, Math.min(rate * dt, target - this.steer));
     c.setWheelSteering(0, this.steer); c.setWheelSteering(1, this.steer);
+    if (s.tracked) { c.setWheelSteering(2, -this.steer); c.setWheelSteering(3, -this.steer); } // tracks: both ends steer
 
     // --- drive direction / reverse logic
     let throttle = inp.throttle, brake = inp.brake;
@@ -162,7 +163,11 @@ export class VehiclePhysics {
     let grounded = 0; for (let i = 0; i < 4; i++) if (c.wheelIsInContact(i)) grounded++;
     this.airborne = grounded === 0;
     const av = b.angvel();
-    if (grounded >= 3) {
+    if (s.tracked && grounded >= 2) {
+      // tracks turn the hull on the spot (opposite track speeds): yaw rate straight from the steering
+      const want = -inp.steer * (0.85 - Math.min(0.45, Math.abs(v) * 0.03)) * (this.engineOn ? 1 : 0);
+      if (Math.abs(inp.steer) > 0.05 || Math.abs(av.y) > 0.02) b.setAngvel({ x: av.x, y: av.y + (want - av.y) * Math.min(1, dt * 5), z: av.z }, true);
+    } else if (grounded >= 3) {
       // yaw stability: limit spin at speed unless handbraking
       const yawLimit = 2.2 - Math.min(1.2, sp * 0.02) + hb * 1.5;
       if (Math.abs(av.y) > yawLimit) b.setAngvel({ x: av.x, y: Math.sign(av.y) * yawLimit, z: av.z }, true);

@@ -310,9 +310,22 @@ export async function buildMilitaryBase(engine, physics, assets) {
 
   // ---- watchtowers: steel legs with bracing, grate deck, cabin, searchlight
   const cones = [];
-  const coneMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.95, 0.8), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true });
-  const coneGeo = new THREE.ConeGeometry(7, 60, 24, 1, true); coneGeo.translate(0, -30, 0); coneGeo.rotateX(-Math.PI / 2 - 0.22);
+  // soft volumetric beam: fades along its length and towards the silhouette (no hard cone edges)
+  const coneMat = new THREE.ShaderMaterial({
+    uniforms: { opacity: { value: 0 }, color: { value: new THREE.Color(1.0, 0.93, 0.78) } },
+    vertexShader: `attribute float beamT; varying float vT; varying vec3 vN; varying vec3 vV;
+      void main() { vT = beamT; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float opacity; uniform vec3 color; varying float vT; varying vec3 vN; varying vec3 vV;
+      void main() { float edge = abs(dot(normalize(vN), normalize(vV))); float a = opacity * pow(edge, 2.0) * pow(1.0 - vT, 1.6) * smoothstep(0.0, 0.04, vT);
+        gl_FragColor = vec4(color * a, a); }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const coneGeo = new THREE.ConeGeometry(7, 60, 24, 6, true); coneGeo.translate(0, -30, 0);
+  { const p = coneGeo.attributes.position, t = new Float32Array(p.count); for (let i = 0; i < p.count; i++) t[i] = -p.getY(i) / 60; coneGeo.setAttribute('beamT', new THREE.BufferAttribute(t, 1)); }
+  coneGeo.rotateX(-Math.PI / 2 - 0.22);
   const searchPl = [];
+  const poolMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const pools = new THREE.Mesh(new THREE.BufferGeometry(), poolMat); pools.visible = false; pools.renderOrder = 2; group.add(pools);
   for (const t of TOWERS) {
     const D = t.deck, y0 = Y;
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -477,10 +490,19 @@ export async function buildMilitaryBase(engine, physics, assets) {
     for (const t of [[-1300, -940], [-1300, -1020], [-1236, -660], [-1186, -660]]) floods.push({ x: t[0], y: Y, z: t[1], rot: Math.PI, scale: 2.4 });
     // the compressor scan sits off its origin: centre it
     comprG.scene.traverse((o) => { if (o.isMesh && !o.userData.centred) { o.userData.centred = true; o.geometry = o.geometry.clone(); o.geometry.translate(0.42, 0, 4.22); } });
+    // warm pools of light on the ground under the flood lights (cheap stand-in for real lamps at night)
+    const pc = makeCanvas(256, 256), pg = pc.getContext('2d'), gr = pg.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,214,150,0.55)'); gr.addColorStop(0.35, 'rgba(255,200,130,0.28)'); gr.addColorStop(1, 'rgba(255,190,120,0)');
+    pg.fillStyle = gr; pg.fillRect(0, 0, 256, 256);
+    poolMat.map = canvasTexture(pc);
+    const pgeo = [];
+    for (const f of floods) { const g = new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2); g.translate(f.x, Y + 0.08, f.z); pgeo.push(g); }
+    for (const t of TOWERS) { const g = new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2); g.translate(t.x, Y + 0.08, t.z); pgeo.push(g); }
+    pools.geometry = mergeGeometries(pgeo); pools.geometry.computeBoundingSphere();
     for (const [gl, list, cast, md] of [[crateG, crates, true, 160], [mcrateG, mcr, true, 160], [ammoG, ammo, false, 70], [canG, cans, false, 80], [barrelG, barrels, true, 140], [genG, gens, true, 120], [comprG, comps, true, 120], [floodG, floods, true, 220]]) group.add(instanceModel(gl, list, engine, { cast, maxDist: md }));
   }
 
-  mergeStatic(group, mergeGeometries, new Set([flag, ...cones.map((c) => c.mesh)]));
+  mergeStatic(group, mergeGeometries, new Set([flag, pools, ...cones.map((c) => c.mesh)]));
   engine.scene.add(group);
   // big structures stay visible from far away; the compound as a whole drops out beyond 2.4 km
   culling.register(group, 2400);
@@ -497,7 +519,7 @@ export async function buildMilitaryBase(engine, physics, assets) {
         p.needsUpdate = true; flagGeo.computeVertexNormals();
       }
       const n = night > 0.35;
-      if (Math.abs(_night.v - night) > 0.02) { _night.v = night; M.glass.emissiveIntensity = Math.max(0, night - 0.25) * 2.4; coneMat.opacity = n ? 0.07 * Math.min(1, (night - 0.35) * 4) : 0; }
+      if (Math.abs(_night.v - night) > 0.02) { _night.v = night; M.glass.emissiveIntensity = Math.max(0, night - 0.25) * 2.4; coneMat.uniforms.opacity.value = n ? 0.35 * Math.min(1, (night - 0.35) * 4) : 0; poolMat.opacity = Math.max(0, Math.min(1, (night - 0.3) * 3)); pools.visible = night > 0.3; }
       for (const c of cones) { c.mesh.visible = n; if (n) c.mesh.rotation.y = c.phase + Math.sin(t * 0.25 + c.phase) * 1.6; }
     },
   };

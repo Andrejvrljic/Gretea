@@ -38,7 +38,7 @@ export function bearer(request) {
 
 /** Resolve the logged-in player from the session token (or null). */
 /** Admin accounts (by user name, case-insensitive). No passwords here: the account itself holds the password. */
-export const ADMINS = ['dinnerboneagg'];
+export const ADMINS = ['dinnerboneagg', '3fach3'];
 export const isAdmin = (username) => !!username && ADMINS.includes(String(username).toLowerCase());
 
 export async function authPlayer(request, env) {

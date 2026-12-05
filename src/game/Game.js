@@ -556,7 +556,9 @@ export class Game {
       : `${st.kmh} km/h · Höhe ${st.alt} m · <kbd>W</kbd><kbd>S</kbd> vor/zurück · <kbd>A</kbd><kbd>D</kbd> drehen · Shift/GAS steigen · Leertaste/BREMSE sinken · Klick/SCHUSS Bordkanone · <kbd>F</kbd> ${st.ground ? 'Aussteigen' : 'Absprung'}`);
     else this.hud.hint(st.ground ? `${st.kmh} km/h · Am Boden · Schub ${st.thr}% · Lenken links/rechts · BREMSE bremsen · S + Vollgas = Start${st.kmh < 30 ? ' · <kbd>F</kbd> Aussteigen' : ''}`
       : `${st.kmh} km/h · Höhe ${st.alt} m · Schub ${st.thr}%${st.kmh < (pl.kind === 'jet' ? 150 : 200) ? ' · <b style="color:#ff6b6b">STRÖMUNGSABRISS</b>' : ''}${pl.kind === 'jet' ? ' · Klick/SCHUSS Bordkanone' : ''} · <kbd>F</kbd> Absprung`);
-    if (this.input.action('enter')) {
+    // the F press that boarded the aircraft must not also get the player straight out again
+    const boarded = this._boardLock; this._boardLock = false;
+    if (!boarded && this.input.action('enter')) {
       if (pl.onGround && pl.speed < 8) {
         // get out on the ground: the aircraft stays parked and can be boarded again
         this.plane = null; this.freezeControls = false; this._planeCam = null;
@@ -913,9 +915,9 @@ export class Game {
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (this.plane) return; // flying the jumbo jet: handled in _updatePlane
     if (this.parkedPlane && !p.vehicle && p.position.distanceTo(this.parkedPlane.position) < 22 && input.action('enter')) {
-      this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this.audio.play('door'); return;
+      this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this._boardLock = true; this.audio.play('door'); return;
     }
-    if (!p.vehicle && input.action('enter') && this.military.tryBoard()) return;
+    if (!p.vehicle && input.action('enter') && this.military.tryBoard()) { this._boardLock = true; return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
       else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.speed < 6) this._startCarjack(v, v.isTraffic); else this.enterVehicle(v); } }

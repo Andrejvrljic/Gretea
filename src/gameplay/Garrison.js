@@ -191,7 +191,7 @@ export class Garrison {
     }
     // ---- gate guards warn people walking up without a pass
     this._gateT -= dt;
-    if (!allowed && this.level === 0 && this._gateT <= 0 && Math.hypot(tgt.x - GATE.x, tgt.z - GATE.z) < 22) { this._gateT = 30; g.hud.notify('<b>Wache:</b> „Halt! Zutritt nur mit Militärpass oder zur Schicht.“<br>Bewerbung im Rekrutierungsbüro links vor dem Tor.', 6000); }
+    if (!allowed && this.level === 0 && this._gateT <= 0 && Math.hypot(tgt.x - GATE.x, tgt.z - GATE.z) < 22) { this._gateT = 30; g.hud.notify('<b>Wache:</b> „Halt! Zutritt nur mit Militärpass oder zur Schicht.“<br>Bewerben kannst du dich hier bei mir (<kbd>E</kbd>) oder im Rekrutierungsbüro links vor dem Tor (grüner Marker).', 6000); }
     // ---- soldiers
     // far away and calm: nobody is looking, the garrison sleeps (no per-frame work)
     const cam = g.engine.camera.position;

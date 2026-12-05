@@ -160,7 +160,11 @@ export class HUD {
     setTimeout(() => d.remove(), important ? ms : Math.min(ms, 3000)); // important = performance warnings, stay readable
     while (this.$('.notify').children.length > 4) this.$('.notify').firstChild.remove();
   }
-  hint(text) { const e = this.$('.hint'); if (text) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
+  hint(text) {
+    const e = this.$('.hint');
+    // touch screens: name the on-screen button instead of the keyboard key
+    if (text && document.body.classList.contains('touch-on')) text = text.replace(/<kbd>F<\/kbd>/g, '<kbd>EIN/AUS</kbd>');
+    if (text) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
   objective(html) { this.$('.objective').innerHTML = html || ''; }
   timer(text, label) { const e = this.$('.timer'); if (text == null) e.classList.add('hidden'); else { e.classList.remove('hidden'); e.innerHTML = `${label ? `<small>${label}</small>` : ''}${text}`; } }
   big(text, cls = 'passed', sub = '', ms = 3000) {
@@ -594,7 +598,8 @@ export class Menu {
       <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
-      <kbd>E</kbd><span>Mission starten · Läden betreten · Leute ansprechen · Haus betreten</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
+      <kbd>E</kbd><span>Mission starten · Läden betreten · Leute ansprechen · Haus betreten</span>
+      <kbd>E</kbd><span>Militär-Job: am grünen Marker vor Fort Solana (oder bei der Torwache) bewerben</span><kbd>F</kbd><span>In Panzer, Hubschrauber und Jets einsteigen (ohne Pass oder Schicht gibt es Alarm)</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);
   }
 

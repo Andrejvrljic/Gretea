@@ -25,6 +25,7 @@ export class City {
     this.mats = await createMaterials(assets, engine);
     onStep('Straßen & Strand');
     const ground = buildGround(layout, this.mats, engine);
+    this.groundGroup = ground.group; // grenades read the surface type of these meshes
     this.group.add(ground.group);
     for (const c of ground.colliders) {
       if (c.type === 'trimesh') physics?.addStaticTrimesh(c.vertices, c.indices);

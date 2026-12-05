@@ -17,6 +17,7 @@ export const MAX_GRENADES = 10;
 const FUSE = 3.0, THROW_SPEED = 17, BLAST_R = 9, CRATER_R = 2.8, RESET_S = 180, MAX_DEBRIS = 40;
 const SURF = { dirt: 'burned_ground_01', rubble: 'concrete_debris', sand: 'coast_sand_04', wall: 'damaged_plaster' };
 const TILE = { dirt: 2.6, rubble: 2.2, sand: 2.4, wall: 2.0 }; // metres per texture repeat
+const TINT = { dirt: 0.85, rubble: 0.58, sand: 1.0, wall: 0.8 }; // matches the brightness of the surrounding surface
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -32,7 +33,7 @@ function spriteTex(stops, size = 128) {
 function smokeTex() {
   const S = 128, c = makeCanvas(S, S), g = c.getContext('2d');
   for (let i = 0; i < 9; i++) {
-    const x = S / 2 + (Math.random() - 0.5) * S * 0.36, y = S / 2 + (Math.random() - 0.5) * S * 0.36, r = S * (0.18 + Math.random() * 0.16);
+    const x = S / 2 + (Math.random() - 0.5) * S * 0.28, y = S / 2 + (Math.random() - 0.5) * S * 0.28, r = S * (0.16 + Math.random() * 0.14); // stays inside the sprite (no hard edges)
     const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.fillRect(0, 0, S, S);
   }
@@ -124,7 +125,7 @@ export class Grenades {
     });
     m.normalScale.set(1.5, 1.5);
     e.prepMaterial(m);
-    const U = m.userData.u = { cSeed: { value: Math.random() * 10 }, cFade: { value: 0 }, cR: { value: radius }, cTile: { value: TILE[set.kind] }, cWall: { value: wall ? 1 : 0 } };
+    const U = m.userData.u = { cSeed: { value: Math.random() * 10 }, cFade: { value: 0 }, cR: { value: radius }, cTile: { value: TILE[set.kind] }, cWall: { value: wall ? 1 : 0 }, cTint: { value: TINT[set.kind] } };
     const swap = (chunk) => THREE.ShaderChunk[chunk].replace(/v(Map|NormalMap|RoughnessMap|AoMap|MetalnessMap)Uv/g, 'cUv');
     patchMaterial(m, 'crater', (shader) => {
       Object.assign(shader.uniforms, U); addNoiseUniform(shader);
@@ -132,7 +133,7 @@ export class Grenades {
         .replace('#include <common>', '#include <common>\nvarying vec2 vC; varying vec3 vCW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = uv * 2.0 - 1.0; vCW = (modelMatrix * vec4(position, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vC; varying vec3 vCW; uniform float cSeed, cFade, cR, cTile, cWall;\n' + NOISE_GLSL)
+        .replace('#include <common>', '#include <common>\nvarying vec2 vC; varying vec3 vCW; uniform float cSeed, cFade, cR, cTile, cWall, cTint;\n' + NOISE_GLSL)
         .replace('#include <map_fragment>', /* glsl */`
   float cN = fbm(vC * 7.0 + cSeed * 13.0), cN2 = fbm(vC * 21.0 + cSeed * 5.0);
   float cr = length(vC) + (cN - 0.5) * 0.34 + (cN2 - 0.5) * 0.1;
@@ -145,6 +146,7 @@ export class Grenades {
 ` + swap('map_fragment') + /* glsl */`
   float cEdge = 1.0 - smoothstep(0.7, 1.0, cr);
   float cSoot = 1.0 - smoothstep(0.2, 1.08, cr + (cN2 - 0.5) * 0.35);
+  diffuseColor.rgb *= cTint;
   diffuseColor.rgb *= mix(1.0, 0.2, cSoot * 0.85);
   diffuseColor.rgb *= mix(1.0, 0.55, bowl * (1.0 - cWall));
   diffuseColor.a = cEdge * cFade;`)
@@ -175,11 +177,11 @@ export class Grenades {
     const add = (n, kind, mat) => { for (let i = 0; i < n; i++) { const s = new THREE.Sprite(mat.clone()); s.visible = false; s.frustumCulled = false; this.group.add(s); this.fx.push({ o: s, kind, t: 0, life: 0, v: new THREE.Vector3(), s0: 1, s1: 1 }); } };
     add(2, 'flash', new THREE.SpriteMaterial({ map: flash, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, color: new THREE.Color(3, 2.6, 2) }));
     add(16, 'fire', new THREE.SpriteMaterial({ map: fire, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, color: new THREE.Color(2.2, 1.6, 1.1) }));
-    add(40, 'smoke', new THREE.SpriteMaterial({ map: smoke, depthWrite: false, transparent: true, fog: true, color: 0x4a4540 }));
-    add(16, 'dust', new THREE.SpriteMaterial({ map: smoke, depthWrite: false, transparent: true, fog: true, color: 0x8a7a66 }));
-    add(60, 'chunk', new THREE.SpriteMaterial({ map: chunk, depthWrite: false, transparent: true, fog: true }));
+    add(40, 'smoke', new THREE.SpriteMaterial({ map: smoke, depthWrite: false, transparent: true, fog: false, color: 0x4a4540 }));
+    add(16, 'dust', new THREE.SpriteMaterial({ map: smoke, depthWrite: false, transparent: true, fog: false, color: 0x8a7a66 }));
+    add(60, 'chunk', new THREE.SpriteMaterial({ map: chunk, depthWrite: false, transparent: true, fog: false }));
     add(40, 'spark', new THREE.SpriteMaterial({ map: spark, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, color: new THREE.Color(2.5, 1.8, 1) }));
-    add(16, 'splash', new THREE.SpriteMaterial({ map: smoke, depthWrite: false, transparent: true, fog: true, color: 0xe8f2f4 }));
+    add(16, 'splash', new THREE.SpriteMaterial({ map: smoke, depthWrite: false, transparent: true, fog: false, color: 0xe8f2f4 }));
   }
   _get(kind) {
     let best = null;
@@ -281,7 +283,7 @@ export class Grenades {
     }
     for (let i = 0; i < 26; i++) {
       _v2.set(Math.random() - 0.5, 0.25 + Math.random() * 0.6, Math.random() - 0.5).multiplyScalar(2.6);
-      this._emit('smoke', _v.clone().addScaledVector(_v2, 0.5), 5 + Math.random() * 5, 1.6, 6 + Math.random() * 4, _v2, 0.85);
+      this._emit('smoke', _v.clone().addScaledVector(_v2, 0.5), 5 + Math.random() * 5, 1.6, 6 + Math.random() * 4, _v2, 0.55);
     }
     if (water) {
       for (let i = 0; i < 16; i++) { _v2.set((Math.random() - 0.5) * 3, 6 + Math.random() * 8, (Math.random() - 0.5) * 3); this._emit('splash', _v, 1.2 + Math.random() * 0.8, 0.8, 3.5, _v2, 0.95); }
@@ -354,6 +356,14 @@ export class Grenades {
   _surface(x, z, y) {
     const L = this.game.city.layout;
     if (y > 1.2) return 'rubble';                                    // roofs, decks, bridges
+    // what is actually drawn there (grass, sand, asphalt / pavement)
+    const gg = this.game.city.groundGroup;
+    if (gg) {
+      this._ray = this._ray || new THREE.Raycaster();
+      this._ray.set(_v.set(x, y + 1.5, z), _v2.set(0, -1, 0)); this._ray.far = 3;
+      const hit = this._ray.intersectObjects(gg.children, false).find((h) => h.object.userData.surface);
+      if (hit) return hit.object.userData.surface;
+    }
     if (z < BAY.wallZ - 20 || x < -700 || z > 700) return 'dirt';    // North Hills, suburbs
     if (x > BEACH.promenadeEnd) return 'sand';
     if (x > CITY_EDGE) return 'rubble';                              // promenade
@@ -493,7 +503,7 @@ export class Grenades {
         const e = f.kind === 'fire' || f.kind === 'flash' ? 1 - (1 - k) * (1 - k) : Math.sqrt(k);
         f.o.scale.setScalar(f.s0 + (f.s1 - f.s0) * e);
         f.o.material.opacity = f.kind === 'smoke' ? f.op * Math.min(1, k * 8) * (1 - k) : f.op * (1 - k);
-        if (f.kind === 'smoke') { const day = 1 - (g.sky?.nightFactor ?? 0) * 0.75; f.o.material.color.setRGB(0.29 * day, 0.27 * day, 0.25 * day); }
+        if (f.kind === 'smoke') { const day = 1 - (g.sky?.nightFactor ?? 0) * 0.75; f.o.material.color.setRGB(0.4 * day, 0.38 * day, 0.35 * day); }
       }
     }
     // debris follows its physics body

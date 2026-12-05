@@ -157,14 +157,15 @@ export function buildGround(layout, mats, engine) {
     const m = new THREE.Mesh(builder.build(), mat); m.receiveShadow = true; m.castShadow = !!opts.cast; m.matrixAutoUpdate = false; m.updateMatrix();
     group.add(m); return m;
   };
-  mk(asphalt, mats.asphalt);
-  mk(side, mats.sidewalk);
-  mk(curb, mats.curb);
-  mk(plaza, mats.plaza);
-  mk(grass, mats.grass);
-  mk(sand, mats.sand);
-  mk(wall, mats.concrete);
-  if (!lotParking.empty) mk(lotParking, mats.asphalt);
+  // userData.surface: which crater texture a grenade leaves on it
+  mk(asphalt, mats.asphalt).userData.surface = 'rubble';
+  mk(side, mats.sidewalk).userData.surface = 'rubble';
+  mk(curb, mats.curb).userData.surface = 'rubble';
+  mk(plaza, mats.plaza).userData.surface = 'rubble';
+  mk(grass, mats.grass).userData.surface = 'dirt';
+  mk(sand, mats.sand).userData.surface = 'sand';
+  mk(wall, mats.concrete).userData.surface = 'rubble';
+  if (!lotParking.empty) mk(lotParking, mats.asphalt).userData.surface = 'rubble';
   const markMat = engine.prepMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: wornTexture(), roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   const markMesh = mk(marks, markMat); markMesh.renderOrder = 1;
   return { group, colliders };

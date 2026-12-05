@@ -37,6 +37,8 @@ async function boot() {
   // phones (not tablets) have the least memory per tab: smaller textures, after a crash even smaller
   const phone = /iPhone|iPod/i.test(navigator.userAgent) || (/Android/i.test(navigator.userAgent) && /Mobile/i.test(navigator.userAgent));
   if (phone) assets.maxTexSize = crashed ? 256 : 512;
+  if (mobile) assets.releaseImages = true;
+  if (phone) { engine.lowMemory = true; engine.resize(); }
 
   if (q.get('test')) return devTest(engine, assets, physics, settings);
 

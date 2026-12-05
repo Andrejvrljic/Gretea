@@ -382,8 +382,9 @@ export function addRoofExtras(shell, type, lm, height) {
 /** Average colour of a material (its texture averaged to one pixel, times the material colour). */
 function avgColor(mat) {
   const c = (mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1));
-  const img = mat.map?.image;
-  if (img && (img.width || img.videoWidth)) {
+  const img = mat.map?.image, avg = mat.map?.userData?.avg;
+  if (avg) c.multiply(new THREE.Color().setRGB(avg[0] / 255, avg[1] / 255, avg[2] / 255, THREE.SRGBColorSpace)); // image already released (mobile)
+  else if (img && (img.width || img.videoWidth)) {
     try {
       const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d');
       g.drawImage(img, 0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data;

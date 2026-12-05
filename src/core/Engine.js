@@ -286,7 +286,8 @@ export class Engine {
     const floor = !this.maxPixelRatio && dpr >= 1.75 ? 0.5 : 0.6;
     this.minDyn = Math.max(0.1, Math.min(floor, (floor * dpr) / Math.max(pr, 0.01))); // never above the old 0.6 floor
     const internal = Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3);
-    const out = this.composer ? Math.max(dpr, internal) : internal;
+    // phones: the canvas stays at the internal resolution (no native-resolution post pass: less memory per frame)
+    const out = this.composer && !this.lowMemory ? Math.max(dpr, internal) : internal;
     this.renderer.setPixelRatio(out);
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();

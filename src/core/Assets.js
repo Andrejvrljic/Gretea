@@ -21,6 +21,8 @@ export class Assets {
     // phones: every loaded image is scaled down to this size (0 = off). iOS closes a tab that uses too much memory,
     // and 1K textures alone took ~650 MB of video memory; on a phone screen 512 px look the same.
     this.maxTexSize = 0;
+    // phones/tablets: free the CPU copy of every image once it is on the GPU (otherwise each texture is held twice)
+    this.releaseImages = false;
     this.total = 0; this.done = 0;
     this.onProgress = null;
     this.maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -34,6 +36,26 @@ export class Assets {
   }
 
   url(path) { return BASE + path; }
+
+  /**
+   * After the first upload the pixels live on the GPU; the CPU copy (decoded image / canvas) is dropped. The
+   * average colour is kept for code that only needs that (far-away car models). Should the texture ever be
+   * uploaded again it becomes a 1x1 pixel of that colour instead of failing.
+   */
+  _release(t) {
+    if (!this.releaseImages || t.onUpdate) return;
+    t.onUpdate = () => {
+      const im = t.image; t.onUpdate = null;
+      if (!im || !(im.width > 1)) return;
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(im, 0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data;
+        t.userData.avg = [d[0], d[1], d[2]];
+        if (im.close) im.close(); else if (typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement && im.id !== 'game-canvas') im.width = im.height = 1;
+        t.source.data = c; // no version bump: nothing is uploaded again
+      } catch { /* keep it */ }
+    };
+  }
 
   /** Scales a loaded image down to maxTexSize (keeps the aspect ratio; mipmaps are built from the smaller image). */
   _shrink(t) {
@@ -57,7 +79,7 @@ export class Assets {
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = Math.min(aniso, this.maxAniso);
-      this._shrink(t);
+      this._shrink(t); this._release(t);
       return t;
     }));
     this.cache.set(key, p); return p;
@@ -76,9 +98,9 @@ export class Assets {
     const key = 'glb:' + path;
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(this.gltf.loadAsync(BASE + path).then((gltf) => {
-      if (this.maxTexSize) {
+      if (this.maxTexSize || this.releaseImages) {
         const seen = new Set();
-        gltf.scene.traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) for (const v of Object.values(m)) if (v && v.isTexture && !seen.has(v)) { seen.add(v); this._shrink(v); } });
+        gltf.scene.traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) for (const v of Object.values(m)) if (v && v.isTexture && !seen.has(v)) { seen.add(v); this._shrink(v); this._release(v); } });
       }
       return gltf;
     }), 3);

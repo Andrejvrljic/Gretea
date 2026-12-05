@@ -155,9 +155,9 @@ export class HUD {
   }
   get chatOpen() { return !this.$('.chat-in').classList.contains('hidden'); }
 
-  notify(html, ms = 4500) {
+  notify(html, ms = 4500, important = false) {
     const d = document.createElement('div'); d.innerHTML = html; this.$('.notify').appendChild(d);
-    setTimeout(() => d.remove(), Math.min(ms, 3000));
+    setTimeout(() => d.remove(), important ? ms : Math.min(ms, 3000)); // important = performance warnings, stay readable
     while (this.$('.notify').children.length > 4) this.$('.notify').firstChild.remove();
   }
   hint(text) { const e = this.$('.hint'); if (text) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
@@ -245,8 +245,9 @@ export class HUD {
     if (g.settings.get('showFps')) {
       this._fpsAcc += dt; this._fpsN++;
       if (this._fpsAcc > 0.5) {
-        const i = g.engine.renderer.info;
-        this.$('.fps').textContent = `${Math.round(this._fpsN / this._fpsAcc)} FPS\n${i.render.calls} draws\n${(i.render.triangles / 1e6).toFixed(1)}M tris\nPeds ${g.peds.count} · Cars ${g.traffic.cars.length}`;
+        const i = g.engine.renderer.info, e = g.engine, rt = e.composer.renderTarget1;
+        const gpu = (e.gpuName || '').replace(/^ANGLE \(|\)$/g, '').replace(/Apple, ANGLE Metal Renderer: /, '').replace(/, Unspecified Version/, '').slice(0, 40);
+        this.$('.fps').textContent = `${Math.round(this._fpsN / this._fpsAcc)} FPS\n${i.render.calls} draws\n${(i.render.triangles / 1e6).toFixed(1)}M tris\nPeds ${g.peds.count} · Cars ${g.traffic.cars.length}\n${rt.width}×${rt.height} (${Math.round(e.dynScale * 100)} %)\n${gpu}`;
         this._fpsAcc = 0; this._fpsN = 0;
       }
       this._hide('.fps', false);

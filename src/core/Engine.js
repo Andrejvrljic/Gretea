@@ -159,6 +159,9 @@ export class Engine {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.info.autoReset = false;
     container.appendChild(renderer.domElement);
+    // graphics chip as reported by the browser (shown in the FPS overlay; a software renderer means no GPU is used)
+    try { const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'); this.gpuName = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch { this.gpuName = '?'; }
+    this.softwareGpu = /SwiftShader|llvmpipe|Software|Basic Render|Microsoft Basic/i.test(this.gpuName);
     renderer.domElement.id = 'game-canvas';
 
     this.scene = new THREE.Scene();
@@ -270,7 +273,10 @@ export class Engine {
     // renderScale: multiplier on the device pixel ratio, or 'uhd' = render internally at 3840x2160 (4K)
     const rs = this.settings.get('renderScale') ?? 1;
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    const pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
+    let pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
+    // a scaled 4K/5K monitor (e.g. Mac "looks like 2560x1440" = 5120x2880) would render ~15 million pixels per frame:
+    // at native resolution never render more than 4K internally; the upscaler restores the full sharpness
+    if (rs !== 'uhd' && Number(rs) <= 1) pr = Math.min(pr, Math.sqrt((3840 * 2160) / Math.max(1, w * h)));
     // internal = resolution the 3D scene is rendered at (unchanged cost); the canvas always has at least the
     // screen's native resolution and the upscaler reconstructs the final image there (sharp instead of stretched)
     // lowest dynamic scale: down to 60 % of the screen's NATIVE resolution (not of a supersampled / 4K request), so

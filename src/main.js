@@ -60,7 +60,7 @@ async function boot() {
       // still slow at the lowest resolution: suggest a lighter preset once per session (never changed silently)
       if (s <= (engine.minDyn ?? 0.6) + 0.01 && ++floorSlow >= 10 && !hinted) {
         const lower = { ultra: 'Hoch', high: 'Mittel', medium: 'Niedrig' }[settings.get('preset')];
-        if (lower) { hinted = true; game.hud?.notify?.(`Dein Gerät schafft diese Grafikstufe nicht flüssig (${Math.round(1 / med)} FPS). Tipp: <b>Einstellungen → Grafik → ${lower}</b>.`, 9000); }
+        if (lower) { hinted = true; game.hud?.notify?.(`Dein Gerät schafft diese Grafikstufe nicht flüssig (${Math.round(1 / med)} FPS). Tipp: <b>Einstellungen → Grafik → ${lower}</b>.`, 9000, true); }
       }
       if (++slow >= 2) { slow = 0; engine.setDynamicScale(Math.max(engine.minDyn ?? 0.6, s * 0.9)); } return; // only after 2 slow seconds in a row
     }
@@ -113,6 +113,7 @@ async function boot() {
   };
   loop();
   setTimeout(() => window.__crashGuard.clear(), 15000);
+  if (engine.softwareGpu && !q.get('test')) setTimeout(() => game.hud?.notify?.('Chrome nutzt gerade <b>keine Grafikkarte</b> (Software-Grafik), deshalb ruckelt es. Chrome-Einstellungen → System → <b>„Grafikbeschleunigung verwenden, wenn verfügbar“</b> einschalten und Chrome neu starten.', 15000, true), 4000);
   if (window.__crashGuard.crashed) setTimeout(() => game.hud?.notify?.('Das Spiel ist zuletzt abgestürzt – Grafik wurde auf <b>Niedrig</b> gestellt (Einstellungen).', 8000), 3000);
   if (maxFrames < 0) window.__ready = true;
 }

@@ -382,6 +382,7 @@ export class Game {
     if (s && this.server) this.hud.notify('<b>Willkommen zurück auf ' + this.mp.serverName + '!</b><br>Dein Spielstand ($' + this.state.money.toLocaleString('de-DE') + ') wurde geladen.', 7000);
     else this.hud.notify('<b>Willkommen in Port Solana!</b><br>Ein Sportwagen steht direkt vor dir: <kbd>F</kbd> zum Einsteigen.', 7000);
     this.hud.notify('Cyan-Marker = Straßenrennen · Orange = Kurierjobs · <kbd>M</kbd> Karte', 7000);
+    if (this.engine.softwareGpu) setTimeout(() => this.hud.notify('<b>Achtung: Chrome nutzt keine Grafikkarte</b> – deshalb ruckelt es. In die Adresszeile <b>chrome://settings/system</b> eingeben, <b>„Grafikbeschleunigung verwenden, wenn verfügbar“</b> einschalten und Chrome neu starten.', 20000, true), 1500);
     this.hud.notify('<b>Läden &amp; Geschäfte:</b> gelbe Quadrate auf der Karte – einkaufen, Geschäfte kaufen und Geld verdienen. Die Strandbar ist gleich hier am Strand!', 9000);
     this.lastSave = performance.now();
   }

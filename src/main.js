@@ -113,7 +113,6 @@ async function boot() {
   };
   loop();
   setTimeout(() => window.__crashGuard.clear(), 15000);
-  if (engine.softwareGpu && !q.get('test')) setTimeout(() => game.hud?.notify?.('Chrome nutzt gerade <b>keine Grafikkarte</b> (Software-Grafik), deshalb ruckelt es. Chrome-Einstellungen → System → <b>„Grafikbeschleunigung verwenden, wenn verfügbar“</b> einschalten und Chrome neu starten.', 15000, true), 4000);
   if (window.__crashGuard.crashed) setTimeout(() => game.hud?.notify?.('Das Spiel ist zuletzt abgestürzt – Grafik wurde auf <b>Niedrig</b> gestellt (Einstellungen).', 8000), 3000);
   if (maxFrames < 0) window.__ready = true;
 }

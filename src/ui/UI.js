@@ -255,6 +255,15 @@ export class HUD {
   }
 }
 
+/** Graphics chip as the browser reports it, plus whether the GPU is really used (diagnosis for slow frame rates). */
+function gpuInfo(e) {
+  const name = (e.gpuName || '?').replace(/^ANGLE \(|\)$/g, '').replace(/Apple, ANGLE Metal Renderer: /, '').replace(/, Unspecified Version/, '').slice(0, 48);
+  const rt = e.composer.renderTarget1;
+  return e.softwareGpu
+    ? `<b style="color:#ff6b6b">${name} – KEINE Grafikkarte!</b><br><small>Chrome: chrome://settings/system → „Grafikbeschleunigung verwenden, wenn verfügbar“ an, Chrome neu starten</small>`
+    : `${name} <span style="color:#7dff9a">✓</span><br><small>Bild: ${rt.width}×${rt.height}</small>`;
+}
+
 /** Start menu, pause menu and settings panels. */
 export class Menu {
   constructor(game) {
@@ -460,6 +469,7 @@ export class Menu {
       <div class="row"><label>Verkehrsdichte</label>${rng('trafficDensity', 0.2, 1.5, 0.1)}</div>
       <div class="row"><label>Bildraten-Limit</label>${sel('fpsCap', [['30', '30 FPS (Akku sparen)'], ['60', '60 FPS (empfohlen)'], ['0', 'Unbegrenzt']])}</div>
       <div class="row"><label>FPS anzeigen</label>${chk('showFps')}</div>
+      <div class="row"><label>Grafikchip</label><span class="gpu-info">${gpuInfo(this.game.engine)}</span></div>
       <h3>Zeit</h3>
       <div class="row"><label>Tageszeit-Geschwindigkeit</label>${sel('timeScale', [['0', 'Angehalten'], ['0.5', 'Langsam'], ['1', 'Normal (1 h = 2 min)'], ['4', 'Schnell']])}</div>
       <h3>Audio</h3>

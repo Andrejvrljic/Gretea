@@ -1,6 +1,7 @@
 import { N_ROADS, ROAD_HALF, CITY_MIN, CITY_MAX, BEACH, BAY, roadPos } from '../world/CityLayout.js';
 import { RUNWAY } from '../world/Airport.js';
 import { NORTH, BRIDGES, ROADS, terrainHeight } from '../world/NorthHills.js';
+import { BASE, BASE_RUNWAY, mapShapes } from '../world/MilitaryBase.js';
 
 // covers the whole drivable world incl. the suburbs, the airport and the North Hills (square: 4000 m)
 const WORLD = { x0: -2000, x1: 2000, z0: -2200, z1: 1800 };
@@ -55,6 +56,11 @@ export class Minimap {
     // airport runway
     { g.fillStyle = '#5c6168'; const [x, z] = this.w2m(RUNWAY.x - RUNWAY.w / 2 - 10, RUNWAY.z0); g.fillRect(x, z, (RUNWAY.w + 20) * s, (RUNWAY.z1 - RUNWAY.z0) * s);
       g.fillStyle = '#fff'; const [cx] = this.w2m(RUNWAY.x, 0); for (let zz = RUNWAY.z0 + 40; zz < RUNWAY.z1 - 40; zz += 60) { const [, mz] = this.w2m(0, zz); g.fillRect(cx - 1, mz, 2, 25 * s); } }
+    // Fort Solana (military base): compound, airstrip, buildings and the red restricted-zone border
+    for (const r of mapShapes()) { g.fillStyle = r.c; const [x0, z0] = this.w2m(r.x0, r.z0), [x1, z1] = this.w2m(r.x1, r.z1); g.fillRect(x0, z0, x1 - x0, z1 - z0); }
+    { g.fillStyle = '#fff'; const [cx] = this.w2m(BASE_RUNWAY.x, 0); for (let zz = BASE_RUNWAY.z0 + 30; zz < BASE_RUNWAY.z1 - 30; zz += 40) { const [, mz] = this.w2m(0, zz); g.fillRect(cx - 0.8, mz, 1.6, 16 * s); }
+      const [x0, z0] = this.w2m(BASE.x0, BASE.z0), [x1, z1] = this.w2m(BASE.x1, BASE.z1);
+      g.strokeStyle = '#ff3b3b'; g.lineWidth = Math.max(2, 4 * s); g.setLineDash([10 * s * 2, 6 * s * 2]); g.strokeRect(x0, z0, x1 - x0, z1 - z0); g.setLineDash([]); }
     // city blocks
     for (const bl of this.layout.blocks) {
       const [x0, z0] = this.w2m(bl.x0, bl.z0), [x1, z1] = this.w2m(bl.x1, bl.z1);
@@ -133,6 +139,7 @@ export class Minimap {
     const lbl = (t, wx, wz) => { const [lx, ly] = toS(wx, wz); c.fillText(t, lx, ly); };
     lbl('DOWNTOWN', 0, -380); lbl('OCEAN DRIVE', 560, 0); lbl('SOLANA BEACH', 640, 300); lbl('LITTLE PALMS', -250, 420); lbl('MIDTOWN', 150, 80); lbl('PORT DISTRICT', -440, -440); lbl('BAYSIDE', -100, -640);
     lbl('NORTH HILLS', -420, -1640); lbl('AIRPORT', -1300, 650); lbl('LOOKOUT', 0, -2030);
+    c.fillStyle = 'rgba(255,120,120,.9)'; lbl('FORT SOLANA', (BASE.x0 + BASE.x1) / 2, BASE.z0 - 18); c.font = '600 11px Inter'; lbl('Militärbasis · Sperrzone', (BASE.x0 + BASE.x1) / 2, BASE.z0 - 4); c.font = '700 15px Inter'; c.fillStyle = 'rgba(255,255,255,.7)';
     c.font = '700 12px Inter'; c.textAlign = 'left'; lbl('BAY BRIDGE', 22, -950); lbl('HARBOR ARCH', -858, -950);
     c.textAlign = 'left';
   }

@@ -5,6 +5,7 @@ import { instanceModel } from './Vegetation.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { SEA_LEVEL, BAY, CITY_MIN, SPACING, DISTRICT, SIDEWALK } from './CityLayout.js';
 import { AIRPORT_AREA, RUNWAY } from './Airport.js';
+import { flattenForBase, inBase } from './MilitaryBase.js';
 
 /**
  * North Hills: a hilly peninsula across the bay (real terrain with collision, forests of scanned trees,
@@ -116,6 +117,9 @@ const lookoutY = () => (_lookY ??= roadAt(ROADS[0], ROADS[0].b));
 /** Parking bays at the lookout (cars facing the sea): [x, y, z]. */
 export function lookoutBays() { return [-17.5, -14.5, -11.5, 9.5, 12.5, 15.5].map((x) => [x, lookoutY() + 0.05, LOOKOUT.z1 - 3.5]); }
 export function terrainHeight(x, z) {
+  return flattenForBase(x, z, hillHeight(x, z)); // Fort Solana sits on a levelled plateau
+}
+function hillHeight(x, z) {
   const h = naturalHeight(x, z);
   if (z > NORTH.shoreZ - 40) return h;
   const { d, y } = nearestRoad(x, z);
@@ -287,6 +291,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     for (;;) {
       const x = XV + r() * (NORTH.x1 - 60 - XV), z = NORTH.z0 + 60 + r() * (BAY.wallZ - 30 - NORTH.z0 - 60);
       if (shoreDist(x, z) < margin) continue;
+      if (inBase(x, z, 55) || (x > -1290 && x < -1150 && z > -640)) continue; // Fort Solana and its forecourt
       if (!(x >= -1240 && z <= NORTH.shoreZ - 40) && r() > 0.45) continue;
       return [x, z];
     }

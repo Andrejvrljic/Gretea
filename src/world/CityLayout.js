@@ -60,6 +60,7 @@ export class CityLayout {
   }
 
   districtAt(x, z) {
+    if (x > -1440 && x < -1080 && z > -1320 && z < -630) return 'Fort Solana · Sperrzone'; // = MilitaryBase.BASE
     if (z < -1250 || (z < BAY.wallZ && x < BAY.westX)) return 'North Hills';
     if (z < BAY.wallZ - 2 && Math.abs(x) < 14) return 'Bay Bridge';
     if (z < BAY.wallZ - 2 && Math.abs(x + 880) < 13) return 'Harbor Arch Bridge';

@@ -19,6 +19,7 @@ import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
 import { Grenades } from '../gameplay/Grenades.js';
+import { Military } from '../gameplay/Military.js';
 import { Airplane } from '../entities/Airplane.js';
 import { buildAirport } from '../world/Airport.js';
 import { buildNorthHills, lookoutBays } from '../world/NorthHills.js';
@@ -96,6 +97,7 @@ export class Game {
     this.smoke = new Smoke(this.engine.scene);
     this.combat = new Combat(this);
     this.grenades = new Grenades(this);
+    this.military = new Military(this);
     this.dialogue = new Dialogue(this);
     this.shops = new Shops(this);
     await this.shops.build();
@@ -853,6 +855,7 @@ export class Game {
       if (this._jack) this._updateCarjack(dt);
       this._updateDoors(dt);
       this.grenades.update(dt);
+      this.military.update(dt);
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);

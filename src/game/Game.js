@@ -19,6 +19,7 @@ import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
 import { Combat } from '../gameplay/Combat.js';
 import { Grenades } from '../gameplay/Grenades.js';
+import { AdminFx, NO_BOOST } from '../gameplay/AdminFx.js';
 import { Military } from '../gameplay/Military.js';
 import { Airplane } from '../entities/Airplane.js';
 import { buildAirport } from '../world/Airport.js';
@@ -97,6 +98,7 @@ export class Game {
     this.smoke = new Smoke(this.engine.scene);
     this.combat = new Combat(this);
     this.grenades = new Grenades(this);
+    this.adminFx = new AdminFx(this);
     this.military = new Military(this);
     this.dialogue = new Dialogue(this);
     this.shops = new Shops(this);
@@ -133,7 +135,9 @@ export class Game {
     if (new URLSearchParams(location.search).get('autostart')) user = api.online ? await api.resume() : null;
     else if (api.online) {
       user = await api.resume();
-      if (!user) user = await new AuthScreen(api).done;
+      let notice = api.banNotice || '';
+      try { notice = sessionStorage.getItem('neoncoast.notice') || notice; sessionStorage.removeItem('neoncoast.notice'); } catch { /* ignore */ }
+      if (!user) user = await new AuthScreen(api, { notice }).done;
     } else {
       user = await new AuthScreen(api, { offline: true }).done;
     }
@@ -308,6 +312,7 @@ export class Game {
     this.hud.show(false);
     if (this.authDone) this.menu.showMain(!!this.savedGame);
     this.mp?.disconnect();
+    this.adminFx?.reset();
     if (this.combat) { this.combat.pistol.visible = false; this.player.aiming = false; }
     this.sky.setHour(18.4);
     this.cine = { t: 0, shot: 0 };
@@ -467,6 +472,79 @@ export class Game {
   adminTime(hour) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('time', true, { hour }); else this.sky.setHour(hour); }
   adminWeather(rain) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('weather', rain); else this.setRain(rain); }
   adminPolice(on) { if (this.server && this.mp.status === 'online') this.mp.sendAdmin('police', on); else this.setPolice(on); }
+  /**
+   * Admin command: on a server it goes to the room (which checks the admin right and forwards it to the players);
+   * in single player the commands that make sense alone are applied locally.
+   */
+  admin(cmd, extra = {}) {
+    if (this.server && this.mp.status === 'online') { this.mp._send({ t: 'admin', cmd, ...extra }); return true; }
+    const me = !extra.id || extra.id === '*' || extra.id === this.mp.me;
+    if (!me) return false;
+    if (cmd === 'boost') { const sc = extra.id === '*' ? 'all' : 'me'; this.applyAdmin({ t: 'boost', scope: sc, b: extra.reset ? null : { ...NO_BOOST, ...(this.adminFx[sc] || {}), ...extra.b } }); }
+    else if (cmd === 'announce') this.applyAdmin({ t: 'announce', m: String(extra.m || '').slice(0, 120), by: this.api.user?.username });
+    else if (cmd === 'event') this.applyAdmin({ t: 'event', e: extra.e, amount: extra.amount, seed: Math.floor(Math.random() * 1e9) });
+    else if (cmd === 'money') this.applyAdmin({ t: 'money', amount: extra.amount });
+    else if (cmd === 'act' && extra.id === '*' && /heal|clearwanted/.test(extra.a)) this.applyAdmin({ t: 'adm', a: extra.a });
+    else return false;
+    return true;
+  }
+
+  /** Admin actions arriving from the server room (or applied locally in single player). */
+  applyAdmin(m) {
+    const fx = this.adminFx, p = this.player, by = m.by ? String(m.by).replace(/[<>&"]/g, '') : '';
+    const from = by ? ' von Admin <b>' + by + '</b>' : '';
+    switch (m.t) {
+      case 'tp':
+        if (p.dead) return;
+        if (this.plane) return; // flying the jumbo: stays in the air
+        if (p.vehicle) this.exitVehicle(true);
+        if (p.ragdoll) { p.ragdoll.dispose(); p.ragdoll = null; p.char.mesh.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.pose(); }); p.anim.current = null; p.knockTimer = 0; }
+        p.flying = false; p.teleport(m.x, m.y, m.z, p.heading); fx.safeFall = 3;
+        this.hud.notify('Du wurdest' + from + ' teleportiert');
+        break;
+      case 'money': {
+        const n = Math.round(m.amount) || 0; if (!n) return;
+        this.addMoney(n, true); this.audio.play('cash'); this.save(false);
+        this.hud.notify(n > 0 ? 'Du hast <b>$' + n.toLocaleString('de-DE') + '</b>' + (by ? ' von Admin <b>' + by + '</b>' : '') + ' bekommen' : 'Dir wurden <b>$' + (-n).toLocaleString('de-DE') + '</b>' + from + ' abgezogen');
+        break;
+      }
+      case 'adm':
+        if (m.a === 'heal') { if (!p.dead) { p.health = 100; p.armor = 100; } this.hud.notify('Du wurdest' + from + ' geheilt'); }
+        if (m.a === 'kill' && !p.dead) { if (p.vehicle) this.exitVehicle(true); p.health = 0; this.onPlayerDeath('admin'); }
+        if (m.a === 'freeze') { fx.setFrozen(true); this.hud.notify('Du wurdest' + from + ' <b>eingefroren</b>'); }
+        if (m.a === 'unfreeze') { fx.setFrozen(false); this.hud.notify('Du bist wieder frei'); }
+        if (m.a === 'fling') { fx.fling(); this.hud.notify('Admin <b>' + by + '</b> hat dich in die Luft geschleudert!'); }
+        if (m.a === 'clearwanted') { this.police.clear(); this.hud.notify('Fahndung' + from + ' gelöscht'); }
+        break;
+      case 'boost': {
+        fx.setBoost(m.scope, m.b);
+        const b = m.b, parts = [];
+        if (b) {
+          if (b.money > 1) parts.push('×' + b.money + ' Geld'); if (b.speed > 1) parts.push('×' + b.speed + ' Tempo'); if (b.car > 1) parts.push('×' + b.car + ' Auto-Tempo');
+          if (b.jump > 1) parts.push('×' + b.jump + ' Sprung'); if (b.grav < 1) parts.push('Mond-Schwerkraft'); if (b.god) parts.push('Unverwundbar');
+        }
+        const who = m.scope === 'all' ? 'für alle' : 'für dich';
+        this.hud.notify(parts.length ? 'Bonus ' + who + from + ': <b>' + parts.join(' · ') + '</b>' : 'Boni ' + who + ' wieder normal', 5000);
+        break;
+      }
+      case 'announce': fx.announce(m.m, by); break;
+      case 'event': fx.event(m); break;
+      default:
+    }
+  }
+
+  /** Kicked or banned by an admin: the server closed the connection. */
+  onRemoved(kind, msg) {
+    if (kind !== 'ban') this.save(false);
+    this.mode = 'paused'; this.input.unlock(); this.touch?.show(false); this.menu.closePanel?.();
+    this.adminFx.showRemoved(kind, msg, () => {
+      if (kind === 'ban') {
+        try { sessionStorage.setItem('neoncoast.notice', msg || 'Du bist gebannt.'); } catch { /* ignore */ }
+        this.api.session = null; this.api.user = null; this.api._store(); location.reload();
+      } else this.quitToMenu();
+    });
+  }
+
   openAdmin() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused'; this.input.unlock(); this.touch?.show(false);
@@ -632,7 +710,8 @@ export class Game {
     if (manual) this.hud.notify(where === 'cloud' ? (this.server ? 'Spielstand auf <b>' + this.mp.serverName + '</b> gespeichert.' : 'Spiel in der Cloud gespeichert (Cloudflare D1).') : 'Spiel lokal gespeichert.');
   }
 
-  addMoney(n) { this.state.money = Math.max(0, this.state.money + n); }
+  /** Earnings are multiplied by an admin money boost (×2 … ×10); costs and admin transfers (raw) are not. */
+  addMoney(n, raw = false) { if (n > 0 && !raw) n = Math.round(n * this.adminFx.boost.money); this.state.money = Math.max(0, this.state.money + n); }
 
   repaint(v) {
     const c = PAINTS[Math.floor(this.r() * PAINTS.length)];
@@ -654,7 +733,7 @@ export class Game {
     this.player.dead = true;
     if (!this.player.ragdoll && !this.player.vehicle) this.player.ragdoll = new Ragdoll(this.physics, this.player.char);
     const killer = cause === 'player' ? this.combat.killer() : null;
-    this.hud.big('Wasted', 'wasted', killer ? 'Erledigt von ' + killer.name.replace(/</g, '&lt;') : cause === 'fall' ? 'Sturz aus großer Höhe' : '', 4000);
+    this.hud.big('Wasted', 'wasted', killer ? 'Erledigt von ' + killer.name.replace(/</g, '&lt;') : cause === 'fall' ? 'Sturz aus großer Höhe' : cause === 'admin' ? 'Von einem Admin erledigt' : '', 4000);
     this.mp?.sendDied(killer?.id);
     this.audio.play('wasted');
     this.engine.finish.uniforms.wasted.value = 1;
@@ -868,6 +947,7 @@ export class Game {
       if (this._jack) this._updateCarjack(dt);
       this._updateDoors(dt);
       this.grenades.update(dt);
+      this.adminFx.update(dt);
       this.military.update(dt);
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
@@ -880,8 +960,8 @@ export class Game {
       this.shops.update(dt);
       // tuning bought at Coast Customs works in whatever car the player drives
       const tv = this.player.vehicle;
-      if (this._tunedV && this._tunedV !== tv) this._tunedV.phys.tune = null;
-      if (tv) { tv.phys.tune = this.shops.tune; this._tunedV = tv; }
+      if (this._tunedV && this._tunedV !== tv) { this._tunedV.phys.tune = null; this._tunedV.phys.boost = 1; }
+      if (tv) { tv.phys.tune = this.shops.tune; tv.phys.boost = this.adminFx.boost.car; this._tunedV = tv; }
       if (this.plane) this._updatePlane(dt); else this.cameraRig.update(dt, input, this.player);
       this.hud.update(dt);
       this._hints();
@@ -906,6 +986,7 @@ export class Game {
   _playerControls(dt) {
     const input = this.input, p = this.player;
     if (p.dead) return;
+    if (this.adminFx.frozen) { if (input.action('chat') && this.mp.status === 'online') this.hud.openChat((t) => this.mp.sendChat(t)); return; } // frozen by an admin
     if (input.action('garage')) { this.openGarage(); return; }
     if (!this.missionHint && input.action('mission')) { const s = this.shops.target(); if (s) { this.shops.open(s); return; } }
     if (!p.vehicle && !this.missionHint && input.action('mission') && this.military.tryInteract()) return;

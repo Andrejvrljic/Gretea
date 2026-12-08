@@ -85,8 +85,12 @@ Die URL erscheint im Workflow-Log, z. B. `https://neon-coast.pages.dev`.
 | GET/POST | `/api/leaderboard` | Bestzeiten je Rennen (Plausibilitätsprüfung) |
 | GET | `/api/stats` | globale Zahlen |
 | POST | `/api/events` | Gameplay-Telemetrie (Whitelist) |
+| POST | `/api/admin/ban` · `/api/admin/unban` | nur Admins: Konto bannen (Dauer, Grund – wirft es sofort von allen Servern) / entbannen |
+| GET | `/api/admin/bans` | nur Admins: gebannte Konten |
 
 Passwörter werden mit PBKDF2-SHA256 und Salt gehasht, Sitzungstokens nur als SHA-256-Hash gespeichert.
+
+Admin-Konten werden nur auf dem Server festgelegt (`ADMINS` in `functions/api/_lib.js`). Jeder Admin-Befehl im Multiplayer-Raum (Teleport, Geld geben/abziehen, Heilen/Töten/Einfrieren/Hochschleudern, Kicken, Multiplikatoren, Durchsagen, Events wie Geldregen, Meteoriten, Feuerwerk, Disco) wird dort erneut auf das Admin-Recht geprüft.
 
 ## Projektstruktur
 

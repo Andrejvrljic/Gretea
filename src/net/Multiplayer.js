@@ -204,6 +204,7 @@ export class Multiplayer {
     this.remotes = new Map(); this.ws = null; this.status = 'offline';
     this.sendT = 0; this.lastSent = ''; this.retry = 0; this.wanted = false; this.me = null;
     this.server = 'neon1';
+    this.boosts = new Map(); // admin view: multipliers given to single players
   }
 
   get serverName() { return SERVERS.find((x) => x.id === this.server)?.name || ''; }
@@ -227,10 +228,22 @@ export class Multiplayer {
       this._clearRemotes();
       if (this.ws === ws) this.ws = null;
       if (e.code === 4000) { this.status = 'replaced'; this.game.hud?.notify('Du hast dich auf einem anderen Gerät angemeldet.'); return; }
+      this.game.adminFx?.reset();
+      if (this.status === 'kicked') return;
+      if (e.code === 4001 || e.code === 4003) { this._kicked({ kind: e.code === 4003 ? 'ban' : 'kick' }); return; } // kicked / banned by an admin: no reconnect
       this.status = 'offline';
       if (this.wanted) this._scheduleRetry();
     };
     ws.onerror = () => { /* onclose follows */ };
+  }
+
+  /** Kicked or banned by an admin: no reconnect, the game shows the notice. */
+  _kicked(m) {
+    if (this.status === 'kicked') return;
+    this.wanted = false; this.status = 'kicked'; clearTimeout(this._rt);
+    try { this.ws?.close(1000, 'kicked'); } catch { /* ignore */ }
+    this._clearRemotes();
+    this.game.onRemoved(m.kind === 'ban' ? 'ban' : 'kick', m.msg || (m.kind === 'ban' ? 'Du wurdest gebannt.' : 'Du wurdest vom Server geworfen.'));
   }
 
   _scheduleRetry() {
@@ -260,6 +273,7 @@ export class Multiplayer {
       case 'welcome':
         this.me = m.you;
         if (m.world) { this.game.setPolice(m.world.police !== false, false); this.game.setWorld(m.world); }
+        this.game.adminFx.setBoost('all', m.world?.boost || null); this.game.adminFx.setBoost('me', m.boost || null);
         for (const p of m.players) { const r = this._remote(p.id, p.name, p.char); if (p.s) r.push(p.s, now); }
         break;
       case 'join': {
@@ -280,8 +294,9 @@ export class Multiplayer {
         const r = this.remotes.get(m.id); if (r) r.fx(m, this.game.engine.camera.position); break;
       }
       case 'hurt': this.game.combat?.onHurt(m); break;
-      case 'tp': { const g = this.game, p = g.player; if (p.vehicle) g.exitVehicle(true); p.flying = false; p.teleport(m.x, m.y, m.z, p.heading); g.hud.notify('Admin ' + esc(m.by || '') + ' hat dich teleportiert'); break; }
-      case 'money': { const g = this.game; g.addMoney(m.amount | 0); g.hud.notify('Admin ' + esc(m.by || '') + ' hat dir <b>$' + (m.amount | 0).toLocaleString('de-DE') + '</b> geschenkt'); g.audio.play('cash'); g.save(false); break; }
+      case 'tp': case 'money': case 'adm': case 'boost': case 'announce': case 'event': this.game.applyAdmin(m); break;
+      case 'boosted': this.boosts.set(m.id, m.b); break; // admin: confirmation with the player's current multipliers
+      case 'kicked': this._kicked(m); break;
       case 'kill': this.game.hud?.killFeed(m.killer, m.victim); break;
       case 'world': if ('police' in m) this.game.setPolice(m.police !== false, true, m.by); if ('hour' in m) this.game.setWorld(m, m.by); break;
       default: break;

@@ -46,7 +46,7 @@ export class Api {
   async resume() {
     if (!this.online || !this.token) return null;
     try { const r = await this._req('/auth/me'); this.user = r.user; return this.user; }
-    catch (e) { if (e.status === 401) { this.session = null; this._store(); } return null; }
+    catch (e) { if (e.status === 401 || e.status === 403) { if (e.status === 403) this.banNotice = e.message; this.session = null; this._store(); } return null; }
   }
 
   async register(username, password, char) {
@@ -65,6 +65,11 @@ export class Api {
     try { if (this.online && this.token) await this._req('/auth/logout', { method: 'POST', body: '{}' }); } catch { /* ignore */ }
     this.session = null; this.user = null; this._store();
   }
+
+  // admin tools (the server checks the admin right; nobody else gets past it)
+  adminBan(target, minutes, reason) { return this._req('/admin/ban', { method: 'POST', body: JSON.stringify({ ...target, minutes, reason }) }); }
+  adminUnban(target) { return this._req('/admin/unban', { method: 'POST', body: JSON.stringify(target) }); }
+  async adminBans() { return (await this._req('/admin/bans')).bans || []; }
 
   async setCharacter(char) {
     if (!this.loggedIn) return;

@@ -41,11 +41,23 @@ export function bearer(request) {
 export const ADMINS = ['dinnerboneagg', '3fach3'];
 export const isAdmin = (username) => !!username && ADMINS.includes(String(username).toLowerCase());
 
+/** Permanent bans are stored as this "until" value. */
+export const BAN_FOREVER = 9e15;
+
+/** null when the player may play, otherwise a German message for the ban screen (reason, until when, by whom). */
+export function banMessage(p, now = Date.now()) {
+  if (!p || !(p.bannedUntil > now || p.banned_until > now)) return null;
+  const until = p.bannedUntil ?? p.banned_until, reason = p.banReason ?? p.ban_reason, by = p.bannedBy ?? p.banned_by;
+  const when = until >= BAN_FOREVER ? 'für immer' : 'bis ' + new Date(until).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+  return `Du bist gebannt (${when})` + (reason ? ` · Grund: ${reason}` : '') + (by ? ` · von Admin ${by}` : '');
+}
+
 export async function authPlayer(request, env) {
   const tok = bearer(request);
   if (!tok || !env.DB) return null;
   const hash = await sha256(tok);
-  return env.DB.prepare(`SELECT p.id AS id, p.name AS name, p.username AS username, p.char_key AS charKey
+  return env.DB.prepare(`SELECT p.id AS id, p.name AS name, p.username AS username, p.char_key AS charKey,
+    p.banned_until AS bannedUntil, p.ban_reason AS banReason, p.banned_by AS bannedBy
     FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = ? AND s.expires_at > ?`).bind(hash, Date.now()).first();
 }
 

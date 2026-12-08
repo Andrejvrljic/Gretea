@@ -55,12 +55,14 @@ export class Player {
   /** Movement for one fixed physics step. */
   physicsStep(dt, input, camYaw) {
     if (this.vehicle || this.dead || this.ragdoll) return;
+    const afx = this.game.adminFx, B = afx?.boost;
+    if (afx?.frozen) { this.velocity.set(0, 0, 0); this.vy = 0; this.speed = 0; return; } // frozen by an admin
     if (this.flying) { this._fly(dt, input, camYaw); return; }
     const ax = input.moveAxis();
     const len = Math.min(1, Math.hypot(ax.x, ax.y));
     let target = RUN;
     if (input.action('sprint')) target = SPRINT;
-    target *= this.game.shops?.sprintMul ?? 1; // energy drink
+    target *= (this.game.shops?.sprintMul ?? 1) * (B?.speed ?? 1); // energy drink, admin speed boost
     if (input.action('walk')) target = WALK;
     if (this.swimming) target = SWIM;
     if (this.aiming) target = Math.min(target, 3.2); // careful steps while aiming
@@ -85,8 +87,8 @@ export class Player {
       const waterY = SEA_LEVEL - 1.25 - this.dive; // capsule centre: head just above the surface at dive 0
       this.vy += ((waterY + 0.95) - this.body.translation().y) * 6 * dt - this.vy * 2 * dt;
     } else {
-      if (this.grounded && input.action('jump') && this.knockTimer <= 0) { this.vy = 6.2; this.grounded = false; this.game.audio?.play('jump'); }
-      this.vy -= GRAVITY * dt;
+      if (this.grounded && input.action('jump') && this.knockTimer <= 0) { this.vy = 6.2 * Math.sqrt(B?.jump ?? 1); this.grounded = false; this.game.audio?.play('jump'); }
+      this.vy -= GRAVITY * (B?.grav ?? 1) * dt;
       if (this.parachute) { this.vy = Math.max(this.vy, -5.5); if (this.grounded) { this.parachute = false; this.game.hud?.notify('Gelandet'); } }
       if (this.grounded && this.vy < 0) this.vy = -2;
     }
@@ -95,7 +97,7 @@ export class Player {
     const m = this.ctrl.computedMovement();
     const wasGrounded = this.grounded;
     this.grounded = this.ctrl.computedGrounded();
-    if (this.grounded && !wasGrounded && this.vy < -14) this.damage(Math.min(100, (-this.vy - 14) * 9), 'fall');
+    if (this.grounded && !wasGrounded && this.vy < -14 * Math.sqrt(B?.jump ?? 1) && !(afx?.safeFall > 0)) this.damage(Math.min(100, (-this.vy - 14) * 9), 'fall');
     if (this.grounded && this.vy < 0) this.vy = 0;
     const t = this.body.translation();
     const nt = { x: t.x + m.x, y: t.y + m.y, z: t.z + m.z };
@@ -109,7 +111,7 @@ export class Player {
 
   /** Admin flight: WASD relative to the camera, Space up, Shift down, no collisions. */
   _fly(dt, input, camYaw) {
-    const ax = input.moveAxis(), sp = 28;
+    const ax = input.moveAxis(), sp = 28 * (this.game.adminFx?.boost.speed ?? 1);
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     const dx = fx * ax.y - fz * ax.x, dz = fz * ax.y + fx * ax.x;
     const up = (input.down?.('Space') ? 1 : 0) - (input.down?.('ShiftLeft') || input.down?.('ShiftRight') ? 1 : 0);
@@ -188,7 +190,7 @@ export class Player {
   }
 
   damage(amount, cause = '') {
-    if (this.dead) return;
+    if (this.dead || this.game.adminFx?.boost.god) return; // admin: invincible
     const a = Math.min(this.armor, amount * 0.7); this.armor -= a; amount -= a;
     this.health = Math.max(0, this.health - amount);
     this.game.hud?.flashDamage();

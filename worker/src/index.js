@@ -15,6 +15,19 @@ const CHARS = /^[a-z_]{3,24}$/;
 // combat: damage is decided here (not by the client), hits are checked against the last known positions
 const WEAPONS = { fist: { dmg: 8, range: 3.5 }, pistol: { dmg: 20, range: 150 }, cannon: { dmg: 34, range: 600, from: ['heli', 'jet', 'tank'] } }; // cannon: Fort Solana vehicles
 const MAX_HITS = 6;             // hits per second per attacker
+// admin tools (only accounts the Pages API marked as admin): player actions, multipliers, announcements, server events
+const ADMIN_CMDS = new Set(['tp', 'money', 'act', 'kick', 'boost', 'announce', 'event']);
+const ACTS = new Set(['heal', 'kill', 'freeze', 'unfreeze', 'fling', 'clearwanted']);
+const EVENTS = new Set(['moneyrain', 'disco', 'meteor', 'fireworks']);
+// multipliers: [min, max] (1 = normal); grav < 1 = moon gravity
+const BOOST = { money: [1, 10], speed: [1, 5], car: [1, 3], jump: [1, 6], grav: [0.15, 1] };
+function cleanBoost(b) {
+  const o = {};
+  for (const [k, [lo, hi]] of Object.entries(BOOST)) { const v = Number(b?.[k]); o[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 1; }
+  o.god = !!b?.god;
+  return o;
+}
+const isNormal = (b) => Object.keys(BOOST).every((k) => b[k] === 1) && !b.god;
 
 export class GameRoom extends DurableObject {
   constructor(ctx, env) {
@@ -28,6 +41,14 @@ export class GameRoom extends DurableObject {
     if (url.pathname.endsWith('/count')) {
       const players = this.ctx.getWebSockets().map((w) => w.deserializeAttachment()?.name).filter(Boolean);
       return Response.json({ online: players.length, players });
+    }
+    if (url.pathname.endsWith('/kick') && request.method === 'POST') {
+      // from the Pages API (admin ban): message on the screen, then the connection is closed
+      const b = await request.json().catch(() => ({}));
+      for (const w of this.ctx.getWebSockets(String(b.id || ''))) {
+        this.remove(w, b.kind === 'ban' ? 'ban' : 'kick', String(b.msg || '').slice(0, 300));
+      }
+      return Response.json({ ok: true });
     }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
     const id = request.headers.get('X-Player-Id');
@@ -50,7 +71,8 @@ export class GameRoom extends DurableObject {
       if (ws === server) continue;
       const a = ws.deserializeAttachment(); if (a) others.push({ id: a.id, name: a.name, char: a.char, s: a.s });
     }
-    server.send(JSON.stringify({ t: 'welcome', you: id, players: others, world: { police, ...world, now: Date.now() } }));
+    const pboost = (await this.ctx.storage.get('pboost')) || {};
+    server.send(JSON.stringify({ t: 'welcome', you: id, players: others, world: { police, ...world, now: Date.now() }, boost: pboost[id] || null }));
     this.broadcast({ t: 'join', id, name, char: charKey }, server);
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'nc' } });
   }
@@ -65,7 +87,7 @@ export class GameRoom extends DurableObject {
 
   async webSocketMessage(ws, raw) {
     if (typeof raw !== 'string' || raw.length > MAX_MSG) return;
-    const a = ws.deserializeAttachment(); if (!a) return;
+    const a = ws.deserializeAttachment(); if (!a || a.gone) return; // kicked/banned sockets are ignored until they close
     // simple rate limit (per second window)
     const sec = Math.floor(Date.now() / 1000);
     if (a.win !== sec) { a.win = sec; a.n = 0; }
@@ -105,15 +127,8 @@ export class GameRoom extends DurableObject {
       if (m.cmd === 'weather') w.rain = !!m.on;
       await this.ctx.storage.put('world', w);
       this.broadcast({ t: 'world', ...w, now: Date.now(), by: a.name });
-    } else if (m.t === 'admin' && a.admin && m.cmd === 'tp' && typeof m.id === 'string') {
-      // admin: move player `id` to the admin ('me') or to another player
-      const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-      let dest = m.to === 'me' || !m.to ? (num(m.x) !== null ? { x: m.x, y: num(m.y) ?? 1, z: num(m.z) ?? 0 } : a.s) : null;
-      if (!dest) for (const w of this.ctx.getWebSockets(String(m.to))) dest = w.deserializeAttachment()?.s;
-      if (dest) for (const w of this.ctx.getWebSockets(m.id)) { try { w.send(JSON.stringify({ t: 'tp', x: dest.x + 2, y: dest.y + 0.3, z: dest.z + 2, by: a.name })); } catch { /* closing */ } }
-    } else if (m.t === 'admin' && a.admin && m.cmd === 'money' && typeof m.id === 'string' && Number.isFinite(m.amount)) {
-      const amount = Math.max(0, Math.min(1e7, Math.round(m.amount)));
-      for (const w of this.ctx.getWebSockets(m.id)) { try { w.send(JSON.stringify({ t: 'money', amount, by: a.name })); } catch { /* closing */ } }
+    } else if (m.t === 'admin' && a.admin && typeof m.cmd === 'string' && ADMIN_CMDS.has(m.cmd)) {
+      await this.admin(ws, a, m);
     } else if (m.t === 'admin' && a.admin && m.cmd === 'police') {
       // admin: police on/off for the whole server (stored, survives restarts)
       const on = !!m.on;
@@ -124,6 +139,85 @@ export class GameRoom extends DurableObject {
       let killer = null;
       if (typeof m.by === 'string') for (const w of this.ctx.getWebSockets(m.by)) killer = w.deserializeAttachment()?.name || null;
       this.broadcast({ t: 'kill', victim: a.name, killer });
+    }
+  }
+
+  /** Kick/ban: message for the player's screen, the others see them leave, the socket is closed and ignored. */
+  remove(w, kind, msg) {
+    const at = w.deserializeAttachment();
+    try { w.send(JSON.stringify({ t: 'kicked', kind, msg })); } catch { /* closing */ }
+    if (at) { at.gone = true; at.s = null; w.serializeAttachment(at); this.broadcast({ t: 'leave', id: at.id }, w); }
+    try { w.close(kind === 'ban' ? 4003 : 4001, kind === 'ban' ? 'banned' : 'kicked'); } catch { /* closing */ }
+  }
+
+  /** Sockets an admin command is aimed at: one player id, or '*' = everybody (optionally without the admin). */
+  targets(id, self, withSelf = false) {
+    if (id === '*') return this.ctx.getWebSockets().filter((w) => withSelf || w !== self);
+    return typeof id === 'string' && id ? this.ctx.getWebSockets(id) : [];
+  }
+
+  async admin(ws, a, m) {
+    const send = (w, o) => { try { w.send(JSON.stringify(o)); } catch { /* closing */ } };
+    const by = a.name;
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5 ? v : null);
+    switch (m.cmd) {
+      case 'tp': {
+        // move player `id` (or everybody else: '*') to the admin ('me', or the position sent with it) or to another player
+        let dest = m.to === 'me' || !m.to ? (num(m.x) !== null ? { x: m.x, y: num(m.y) ?? 1, z: num(m.z) ?? 0 } : a.s) : null;
+        if (!dest) for (const w of this.ctx.getWebSockets(String(m.to))) dest = w.deserializeAttachment()?.s;
+        if (!dest) return;
+        let i = 0;
+        for (const w of this.targets(m.id, ws)) {
+          if (w.deserializeAttachment()?.id === m.to) continue;
+          const ang = i++ * 2.4, r = 2.5 + Math.floor(i / 6) * 1.5; // a ring around the destination, nobody lands inside another
+          send(w, { t: 'tp', x: dest.x + Math.cos(ang) * r, y: dest.y + 0.3, z: dest.z + Math.sin(ang) * r, by });
+        }
+        return;
+      }
+      case 'money': {
+        if (!Number.isFinite(m.amount)) return;
+        const amount = Math.max(-1e7, Math.min(1e7, Math.round(m.amount)));
+        if (amount) for (const w of this.targets(m.id, ws, true)) send(w, { t: 'money', amount, by });
+        return;
+      }
+      case 'act':
+        if (ACTS.has(m.a)) for (const w of this.targets(m.id, ws, m.a === 'heal' || m.a === 'clearwanted')) send(w, { t: 'adm', a: m.a, by });
+        return;
+      case 'kick':
+        for (const w of this.targets(m.id, ws)) {
+          if (w.deserializeAttachment()?.admin) continue;
+          this.remove(w, 'kick', `Du wurdest von Admin ${by} vom Server geworfen.`);
+        }
+        return;
+      case 'boost': {
+        if (m.id === '*') {
+          const w = await this.world();
+          w.boost = cleanBoost(m.reset ? null : { ...(w.boost || {}), ...(m.b || {}) });
+          if (isNormal(w.boost)) delete w.boost;
+          await this.ctx.storage.put('world', w);
+          this.broadcast({ t: 'boost', scope: 'all', b: w.boost || null, by });
+        } else if (typeof m.id === 'string') {
+          const all = (await this.ctx.storage.get('pboost')) || {};
+          const b = cleanBoost(m.reset ? null : { ...(all[m.id] || {}), ...(m.b || {}) });
+          if (isNormal(b)) delete all[m.id]; else all[m.id] = b;
+          await this.ctx.storage.put('pboost', all);
+          for (const w of this.ctx.getWebSockets(m.id)) send(w, { t: 'boost', scope: 'me', b: all[m.id] || null, by });
+          send(ws, { t: 'boosted', id: m.id, b: all[m.id] || null });
+        }
+        return;
+      }
+      case 'announce': {
+        const text = String(m.m || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 120);
+        if (text) this.broadcast({ t: 'announce', m: text, by });
+        return;
+      }
+      case 'event': {
+        if (!EVENTS.has(m.e)) return;
+        const amount = Math.max(0, Math.min(1e6, Math.round(Number(m.amount) || 0)));
+        this.broadcast({ t: 'event', e: m.e, amount, by, seed: Math.floor(Math.random() * 1e9) });
+        return;
+      }
+      default:
     }
   }
 
@@ -178,7 +272,7 @@ export class GameRoom extends DurableObject {
 
   async webSocketClose(ws, code) {
     const a = ws.deserializeAttachment();
-    if (a) this.broadcast({ t: 'leave', id: a.id }, ws);
+    if (a && !a.gone) this.broadcast({ t: 'leave', id: a.id }, ws);
     try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch { /* already closed */ }
   }
 

@@ -31,7 +31,7 @@ export class LoadingScreen {
 
 /** Login / registration screen shown before the main menu. Resolves with the user (or null = offline). */
 export class AuthScreen {
-  constructor(api, { offline = false } = {}) {
+  constructor(api, { offline = false, notice = '' } = {}) {
     this.api = api;
     this.el = h(`<div id="auth" class="interactive"><div class="left">${LOGO}</div>
       <div class="panel auth-panel">
@@ -68,6 +68,7 @@ export class AuthScreen {
         }
       });
     });
+    if (notice) this.el.querySelector('.err').textContent = notice; // e.g. a ban (reason, until when)
     setTimeout(() => this.el.querySelector('input[name=username]')?.focus(), 50);
   }
   setMode(m) {
@@ -87,7 +88,7 @@ export class HUD {
     this.game = game;
     this.el = h(`<div id="hud" class="hidden">
       <div class="notify"></div>
-      <div class="tr"><div class="money">$0</div><div class="clock">09:00</div><div class="stars"></div><div class="health"><i class="armor"><b style="width:0%"></b></i><i class="hp"><b style="width:100%"></b></i></div></div>
+      <div class="tr"><div class="money">$0</div><div class="boosts"></div><div class="clock">09:00</div><div class="stars"></div><div class="health"><i class="armor"><b style="width:0%"></b></i><i class="hp"><b style="width:100%"></b></i></div></div>
       <div id="minimap"></div>
       <div class="district"></div>
       <div id="speedo" class="hidden"><div class="v">0</div><div class="u">KM/H</div><div class="g">N</div><div class="rpm"><b></b></div><div class="dmg"></div></div>
@@ -172,6 +173,13 @@ export class HUD {
     const e = this.$('.big'); e.className = 'big ' + cls; e.innerHTML = text + (sub ? `<small>${sub}</small>` : '');
     requestAnimationFrame(() => e.classList.add('show'));
     clearTimeout(this._bigT); this._bigT = setTimeout(() => e.classList.remove('show'), ms);
+  }
+  /** Active admin multipliers under the money (×5 GELD · ×2 TEMPO …). */
+  setBoosts(b) {
+    const t = [];
+    if (b.money > 1) t.push('×' + b.money + ' GELD'); if (b.speed > 1) t.push('×' + b.speed + ' TEMPO'); if (b.car > 1) t.push('×' + b.car + ' AUTO');
+    if (b.jump > 1) t.push('×' + b.jump + ' SPRUNG'); if (b.grav < 1) t.push('MOND'); if (b.god) t.push('GOTT');
+    this.$('.boosts').textContent = t.join(' · ');
   }
   radio(name) { const e = this.$('.radio'); e.textContent = name; e.classList.add('show'); clearTimeout(this._rT); this._rT = setTimeout(() => e.classList.remove('show'), 2600); }
   flashDamage() { const f = this.game.engine.finish.uniforms; f.flash.value = 0.55; f.flashColor.value.setRGB(0.8, 0, 0); }
@@ -429,40 +437,123 @@ export class Menu {
     }
   }
 
-  /** Admin tools (only for admin accounts). */
-  openAdmin() {
-    const g = this.game, p = g.player;
-    const btn = (a, label) => `<button class="btn" data-adm="${a}" style="margin:4px 4px 0 0">${label}</button>`;
-    const panel = this._panel(`<h2>Admin</h2><p style="font-size:13px;color:var(--muted)">${g.server ? 'Polizei-Schalter gilt für alle auf <b>' + g.mp.serverName + '</b>.' : 'Einzelspieler.'}</p>
-      ${btn('fly', p.flying ? 'Fliegen aus' : 'Fliegen an (K)')}${btn('police', g.policeEnabled ? 'Polizei entfernen' : 'Polizei hinzufügen')}
-      ${btn('money', '+ $100.000')}${btn('heal', 'Heilen + Rüstung')}${btn('wanted', 'Fahndung löschen')}
-      ${btn('morning', 'Morgen')}${btn('day', 'Mittag')}${btn('evening', 'Abend')}${btn('night', 'Nacht')}
-      ${btn('sun', 'Sonne')}${btn('rain', 'Regen')}${btn('spawn', 'Zum Spawnpunkt')}
-      <h3>Spieler teleportieren</h3>${(() => { const rs = [...(g.mp?.remotes?.values() || [])]; if (!rs.length) return ''; const o = rs.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
-        return `<div class="row"><select data-tpwho>${o}</select><span>→</span><select data-tpto><option value="me">zu mir</option>${o}</select><button class="btn" data-tpgo>Los</button></div>
-          <h3>Geld schenken</h3><div class="row"><select data-mwho>${o}</select><button class="btn" data-money="10000">+$10.000</button><button class="btn" data-money="100000">+$100.000</button></div>`; })()}
-      <h3>Zu Spieler teleportieren</h3>${[...(g.mp?.remotes?.values() || [])].map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>'}`);
-    panel.querySelectorAll('[data-money]').forEach((b) => b.addEventListener('click', () => {
-      g.mp.sendAdmin('money', true, { id: panel.querySelector('[data-mwho]').value, amount: +b.dataset.money });
-      g.hud.notify('Geld verschenkt: $' + (+b.dataset.money).toLocaleString('de-DE')); g.audio.play('cash');
-    }));
-    panel.querySelector('[data-tpgo]')?.addEventListener('click', () => {
-      const who = panel.querySelector('[data-tpwho]').value, to = panel.querySelector('[data-tpto]').value;
-      if (who !== to) { const pp = g.player.vehicle ? g.player.vehicle.position : g.player.position; g.mp.sendAdmin('tp', true, { id: who, to, x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), z: +pp.z.toFixed(2) }); g.hud.notify('Spieler wird teleportiert'); }
-      this.closePanel(); g.resume();
+  /**
+   * Admin panel (only for admin accounts – the server checks the right again for every command).
+   * Tabs: players (teleport, money, actions, multipliers, kick/ban), server (announcement, multipliers for everybody,
+   * events, time/weather/police), bans (list, unban, ban by name) and "me" (fly, invincible, money …).
+   */
+  openAdmin(tab = this._admTab || 'players') {
+    const g = this.game, p = g.player, mp = g.mp;
+    this._admTab = tab;
+    const online = !!g.server && mp.status === 'online';
+    const remotes = [...(mp?.remotes?.values() || [])].sort((a, b) => a.name.localeCompare(b.name));
+    if (this._admWho !== '*' && !remotes.some((r) => r.id === this._admWho)) this._admWho = remotes[0]?.id || '*';
+    const who = this._admWho;
+    const b = (attrs, label, on = true) => `<button class="btn ${on ? '' : 'ghost'}" ${attrs}>${label}</button>`;
+    const grid = (...x) => `<div class="adm-grid">${x.join('')}</div>`;
+    const H = (t) => `<h3 class="adm-h">${t}</h3>`;
+    const opts = (sel) => `<option value="*" ${sel === '*' ? 'selected' : ''}>★ ALLE Spieler</option>` + remotes.map((r) => `<option value="${esc(r.id)}" ${sel === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+    const NB = { money: 1, speed: 1, car: 1, jump: 1, grav: 1, god: false };
+    const boostUI = (target, cur) => {
+      cur = { ...NB, ...(cur || {}) };
+      const row = (k, label, vals, fmt = (v) => '×' + String(v).replace('.', ',')) => `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">${label}</span>${vals.map((v) => b(`data-bk="${k}" data-bv="${v}" data-bt="${esc(target)}"`, fmt(v), cur[k] === v)).join('')}</div>`;
+      return row('money', 'Geld', [1, 2, 5, 10]) + row('speed', 'Lauftempo', [1, 2, 3, 5]) + row('car', 'Auto-Tempo', [1, 1.5, 2, 3])
+        + row('jump', 'Sprung', [1, 2, 4, 6]) + row('grav', 'Schwerkraft', [1, 0.3], (v) => (v === 1 ? 'Normal' : 'Mond'))
+        + `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">Unverwundbar</span>${b(`data-bk="god" data-bv="0" data-bt="${esc(target)}"`, 'Aus', !cur.god)}${b(`data-bk="god" data-bv="1" data-bt="${esc(target)}"`, 'An', cur.god)}${b(`data-breset="${esc(target)}"`, 'Alles normal', false)}</div>`;
+    };
+    const tabs = `<div class="adm-tabs">${[['players', 'Spieler'], ['server', 'Server'], ['bans', 'Banns'], ['me', 'Ich']].map(([k, l]) => b(`data-atab="${k}"`, l, k === tab)).join('')}</div>`;
+    let body = '';
+    if (tab === 'players') {
+      if (!online) body = '<p style="font-size:13px;color:var(--muted)">Spieler-Werkzeuge gehen nur auf einem Server (Neon 1/2/3). Bannen per Name: Reiter <b>Banns</b>.</p>';
+      else {
+        const all = who === '*';
+        body = `<div class="adm-grid"><select class="adm-sel" data-who style="flex:1">${opts(who)}</select></div>`
+          + (remotes.length ? '' : '<p style="font-size:13px;color:var(--muted)">Gerade ist sonst niemand auf diesem Server.</p>')
+          + H('Teleportieren') + grid(b('data-pa="bring"', all ? 'Alle zu mir holen' : 'Zu mir holen'), all ? '' : b('data-pa="goto"', 'Ich zu ihm', false))
+          + `<div class="adm-grid"><span style="align-self:center;font-size:13px">${all ? 'Alle' : 'Ihn'} zu</span><select class="adm-sel" data-to style="flex:1">${remotes.filter((r) => r.id !== who).map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select>${b('data-pa="send"', 'Teleportieren')}</div>`
+          + H('Geld') + `<div class="adm-grid"><input class="adm-in" data-amount type="number" inputmode="numeric" min="1" max="10000000" value="${this._admAmount || 10000}" style="flex:1 1 120px">${b('data-pa="give"', 'Geben')}${b('data-pa="take"', 'Abziehen', false)}</div>`
+          + grid(...[1000, 10000, 100000, 1000000].map((v) => b(`data-amt="${v}"`, '$' + v.toLocaleString('de-DE'), false)))
+          + H('Aktionen') + grid(b('data-act="heal"', 'Heilen'), b('data-act="kill"', 'Töten'), b('data-act="freeze"', 'Einfrieren'), b('data-act="unfreeze"', 'Auftauen', false), b('data-act="fling"', 'Hochschleudern'), b('data-act="clearwanted"', 'Fahndung weg', false))
+          + H(all ? 'Boni für alle' : 'Boni für diesen Spieler') + boostUI(who, all ? g.adminFx.all : mp.boosts.get(who))
+          + (all ? '' : H('Moderation') + `<div class="adm-grid"><select class="adm-sel" data-bandur>${[[60, '1 Stunde'], [1440, '1 Tag'], [10080, '7 Tage'], [43200, '30 Tage'], [0, 'Für immer']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select><input class="adm-in" data-banwhy maxlength="120" placeholder="Grund (optional)" style="flex:1 1 140px"></div>`
+            + grid(b('data-pa="kick"', 'Kicken', false), b('data-pa="ban"', 'Bannen')));
+      }
+    } else if (tab === 'server') {
+      body = H('Große Nachricht an alle') + `<div class="adm-grid"><input class="adm-in" data-ann maxlength="120" placeholder="z. B. Party am Strand!" style="flex:1 1 200px">${b('data-pa="announce"', 'Senden')}</div>`
+        + H('Admin-Abuse') + grid(b('data-ev="moneyrain" data-evamt="10000"', 'Geldregen $10.000'), b('data-ev="moneyrain" data-evamt="100000"', 'Geldregen $100.000'), b('data-ev="meteor"', 'Meteoriten'), b('data-ev="fireworks"', 'Feuerwerk'), b('data-ev="disco"', 'Disco'))
+        + grid(b('data-all="bring"', 'Alle zu mir', false), b('data-all="fling"', 'Alle hochschleudern', false), b('data-all="heal"', 'Alle heilen', false), b('data-all="freeze"', 'Alle einfrieren', false), b('data-all="unfreeze"', 'Alle auftauen', false), b('data-all="clearwanted"', 'Alle Fahndungen weg', false))
+        + H('Boni für alle (Multiplikatoren)') + boostUI('*', g.adminFx.all)
+        + H('Welt') + grid(b('data-adm="morning"', 'Morgen', false), b('data-adm="day"', 'Mittag', false), b('data-adm="evening"', 'Abend', false), b('data-adm="night"', 'Nacht', false), b('data-adm="sun"', 'Sonne', false), b('data-adm="rain"', 'Regen', false), b('data-adm="police"', g.policeEnabled ? 'Polizei aus' : 'Polizei an', false));
+    } else if (tab === 'bans') {
+      body = H('Spieler per Name bannen') + `<div class="adm-grid"><input class="adm-in" data-banname maxlength="20" placeholder="Benutzername" autocapitalize="off" style="flex:1 1 140px"><select class="adm-sel" data-bandur>${[[60, '1 Stunde'], [1440, '1 Tag'], [10080, '7 Tage'], [43200, '30 Tage'], [0, 'Für immer']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select></div>`
+        + `<div class="adm-grid"><input class="adm-in" data-banwhy maxlength="120" placeholder="Grund (optional)" style="flex:1 1 200px">${b('data-pa="banname"', 'Bannen')}${b('data-pa="unbanname"', 'Entbannen', false)}</div>`
+        + H('Gebannte Spieler') + '<div data-banlist><p style="font-size:13px;color:var(--muted)">Lade …</p></div>';
+    } else {
+      body = grid(b('data-adm="fly"', p.flying ? 'Fliegen aus' : 'Fliegen an (K)'), b('data-adm="god"', g.adminFx.me?.god ? 'Unverwundbar aus' : 'Unverwundbar an'), b('data-adm="money"', '+ $100.000'), b('data-adm="heal"', 'Heilen + Rüstung'), b('data-adm="wanted"', 'Fahndung löschen'), b('data-adm="spawn"', 'Zum Spawnpunkt'))
+        + H('Meine Boni') + boostUI(online ? mp.me : 'me', g.adminFx.me)
+        + H('Zu Spieler teleportieren') + (remotes.map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>');
+    }
+    const scroll = this.panel?.classList.contains('adm-panel') && this._admTabShown === tab ? this.panel.scrollTop : 0;
+    const panel = this._panel(`<h2>Admin</h2><p style="font-size:13px;color:var(--muted);margin:0">${online ? 'Server <b>' + mp.serverName + '</b> · ' + (remotes.length + 1) + ' online' : 'Einzelspieler / offline'}</p>${tabs}${body}`);
+    panel.classList.add('adm-panel'); panel.scrollTop = scroll; this._admTabShown = tab;
+    panel.querySelector('[data-close]').addEventListener('click', () => g.closeGarage());
+    const on = (sel, f) => panel.querySelectorAll(sel).forEach((el) => el.addEventListener('click', (e) => { g.audio.play('ui'); f(el, e); }));
+    const rerender = (ms = 0) => setTimeout(() => { if (this.panel === panel) this.openAdmin(tab); }, ms);
+    const name = (id) => (id === '*' ? 'alle' : mp.remotes.get(id)?.name || 'Spieler');
+    const send = (cmd, extra) => { if (!g.admin(cmd, extra)) g.hud.notify('Geht nur online auf einem Server'); };
+    on('[data-atab]', (el) => this.openAdmin(el.dataset.atab));
+    panel.querySelector('[data-who]')?.addEventListener('change', (e) => { this._admWho = e.target.value; this.openAdmin(tab); });
+    const amountEl = panel.querySelector('[data-amount]');
+    amountEl?.addEventListener('input', () => { this._admAmount = Math.max(1, Math.min(1e7, Math.round(+amountEl.value) || 0)); });
+    on('[data-amt]', (el) => { amountEl.value = el.dataset.amt; this._admAmount = +el.dataset.amt; });
+    on('[data-pa]', async (el) => {
+      const a = el.dataset.pa, pp = p.vehicle ? p.vehicle.position : p.position, here = { x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), z: +pp.z.toFixed(2) };
+      const amount = Math.max(1, Math.min(1e7, Math.round(+(amountEl?.value) || 0)));
+      if (a === 'bring') { send('tp', { id: who, to: 'me', ...here }); g.hud.notify(who === '*' ? 'Alle werden zu dir geholt' : esc(name(who)) + ' wird zu dir geholt'); }
+      if (a === 'send') { const to = panel.querySelector('[data-to]')?.value; if (to) { send('tp', { id: who, to }); g.hud.notify(esc(name(who)) + ' → ' + esc(name(to))); } }
+      if (a === 'goto') { const r = mp.remotes.get(who); if (r) { if (p.vehicle) g.exitVehicle(true); p.flying = false; p.teleport(r.pos.x + 2, r.pos.y + 0.3, r.pos.z + 2, p.heading); this.closePanel(); g.resume(); } }
+      if (a === 'give' || a === 'take') { send('money', { id: who, amount: a === 'give' ? amount : -amount }); g.hud.notify((a === 'give' ? '$' + amount.toLocaleString('de-DE') + ' an ' : '$' + amount.toLocaleString('de-DE') + ' abgezogen von ') + esc(name(who))); if (a === 'give') g.audio.play('cash'); }
+      if (a === 'kick') { if (confirm(name(who) + ' vom Server kicken?')) { send('kick', { id: who }); g.hud.notify(esc(name(who)) + ' wurde gekickt'); rerender(400); } }
+      if (a === 'announce') { const t = panel.querySelector('[data-ann]').value.trim(); if (t) { send('announce', { m: t }); panel.querySelector('[data-ann]').value = ''; } }
+      if (a === 'ban' || a === 'banname' || a === 'unbanname') {
+        const target = a === 'ban' ? { id: who } : { username: panel.querySelector('[data-banname]').value.trim() };
+        const label = a === 'ban' ? name(who) : target.username;
+        if (!label) { g.hud.notify('Bitte einen Benutzernamen eingeben'); return; }
+        const minutes = +(panel.querySelector('[data-bandur]')?.value || 0), reason = panel.querySelector('[data-banwhy]')?.value.trim() || '';
+        if (a !== 'unbanname' && !confirm(label + ' bannen (' + panel.querySelector('[data-bandur]').selectedOptions[0].text + ')?')) return;
+        try {
+          if (a === 'unbanname') { const r = await g.api.adminUnban(target); g.hud.notify('<b>' + esc(r.username) + '</b> ist entbannt'); }
+          else { const r = await g.api.adminBan(target, minutes, reason); g.hud.notify('<b>' + esc(r.username) + '</b> wurde gebannt'); }
+          rerender(300);
+        } catch (e) { g.hud.notify('Fehler: ' + esc(e.offline ? 'Server nicht erreichbar' : e.message)); }
+      }
     });
-    panel.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => {
-      const r = g.mp.remotes.get(b.dataset.tp); if (!r) return;
+    panel.querySelector('[data-ann]')?.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') panel.querySelector('[data-pa="announce"]').click(); });
+    on('[data-act]', (el) => { const a = el.dataset.act; if (a === 'kill' && !confirm((who === '*' ? 'Alle Spieler' : name(who)) + ' töten?')) return; send('act', { id: who, a }); g.hud.notify('Aktion für ' + esc(name(who)) + ': ' + el.textContent); });
+    on('[data-all]', (el) => {
+      const a = el.dataset.all, pp = p.vehicle ? p.vehicle.position : p.position;
+      if (a === 'bring') send('tp', { id: '*', to: 'me', x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), z: +pp.z.toFixed(2) });
+      else send('act', { id: '*', a });
+      g.hud.notify('An alle: ' + el.textContent);
+    });
+    on('[data-ev]', (el) => send('event', { e: el.dataset.ev, amount: +(el.dataset.evamt || 0) }));
+    on('[data-bk]', (el) => {
+      const k = el.dataset.bk, v = k === 'god' ? el.dataset.bv === '1' : +el.dataset.bv, t = el.dataset.bt;
+      send('boost', { id: t === 'me' ? undefined : t, b: { [k]: v } }); rerender(online ? 450 : 50);
+    });
+    on('[data-breset]', (el) => { const t = el.dataset.breset; send('boost', { id: t === 'me' ? undefined : t, reset: true }); rerender(online ? 450 : 50); });
+    on('[data-tp]', (el) => {
+      const r = mp.remotes.get(el.dataset.tp); if (!r) return;
       if (p.vehicle) g.exitVehicle(true);
       p.flying = false; p.teleport(r.pos.x + 2, r.pos.y + 0.3, r.pos.z + 2, p.heading);
       g.hud.notify('Teleportiert zu <b>' + esc(r.name) + '</b>'); this.closePanel(); g.resume();
-    }));
-    panel.querySelector('[data-close]').addEventListener('click', () => g.closeGarage());
-    panel.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => {
-      const a = b.dataset.adm; g.audio.play('ui');
-      if (a === 'fly') g.toggleFly();
-      if (a === 'police') g.adminPolice(!g.policeEnabled);
-      if (a === 'money') g.addMoney(100000);
+    });
+    on('[data-adm]', (el) => {
+      const a = el.dataset.adm;
+      if (a === 'fly') { g.toggleFly(); this.closePanel(); g.resume(); return; }
+      if (a === 'god') { send('boost', { id: online ? mp.me : undefined, b: { god: !g.adminFx.me?.god } }); rerender(online ? 450 : 50); return; }
+      if (a === 'police') { g.adminPolice(!g.policeEnabled); rerender(400); return; }
+      if (a === 'money') g.addMoney(100000, true);
       if (a === 'heal') { p.health = 100; p.armor = 100; }
       if (a === 'wanted') g.police.clear();
       if (a === 'morning') g.adminTime(7.5);
@@ -471,9 +562,21 @@ export class Menu {
       if (a === 'night') g.adminTime(22.5);
       if (a === 'sun') g.adminWeather(false);
       if (a === 'rain') g.adminWeather(true);
-      if (a === 'spawn') { this.closePanel(); return g.respawnAtSpawn(); }
-      this.closePanel(); g.resume();
-    }));
+      if (a === 'spawn') { this.closePanel(); g.respawnAtSpawn(); return; }
+      g.hud.notify('Erledigt: ' + el.textContent);
+    });
+    // stop the game's keyboard shortcuts while typing in the panel
+    panel.querySelectorAll('input').forEach((i) => i.addEventListener('keydown', (e) => e.stopPropagation()));
+    if (tab === 'bans') {
+      const list = panel.querySelector('[data-banlist]');
+      g.api.adminBans().then((bans) => {
+        if (this.panel !== panel) return;
+        list.innerHTML = bans.length ? bans.map((x) => `<div class="adm-ban"><span><b>${esc(x.username || '?')}</b><br><small style="color:var(--muted)">${x.until >= 9e15 ? 'für immer' : 'bis ' + new Date(x.until).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${x.reason ? ' · ' + esc(x.reason) : ''}${x.by ? ' · von ' + esc(x.by) : ''}</small></span><button class="btn ghost" data-unban="${esc(x.id)}">Entbannen</button></div>`).join('') : '<p style="font-size:13px;color:var(--muted)">Niemand ist gebannt.</p>';
+        list.querySelectorAll('[data-unban]').forEach((el) => el.addEventListener('click', async () => {
+          try { const r = await g.api.adminUnban({ id: el.dataset.unban }); g.hud.notify('<b>' + esc(r.username) + '</b> ist entbannt'); rerender(); } catch (e) { g.hud.notify('Fehler: ' + esc(e.message)); }
+        }));
+      }).catch((e) => { list.innerHTML = `<p style="font-size:13px;color:var(--muted)">Bannliste nicht erreichbar (${esc(e.offline ? 'offline' : e.message)}).</p>`; });
+    }
   }
 
   /** Garage: owned cars can be spawned, the others bought with in-game money. */

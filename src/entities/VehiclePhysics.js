@@ -99,7 +99,8 @@ export class VehiclePhysics {
     if (!this.engineOn) drive = 0;
 
     // --- gearbox & engine
-    const wheelRpm = Math.abs(v) / s.wheelRadius * 9.549;
+    const cb = this.boost || 1; // admin car boost: the engine behaves as if the car were cb× slower and pulls cb²× harder
+    const wheelRpm = Math.abs(v) / cb / s.wheelRadius * 9.549;
     const ratio = s.gears[this.gear - 1] * s.final;
     let rpm = wheelRpm * ratio;
     const idle = s.idle || 0;
@@ -118,9 +119,9 @@ export class VehiclePhysics {
     let engineForce = 0;
     if (Math.abs(drive) > 0.01 && !shifting) {
       const tq = this.torqueAt(Math.max(this.rpm, idle + 300)) * (s.electric ? s.gears[0] : s.gears[this.gear - 1] * s.final);
-      engineForce = (tq / s.wheelRadius) * drive * 0.92 * (tu ? tu.power : 1);
+      engineForce = (tq / s.wheelRadius) * drive * 0.92 * (tu ? tu.power : 1) * cb * cb;
       // power limit
-      const pmax = s.power * (tu ? tu.power : 1) / Math.max(Math.abs(v), 4);
+      const pmax = s.power * (tu ? tu.power : 1) * cb * cb / Math.max(Math.abs(v) / cb, 4);
       engineForce = Math.sign(engineForce) * Math.min(Math.abs(engineForce), pmax);
       if (this.rpm >= s.redline && !s.electric) engineForce *= 0.2;
     } else if (!s.electric && Math.abs(v) > 1) {

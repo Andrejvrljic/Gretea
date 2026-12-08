@@ -1,4 +1,4 @@
-import { error, authPlayer, isAdmin } from './_lib.js';
+import { error, authPlayer, isAdmin, banMessage } from './_lib.js';
 import { isServer } from './_servers.js';
 
 /**
@@ -10,6 +10,7 @@ export async function onRequestGet({ request, env }) {
   if (!env.ROOM) return error('Multiplayer ist nicht eingerichtet', 503);
   const me = await authPlayer(request, env);
   if (!me) return error('nicht angemeldet', 401);
+  if (banMessage(me)) return error('gebannt', 403);
   // one room per server: /api/mp?server=neon1 | neon2 | neon3
   const server = new URL(request.url).searchParams.get('server') || 'neon1';
   if (!isServer(server)) return error('unbekannter Server', 400);

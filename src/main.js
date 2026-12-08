@@ -196,4 +196,15 @@ const contextLost = (e) => {
 };
 window.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); contextReload(); }, true);
 
+// The page cannot be zoomed: two-finger pinch (iPad/iPhone Safari and Chrome ignore user-scalable=no), trackpad
+// pinch (Safari: gesture events, Chrome: ctrl + wheel), ctrl/cmd + wheel and ctrl/cmd + plus/minus/0.
+// Double-tap zoom is switched off in CSS (touch-action), the game's own touch controls are unaffected.
+{
+  const stop = (e) => { if (e.cancelable) e.preventDefault(); };
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, stop, { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) stop(e); }, { passive: false });
+  window.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) stop(e); }, { passive: false });
+  window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].some((k) => e.key === k || e.code === k)) stop(e); }, { capture: true });
+}
+
 boot().catch((e) => { console.error(e); if (contextLost(e) && contextReload()) return; window.__error = String(e && e.stack || e); const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:10px;top:10px;color:#f66;z-index:99;white-space:pre-wrap;font:12px monospace'; d.textContent = 'Fehler beim Start:\n' + (e && e.stack || e); document.body.appendChild(d); });

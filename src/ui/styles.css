@@ -6,6 +6,10 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: var(--font-ui); color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; }
+/* no zooming the page: scrolling panels still works, pinch and double-tap zoom do not */
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+/* iOS zooms into text fields with a font smaller than 16 px when they get focus */
+body.touch-on input, body.touch-on select, body.touch-on textarea { font-size: 16px; }
 #app { position: fixed; inset: 0; }
 #game-canvas { display: block; width: 100%; height: 100%; }
 #ui-root { position: fixed; inset: 0; pointer-events: none; z-index: 10; }

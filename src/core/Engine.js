@@ -257,6 +257,9 @@ export class Engine {
     this.grade = this.finish; // grading now lives in the final pass
     this.composer.addPass(this.finish);
     this.smaa = new SMAAPass(size.x, size.y);
+    // edge and blend-weight buffers only hold values 0..1: 8 bit like the reference SMAA (three uses 16-bit float,
+    // twice the video memory for two full-screen targets, no visible difference)
+    for (const rt of [this.smaa.edgesRT, this.smaa.weightsRT]) { rt.texture.type = THREE.UnsignedByteType; rt.dispose(); }
     this.composer.addPass(this.smaa);
     this.upscale = new ShaderPass(UpscaleShader);
     this.composer.addPass(this.upscale);

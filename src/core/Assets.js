@@ -61,6 +61,25 @@ function glbReloads(gltf, url) {
 }
 
 /**
+ * Clear glass without three.js "transmission" (tablets/phones). Transmission draws the whole scene a second time into
+ * an extra full-screen target (about 130 MB of video memory at iPad resolution) whenever such glass is on screen
+ * (every car window). Here the glass adds its own reflection (sky, sun, fresnel) on top of what is behind it and lets
+ * the background through almost unchanged (blend: src + dst * (1 - alpha)) - what clear transmissive glass looks like.
+ */
+const GLASS = new WeakMap();
+function clearGlass(m) {
+  if (!(m && m.transmission > 0)) return m;
+  if (GLASS.has(m)) return GLASS.get(m);
+  const g = m.clone();
+  g.userData.baseColor = m.color.toArray(); // far-away car proxies still average the real glass colour
+  g.transmission = 0; g.color.multiplyScalar(0); // no diffuse: only the specular reflection is drawn
+  g.transparent = true; g.opacity = 0.1; g.depthWrite = false;
+  g.blending = THREE.CustomBlending; g.blendSrc = THREE.OneFactor; g.blendDst = THREE.OneMinusSrcAlphaFactor;
+  g.blendSrcAlpha = THREE.OneFactor; g.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+  GLASS.set(m, g); return g;
+}
+
+/**
  * Central asset loader with weighted progress reporting.
  * All assets are CC0 (Poly Haven) or from the three.js / Khronos / Babylon.js sample repositories (see CREDITS.md).
  */
@@ -211,6 +230,7 @@ export class Assets {
     const key = 'glb:' + path;
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(this.gltf.loadAsync(BASE + path).then((gltf) => {
+      if (this.noTransmission) gltf.scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(clearGlass) : clearGlass(o.material); });
       if (this.maxTexSize || this.releaseImages) {
         const seen = new Set(), reloads = this.releaseImages ? glbReloads(gltf, BASE + path) : null;
         gltf.scene.traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) for (const v of Object.values(m)) if (v && v.isTexture && !seen.has(v)) { seen.add(v); this._shrink(v); this._release(v, reloads?.get(v.source)); } });

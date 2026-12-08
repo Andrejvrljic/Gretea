@@ -273,9 +273,12 @@ export class Combat {
     this.pistol = createPistol(game.engine); this.pistol.visible = false; game.engine.scene.add(this.pistol);
   }
 
+  /** Admin bonus: unlimited pistol ammo and grenades (nothing is used up, no reloading). */
+  get infinite() { return !!this.game.adminFx?.boost.ammo; }
+  get hasNades() { return this.grenades > 0 || this.infinite; }
   get weaponName() { return this.weapon === WEAPON.PISTOL ? 'Pistole' : this.weapon === WEAPON.GRENADE ? 'Granate' : 'Faust'; }
   setWeapon(w) {
-    if (w === WEAPON.GRENADE && this.grenades <= 0) { this.game.hud?.notify('Keine <b>Granaten</b> – einzeln im Waffenladen (Coast Defense) kaufen.'); return; }
+    if (w === WEAPON.GRENADE && !this.hasNades) { this.game.hud?.notify('Keine <b>Granaten</b> – einzeln im Waffenladen (Coast Defense) kaufen.'); return; }
     if (this.weapon === w || this.tossT >= 0) return;
     this.weapon = w; this.reloadT = 0; this.punchT = -1;
     this.game.audio.play('reload', { vol: 0.5 });
@@ -298,17 +301,17 @@ export class Combat {
     if (input.action('weapon1')) this.setWeapon(WEAPON.FIST);
     if (input.action('weapon2')) this.setWeapon(WEAPON.PISTOL);
     if (input.action('weapon3')) this.setWeapon(WEAPON.GRENADE);
-    if (input.action('weaponNext')) this.setWeapon(this.weapon === WEAPON.FIST ? WEAPON.PISTOL : this.weapon === WEAPON.PISTOL && this.grenades > 0 ? WEAPON.GRENADE : WEAPON.FIST);
+    if (input.action('weaponNext')) this.setWeapon(this.weapon === WEAPON.FIST ? WEAPON.PISTOL : this.weapon === WEAPON.PISTOL && this.hasNades ? WEAPON.GRENADE : WEAPON.FIST);
     const fire = input.action('fire');
     if (this.weapon === WEAPON.GRENADE) {
-      if (fire && this.tossT < 0 && this.cool <= 0 && this.grenades > 0) { this.tossT = 0; this.tossed = false; this.cool = THROW_GAP; }
+      if (fire && this.tossT < 0 && this.cool <= 0 && this.hasNades) { this.tossT = 0; this.tossed = false; this.cool = THROW_GAP; }
       const touch = document.body.classList.contains('touch-on');
       this.aiming = input.action('aim');
-      g.grenades?.preview(this.tossT < 0 && (this.aiming || touch) && this.grenades > 0);
+      g.grenades?.preview(this.tossT < 0 && (this.aiming || touch) && this.hasNades);
     } else if (this.weapon === WEAPON.PISTOL) {
       if (input.action('reload') && this.ammo < this.magazine && this.reloadT <= 0) this._reload();
       if (fire && this.cool <= 0 && this.reloadT <= 0) {
-        if (this.ammo > 0) this._shoot(); else { this.game.audio.play('empty'); this._reload(); }
+        if (this.ammo > 0 || this.infinite) this._shoot(); else { this.game.audio.play('empty'); this._reload(); }
       }
       this.aiming = input.action('aim') || this.aimHold > 0;
     } else {
@@ -318,9 +321,9 @@ export class Combat {
     if (this.tossT >= 0) {
       this.tossT += dt;
       if (!this.tossed && this.tossT >= THROW_RELEASE) {
-        this.tossed = true; this.grenades--; g.grenades.throw();
+        this.tossed = true; if (!this.infinite) this.grenades--; g.grenades.throw();
       }
-      if (this.tossT >= THROW_TIME) { this.tossT = -1; if (this.grenades <= 0) { this.weapon = WEAPON.FIST; g.grenades?.preview(false); } }
+      if (this.tossT >= THROW_TIME) { this.tossT = -1; if (!this.hasNades) { this.weapon = WEAPON.FIST; g.grenades?.preview(false); } }
     }
     if (this.punchT >= 0) {
       this.punchT += dt;
@@ -346,7 +349,7 @@ export class Combat {
     applyArmPose(p.char, { aim: show ? this.aimK : 0, aimDir, punch: this.punchT, fwd, ready: nade ? this.readyK : 0, toss: nade ? this.tossT : -1 });
     placePistol(this.pistol, p.char, show, this.aimK > 0.5 ? aimDir : null);
     // the grenade stays in the hand until it is released
-    g.grenades?.holdInHand(p.char, nade && this.grenades > 0 && !(this.tossT >= 0 && this.tossed));
+    g.grenades?.holdInHand(p.char, nade && this.hasNades && !(this.tossT >= 0 && this.tossed));
   }
 
   _muzzle() {
@@ -356,7 +359,7 @@ export class Combat {
 
   _shoot() {
     const g = this.game, p = g.player, cam = g.engine.camera;
-    this.ammo--; this.cool = FIRE_GAP; this.aimHold = Math.max(this.aimHold, 0.7);
+    if (!this.infinite) this.ammo--; this.cool = FIRE_GAP; this.aimHold = Math.max(this.aimHold, 0.7);
     // make sure the arm/pistol already point at the target for the muzzle position
     this.aimK = Math.max(this.aimK, 0.85); this.pose(0);
     const origin = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());

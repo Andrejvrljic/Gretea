@@ -24,10 +24,10 @@ const BOOST = { money: [1, 10], speed: [1, 5], car: [1, 3], jump: [1, 6], grav: 
 function cleanBoost(b) {
   const o = {};
   for (const [k, [lo, hi]] of Object.entries(BOOST)) { const v = Number(b?.[k]); o[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 1; }
-  o.god = !!b?.god;
+  o.god = !!b?.god; o.ammo = !!b?.ammo; // invincible, unlimited ammo
   return o;
 }
-const isNormal = (b) => Object.keys(BOOST).every((k) => b[k] === 1) && !b.god;
+const isNormal = (b) => Object.keys(BOOST).every((k) => b[k] === 1) && !b.god && !b.ammo;
 
 export class GameRoom extends DurableObject {
   constructor(ctx, env) {

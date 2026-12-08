@@ -6,7 +6,7 @@ export async function requireAdmin(request, env) {
   if (!env.DB) return { res: error('Datenbank nicht verbunden', 503) };
   const me = await authPlayer(request, env);
   if (!me) return { res: error('nicht angemeldet', 401) };
-  if (!isAdmin(me.username)) return { res: error('nur für Admins', 403) };
+  if (!(await isAdmin(env, me))) return { res: error('nur für Admins', 403) };
   return { me };
 }
 

@@ -6,5 +6,5 @@ export async function onRequestGet({ request, env }) {
   const me = await authPlayer(request, env);
   if (!me) return error('nicht angemeldet', 401);
   const ban = banMessage(me); if (ban) return error(ban, 403);
-  return json({ user: { id: me.id, username: me.username || me.name, charKey: me.charKey, admin: isAdmin(me.username) } });
+  return json({ user: { id: me.id, username: me.username || me.name, charKey: me.charKey, admin: await isAdmin(env, me) } });
 }

@@ -178,7 +178,7 @@ export class HUD {
   setBoosts(b) {
     const t = [];
     if (b.money > 1) t.push('×' + b.money + ' GELD'); if (b.speed > 1) t.push('×' + b.speed + ' TEMPO'); if (b.car > 1) t.push('×' + b.car + ' AUTO');
-    if (b.jump > 1) t.push('×' + b.jump + ' SPRUNG'); if (b.grav < 1) t.push('MOND'); if (b.god) t.push('GOTT');
+    if (b.jump > 1) t.push('×' + b.jump + ' SPRUNG'); if (b.grav < 1) t.push('MOND'); if (b.god) t.push('GOTT'); if (b.ammo) t.push('∞ MUNITION');
     this.$('.boosts').textContent = t.join(' · ');
   }
   radio(name) { const e = this.$('.radio'); e.textContent = name; e.classList.add('show'); clearTimeout(this._rT); this._rT = setTimeout(() => e.classList.remove('show'), 2600); }
@@ -230,7 +230,7 @@ export class HUD {
       const pistol = cb.weapon === 1, nade = cb.weapon === 2;
       this._hide('.weapon', !onFoot);
       this._txt('.weapon .wn', pistol ? 'PISTOLE' : nade ? 'GRANATE' : 'FAUST');
-      this._txt('.weapon .ammo', pistol ? (cb.reloadT > 0 ? 'lädt …' : `${cb.ammo} / ${cb.magazine}`) : nade ? `× ${cb.grenades}` : cb.grenades > 0 ? `💣 ${cb.grenades}` : '');
+      this._txt('.weapon .ammo', cb.infinite && (pistol || nade) ? '∞' : pistol ? (cb.reloadT > 0 ? 'lädt …' : `${cb.ammo} / ${cb.magazine}`) : nade ? `× ${cb.grenades}` : cb.grenades > 0 ? `💣 ${cb.grenades}` : '');
       this._hide('.crosshair', !(onFoot && pistol));
       const ch = this._els['.crosshair'] || (this._els['.crosshair'] = this.$('.crosshair'));
       if (onFoot && pistol) ch.classList.toggle('aim', !!cb.aiming);
@@ -453,13 +453,14 @@ export class Menu {
     const grid = (...x) => `<div class="adm-grid">${x.join('')}</div>`;
     const H = (t) => `<h3 class="adm-h">${t}</h3>`;
     const opts = (sel) => `<option value="*" ${sel === '*' ? 'selected' : ''}>★ ALLE Spieler</option>` + remotes.map((r) => `<option value="${esc(r.id)}" ${sel === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
-    const NB = { money: 1, speed: 1, car: 1, jump: 1, grav: 1, god: false };
+    const NB = { money: 1, speed: 1, car: 1, jump: 1, grav: 1, god: false, ammo: false };
     const boostUI = (target, cur) => {
       cur = { ...NB, ...(cur || {}) };
       const row = (k, label, vals, fmt = (v) => '×' + String(v).replace('.', ',')) => `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">${label}</span>${vals.map((v) => b(`data-bk="${k}" data-bv="${v}" data-bt="${esc(target)}"`, fmt(v), cur[k] === v)).join('')}</div>`;
       return row('money', 'Geld', [1, 2, 5, 10]) + row('speed', 'Lauftempo', [1, 2, 3, 5]) + row('car', 'Auto-Tempo', [1, 1.5, 2, 3])
         + row('jump', 'Sprung', [1, 2, 4, 6]) + row('grav', 'Schwerkraft', [1, 0.3], (v) => (v === 1 ? 'Normal' : 'Mond'))
-        + `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">Unverwundbar</span>${b(`data-bk="god" data-bv="0" data-bt="${esc(target)}"`, 'Aus', !cur.god)}${b(`data-bk="god" data-bv="1" data-bt="${esc(target)}"`, 'An', cur.god)}${b(`data-breset="${esc(target)}"`, 'Alles normal', false)}</div>`;
+        + `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">Unverwundbar</span>${b(`data-bk="god" data-bv="0" data-bt="${esc(target)}"`, 'Aus', !cur.god)}${b(`data-bk="god" data-bv="1" data-bt="${esc(target)}"`, 'An', cur.god)}</div>`
+        + `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">Unendlich Munition</span>${b(`data-bk="ammo" data-bv="0" data-bt="${esc(target)}"`, 'Aus', !cur.ammo)}${b(`data-bk="ammo" data-bv="1" data-bt="${esc(target)}"`, 'An', cur.ammo)}${b(`data-breset="${esc(target)}"`, 'Alles normal', false)}</div>`;
     };
     const tabs = `<div class="adm-tabs">${[['players', 'Spieler'], ['server', 'Server'], ['bans', 'Banns'], ['me', 'Ich']].map(([k, l]) => b(`data-atab="${k}"`, l, k === tab)).join('')}</div>`;
     let body = '';
@@ -538,7 +539,7 @@ export class Menu {
     });
     on('[data-ev]', (el) => send('event', { e: el.dataset.ev, amount: +(el.dataset.evamt || 0) }));
     on('[data-bk]', (el) => {
-      const k = el.dataset.bk, v = k === 'god' ? el.dataset.bv === '1' : +el.dataset.bv, t = el.dataset.bt;
+      const k = el.dataset.bk, v = k === 'god' || k === 'ammo' ? el.dataset.bv === '1' : +el.dataset.bv, t = el.dataset.bt;
       send('boost', { id: t === 'me' ? undefined : t, b: { [k]: v } }); rerender(online ? 450 : 50);
     });
     on('[data-breset]', (el) => { const t = el.dataset.breset; send('boost', { id: t === 'me' ? undefined : t, reset: true }); rerender(online ? 450 : 50); });

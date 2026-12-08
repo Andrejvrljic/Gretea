@@ -3,7 +3,7 @@ import { GROUP, groups } from '../physics/Physics.js';
 import { makeCanvas, canvasTexture } from '../core/utils.js';
 
 /** Normal values of the admin multipliers (money, walking speed, car speed, jump height, gravity, invincible). */
-export const NO_BOOST = Object.freeze({ money: 1, speed: 1, car: 1, jump: 1, grav: 1, god: false });
+export const NO_BOOST = Object.freeze({ money: 1, speed: 1, car: 1, jump: 1, grav: 1, god: false, ammo: false });
 const DOWN = { x: 0, y: -1, z: 0 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -37,9 +37,10 @@ export class AdminFx {
     const a = this.all || NO_BOOST, m = this.me || NO_BOOST;
     this.boost = {
       money: Math.min(100, a.money * m.money), speed: Math.min(6, a.speed * m.speed), car: Math.min(4, a.car * m.car),
-      jump: Math.min(12, a.jump * m.jump), grav: Math.min(a.grav, m.grav), god: !!(a.god || m.god),
+      jump: Math.min(12, a.jump * m.jump), grav: Math.min(a.grav, m.grav), god: !!(a.god || m.god), ammo: !!(a.ammo || m.ammo),
     };
     this.game.hud?.setBoosts?.(this.boost);
+    if (this.boost.ammo) this.game.grenades?.prepare?.(); // grenades without having bought any: warm up their shaders
   }
   reset() { this.all = this.me = null; this.setBoost('me', null); this.setFrozen(false); }
 

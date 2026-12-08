@@ -23,5 +23,5 @@ export async function onRequestPost({ request, env }) {
     throw e;
   }
   const token = await createSession(env, id);
-  return json({ token, user: { id, username, charKey, admin: isAdmin(username) } }, 201);
+  return json({ token, user: { id, username, charKey, admin: await isAdmin(env, { id, username }) } }, 201);
 }

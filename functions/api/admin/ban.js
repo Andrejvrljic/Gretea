@@ -13,7 +13,7 @@ export async function onRequestPost({ request, env }) {
   const p = b.id ? await env.DB.prepare('SELECT id, username FROM players WHERE id = ?').bind(String(b.id)).first()
     : await env.DB.prepare('SELECT id, username FROM players WHERE username = ? COLLATE NOCASE').bind(String(b.username || '').trim()).first();
   if (!p) return error('Spieler nicht gefunden', 404);
-  if (isAdmin(p.username)) return error('Admins können nicht gebannt werden', 400);
+  if (await isAdmin(env, p)) return error('Admins können nicht gebannt werden', 400);
   const until = minutes ? Date.now() + minutes * 60000 : BAN_FOREVER;
   await env.DB.prepare('UPDATE players SET banned_until = ?, ban_reason = ?, banned_by = ? WHERE id = ?').bind(until, reason || null, me.username, p.id).run();
   await env.DB.prepare('DELETE FROM sessions WHERE player_id = ?').bind(p.id).run(); // logged out on every device

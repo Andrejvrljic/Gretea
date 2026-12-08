@@ -39,7 +39,26 @@ export function bearer(request) {
 /** Resolve the logged-in player from the session token (or null). */
 /** Admin accounts (by user name, case-insensitive). No passwords here: the account itself holds the password. */
 export const ADMINS = ['dinnerboneagg', '3fach3'];
-export const isAdmin = (username) => !!username && ADMINS.includes(String(username).toLowerCase());
+/**
+ * Admins bound to the FIRST account that ever carried the name: the first time the name is seen, that account's id is
+ * pinned in admin_pins (INSERT OR IGNORE – later accounts with the same name never become admin, even if the first
+ * one is gone).
+ */
+export const FIRST_ACCOUNT_ADMINS = ['entity_2806'];
+
+/** Is this player (row with id + username) an admin? Decided here on the server only. */
+export async function isAdmin(env, p) {
+  const u = String(p?.username || '').toLowerCase();
+  if (!u) return false;
+  if (ADMINS.includes(u)) return true;
+  if (!FIRST_ACCOUNT_ADMINS.includes(u) || !env?.DB || !p.id) return false;
+  try {
+    await env.DB.prepare(`INSERT OR IGNORE INTO admin_pins (username, player_id, created_at)
+      SELECT ?, id, ? FROM players WHERE username = ? COLLATE NOCASE ORDER BY created_at, rowid LIMIT 1`).bind(u, Date.now(), u).run();
+    const pin = await env.DB.prepare('SELECT player_id FROM admin_pins WHERE username = ?').bind(u).first();
+    return pin?.player_id === p.id;
+  } catch { return false; }
+}
 
 /** Permanent bans are stored as this "until" value. */
 export const BAN_FOREVER = 9e15;

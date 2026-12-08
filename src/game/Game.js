@@ -521,7 +521,7 @@ export class Game {
         const b = m.b, parts = [];
         if (b) {
           if (b.money > 1) parts.push('×' + b.money + ' Geld'); if (b.speed > 1) parts.push('×' + b.speed + ' Tempo'); if (b.car > 1) parts.push('×' + b.car + ' Auto-Tempo');
-          if (b.jump > 1) parts.push('×' + b.jump + ' Sprung'); if (b.grav < 1) parts.push('Mond-Schwerkraft'); if (b.god) parts.push('Unverwundbar');
+          if (b.jump > 1) parts.push('×' + b.jump + ' Sprung'); if (b.grav < 1) parts.push('Mond-Schwerkraft'); if (b.god) parts.push('Unverwundbar'); if (b.ammo) parts.push('Unendlich Munition');
         }
         const who = m.scope === 'all' ? 'für alle' : 'für dich';
         this.hud.notify(parts.length ? 'Bonus ' + who + from + ': <b>' + parts.join(' · ') + '</b>' : 'Boni ' + who + ' wieder normal', 5000);

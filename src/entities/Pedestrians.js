@@ -153,7 +153,7 @@ export class Pedestrians {
       }
       this._move(ped, dt, lights, night);
       // render
-      ped.char.root.position.set(ped.x, ped.y, ped.z);
+      ped.char.root.position.set(ped.x, ped.y + (game.grenades?.groundOffset(ped.x, ped.z) || 0), ped.z); // walks through craters
       ped.char.root.rotation.y = ped.heading;
       // beyond ~110 m a pedestrian is only a few pixels inside the haze: skip drawing it
       const camD2 = (ped.x - cam.x) ** 2 + (ped.z - cam.z) ** 2;

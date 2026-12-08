@@ -226,7 +226,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
       g.setIndex(list);
       const box = new THREE.Box3(); for (const i of list) box.expandByPoint(v.fromBufferAttribute(pos, i));
       g.boundingBox = box; g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-      const m = new THREE.Mesh(g, tMat); m.receiveShadow = true; m.castShadow = true; group.add(m);
+      const m = new THREE.Mesh(g, tMat); m.receiveShadow = true; m.castShadow = true; m.renderOrder = 2; group.add(m); // after crater hole caps
     }
   }
   {
@@ -239,7 +239,7 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     }
     geo.setIndex(keep);
   }
-  physics?.addStaticTrimesh(new Float32Array(pos.array), new Uint32Array(geo.index.array));
+  physics?.addStaticTrimesh(new Float32Array(pos.array), new Uint32Array(geo.index.array), { terrain: true });
 
   // ---- road through the hills (asphalt strip following the road profile) with edge lines
   const roadMat = engine.prepMaterial(new THREE.MeshStandardMaterial({ map: clone(asphalt.map, 1), normalMap: clone(asphalt.normalMap, 1), roughness: 0.9 }));
@@ -273,10 +273,10 @@ export async function buildNorthHills(engine, physics, assets, settings, city = 
     g.setAttribute('uv', new THREE.BufferAttribute(u, 2)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); return m;
   };
-  mk(roadGeo, roadMat, 8); mk(lineGeo, lineMat, 1);
+  mk(roadGeo, roadMat, 8).renderOrder = 2; mk(lineGeo, lineMat, 1).renderOrder = 3; // after crater hole caps
   // the cars drive on the road strip itself (2.5 m segments of the exact road profile), not on the coarser
   // 8 m terrain grid underneath, so crests and dips are smooth at any speed
-  if (physics) { const idx = new Uint32Array(roadGeo.length / 3); for (let i = 0; i < idx.length; i++) idx[i] = i; physics.addStaticTrimesh(new Float32Array(roadGeo), idx); }
+  if (physics) { const idx = new Uint32Array(roadGeo.length / 3); for (let i = 0; i < idx.length; i++) idx[i] = i; physics.addStaticTrimesh(new Float32Array(roadGeo), idx, { terrain: true }); }
 
   for (const b of BRIDGES) buildBridge(group, engine, physics, { concrete, asphalt, metal }, b);
 

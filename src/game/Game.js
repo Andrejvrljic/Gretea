@@ -939,7 +939,7 @@ export class Game {
         this.player.physicsStep(fdt, this.freezeControls || this.dialogue.open ? { moveAxis: () => ({ x: 0, y: 0 }), action: () => false } : input, this.cameraRig.facingYaw);
       });
       const camP = this.engine.camera.position;
-      for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); if (v.position.y < SEA_LEVEL - 0.7 || v.sunk) this._sinkVehicle(v); }
+      for (const v of vehicles) { v.sync(); v.update(dt, this.sky.nightFactor); v.lod(camP); if ((v.position.y < SEA_LEVEL - 0.7 && !this.grenades.inCrater(v.position.x, v.position.z)) || v.sunk) this._sinkVehicle(v); }
       this.vehicles.updateFarWheels(vehicles);
       this._streamParked(dt);
       this._effects(dt, vehicles);
@@ -977,7 +977,7 @@ export class Game {
     }
     this.sky.update(dt, e.camera); e.applySky(this.sky);
     // under water: dense blue-green haze
-    if (e.camera.position.y < SEA_LEVEL - 0.08) { e.scene.fog.color.setRGB(0.03, 0.17, 0.2); e.scene.fog.density = 0.075; }
+    if (e.camera.position.y < SEA_LEVEL - 0.08 && !this.grenades.inCrater(e.camera.position.x, e.camera.position.z)) { e.scene.fog.color.setRGB(0.03, 0.17, 0.2); e.scene.fog.density = 0.075; }
     this.city.update(dt, this.sky, e.camera);
     this._wetness(dt);
     e.finish.uniforms.speedBlur.value = this.player.vehicle ? clamp((this.player.vehicle.speed - 25) / 40, 0, 1) * 0.9 : 0;

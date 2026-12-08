@@ -155,6 +155,7 @@ export function buildGround(layout, mats, engine) {
 
   const mk = (builder, mat, opts = {}) => {
     const m = new THREE.Mesh(builder.build(), mat); m.receiveShadow = true; m.castShadow = !!opts.cast; m.matrixAutoUpdate = false; m.updateMatrix();
+    m.renderOrder = 2; // ground is drawn after the 3D craters' hole caps (Grenades.js)
     group.add(m); return m;
   };
   // userData.surface: which crater texture a grenade leaves on it
@@ -167,6 +168,6 @@ export function buildGround(layout, mats, engine) {
   mk(wall, mats.concrete).userData.surface = 'rubble';
   if (!lotParking.empty) mk(lotParking, mats.asphalt).userData.surface = 'rubble';
   const markMat = engine.prepMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: wornTexture(), roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  const markMesh = mk(marks, markMat); markMesh.renderOrder = 1;
+  const markMesh = mk(marks, markMat); markMesh.renderOrder = 3;
   return { group, colliders };
 }

@@ -105,7 +105,7 @@ export class Player {
     this.body.setNextKinematicTranslation(nt);
     this.speed = Math.hypot(m.x, m.z) / dt;
     // water check
-    this.swimming = nt.y - 0.95 < SEA_LEVEL - 1.15;
+    this.swimming = nt.y - 0.95 < SEA_LEVEL - 1.15 && !this.game.grenades?.inCrater(nt.x, nt.z); // a deep crater is not the sea
     if (!this.swimming) this.dive = 0;
     else this.dive = Math.min(this.dive || 0, Math.max(0, SEA_LEVEL - 0.3 - nt.y + 0.05)); // not deeper than the sea floor allows
   }

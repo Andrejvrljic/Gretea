@@ -28,7 +28,7 @@ export class City {
     this.groundGroup = ground.group; // grenades read the surface type of these meshes
     this.group.add(ground.group);
     for (const c of ground.colliders) {
-      if (c.type === 'trimesh') physics?.addStaticTrimesh(c.vertices, c.indices);
+      if (c.type === 'trimesh') physics?.addStaticTrimesh(c.vertices, c.indices, { terrain: c.tag === 'sand' });
       else physics?.addStaticBox(c.x, c.y, c.z, c.hx, c.hy, c.hz);
     }
 

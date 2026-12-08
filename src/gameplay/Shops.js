@@ -5,6 +5,7 @@ import { instanceModel } from '../world/Vegetation.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_GRENADES } from './Grenades.js';
 import { GUNS, WEAPON_ORDER } from './Weapons.js';
+import { INGREDIENTS, RECIPES } from './Cooking.js';
 
 /*
  * Shops, businesses and homes.
@@ -42,6 +43,8 @@ export const ITEMS = {
   wash: { name: 'Waschen & Reparieren', desc: 'Repariert das Auto, in dem du sitzt, komplett', price: 120, repair: true },
   room: { name: 'Zimmer für eine Nacht', desc: 'Schlafen bis 8 Uhr morgens, volle Gesundheit, Spiel wird gespeichert', price: 150, sleep: true },
   vip: { name: 'VIP-Eintritt', desc: 'Volle Gesundheit und 3 Minuten Energie – die Nacht ist jung', price: 80, heal: 100, energy: 180 },
+  // ingredients for cooking at home (gameplay/Cooking.js), kept in the pantry
+  ...Object.fromEntries(Object.entries(INGREDIENTS).map(([id, d]) => ['ing_' + id, { name: d.name, desc: d.unit, price: d.price, ingredient: id }])),
 };
 
 /** Clothing (colours of top, trousers, shoes, hat). */
@@ -61,7 +64,7 @@ export const OUTFITS = [
  */
 export const SHOPS = [
   { id: 'beachbar', name: 'Sunset Shack', kind: 'Beach Bar', color: '#ffb347', items: ['cocktail', 'smoothie', 'tacos', 'energy'], biz: { price: 18000, income: 300 }, beach: true },
-  { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['water', 'coffee', 'sandwich', 'energy', 'medkit'], biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
+  { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['water', 'coffee', 'sandwich', 'energy', 'medkit'], ingredients: true, biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
   { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['w_shotgun', 'w_rifle', 'w_sniper', 'w_rocket', 'w_minigun', 'grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
   { id: 'threads', name: 'Neon Threads', kind: 'Modegeschäft', color: '#ff3d8b', outfits: true, biz: { price: 30000, income: 460 }, district: 'downtown', near: [60, -300] },
   { id: 'customs', name: 'Coast Customs', kind: 'Tuning-Werkstatt', color: '#3de0ff', items: ['eng1', 'eng2', 'eng3', 'brakes', 'tyres', 'plating'], biz: { price: 60000, income: 900 }, district: 'industrial', near: [-470, -430], drive: true },
@@ -101,7 +104,7 @@ export class Shops {
   // ---------------------------------------------------------------------------- state
   get st() {
     const s = this.game.state;
-    s.biz ??= {}; s.homes ??= []; s.upgrades ??= {}; s.tuning ??= {}; s.outfits ??= ['default']; s.outfit ??= 'default';
+    s.biz ??= {}; s.homes ??= []; s.upgrades ??= {}; s.tuning ??= {}; s.outfits ??= ['default']; s.outfit ??= 'default'; s.pantry ??= {};
     return s;
   }
   /** Multipliers for the car the player drives. */
@@ -350,6 +353,15 @@ export class Shops {
       }).join('');
       if (def.drive) body += '<p class="shop-note">Tuning gilt für jedes Auto, das du fährst.</p>';
     }
+    if (def.ingredients && g.houses) {
+      const C = g.houses.cooking, max = C.maxEach;
+      body += '<h3>Zutaten zum Kochen</h3><p class="shop-note">Kommen in deinen Vorrat. Gekocht wird zu Hause am Herd: in deinem Haus zur Küche gehen und <kbd>E</kbd> drücken.</p>' + Object.keys(INGREDIENTS).map((id) => {
+        const it = ITEMS['ing_' + id], n = C.have(id), full = n >= max, k = Math.min(5, max - n);
+        const used = RECIPES.filter((r) => r.needs[id]).map((r) => r.name);
+        const pack = !full && k > 1 ? `<button class="btn ${money >= it.price * k ? '' : 'ghost'}" data-buy="ing_${id}" data-n="${k}">${k}× ${$(it.price * k)}</button>` : '';
+        return `<div class="row shop-row"><label><b>${it.name} <span class="shop-count">${n} / ${max}</span></b><br><small>${it.desc} · für ${used.slice(0, 3).join(', ')}${used.length > 3 ? ' …' : ''}</small></label>${pack}<button class="btn ${full || money < it.price ? 'ghost' : ''}" data-buy="ing_${id}" ${full ? 'disabled' : ''}>${full ? 'Voll' : $(it.price)}</button></div>`;
+      }).join('');
+    }
     if (def.outfits) {
       const ok = this._canDress();
       body += '<h3>Kleidung</h3>' + (ok ? '' : '<p class="shop-note">Deine Figur trägt ein festes Outfit. Wähle im Hauptmenü unter „Figur“ einen Mann-Charakter, um Kleidung zu wechseln.</p>') + OUTFITS.map((o) => {
@@ -390,6 +402,13 @@ export class Shops {
     }
     const it = ITEMS[id]; if (!it) return;
     if (it.gun && g.combat.owned.has(it.gun)) { g.combat.setWeapon(it.gun); return this._refresh(); } // already owned: take it
+    if (it.ingredient) { // into the pantry, one or a pack of up to 5
+      const C = g.houses.cooking, k = Math.min(+btn.dataset.n || 1, C.maxEach - C.have(it.ingredient));
+      if (k <= 0) return this._deny(btn, `Vorrat voll (${C.maxEach})`);
+      if (!this._pay(it.price * k, btn)) return;
+      C.add(it.ingredient, k); g.save(false);
+      return this._refresh();
+    }
     if (it.heal && !it.energy && p.health >= 100) return this._deny(btn, 'Schon gesund');
     if (it.armor && p.armor >= 100) return this._deny(btn, 'Weste ist voll');
     if (it.grenade && g.combat.grenades >= MAX_GRENADES) return this._deny(btn, `Tasche voll (${MAX_GRENADES})`);

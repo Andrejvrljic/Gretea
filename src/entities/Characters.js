@@ -15,6 +15,25 @@ export const CHARACTER_DEFS = {
 
 const CLIPS = ['idle', 'walk', 'run', 'agree', 'headShake', 'sad_pose', 'sneak_pose'];
 
+/** Still poses: direction of each limb bone in body space (+z forward, +x = the figure's left, +y up). */
+const POSES = {
+  // in a car: hands on the wheel
+  drive: {
+    LeftUpLeg: [0.12, -0.05, 1], RightUpLeg: [-0.12, -0.05, 1], LeftLeg: [0.02, -1, 0.35], RightLeg: [-0.02, -1, 0.35],
+    LeftArm: [0.25, -0.55, 0.8], RightArm: [-0.25, -0.55, 0.8], LeftForeArm: [-0.25, 0.15, 1], RightForeArm: [0.25, 0.15, 1],
+  },
+  // on a chair / sofa: thighs level, shins down, hands resting on the thighs
+  sit: {
+    LeftUpLeg: [0.13, -0.08, 1], RightUpLeg: [-0.13, -0.08, 1], LeftLeg: [0.04, -1, 0.1], RightLeg: [-0.04, -1, 0.1],
+    LeftArm: [0.24, -0.86, 0.32], RightArm: [-0.24, -0.86, 0.32], LeftForeArm: [0.02, -0.4, 1], RightForeArm: [-0.02, -0.4, 1],
+  },
+  // stretched out (the figure is laid on its back by turning the root): legs straight, arms along the body
+  lie: {
+    LeftUpLeg: [0.07, -1, 0.02], RightUpLeg: [-0.07, -1, 0.02], LeftLeg: [0.03, -1, -0.03], RightLeg: [-0.03, -1, -0.03],
+    LeftArm: [0.2, -1, -0.06], RightArm: [-0.2, -1, -0.06], LeftForeArm: [0.06, -1, 0.22], RightForeArm: [-0.06, -1, 0.22],
+  },
+};
+
 const boneKey = (name) => name.replace(/^mixamorig[:_]?/i, '').replace(/^mixamorig/i, '');
 
 function collectBones(root) {
@@ -83,7 +102,9 @@ export class CharacterLibrary {
         const src = this.src.clips.find((c) => c.name === name);
         if (src) clips[name] = this._retarget(src, scene, bones, rest, h);
       }
-      clips.drive = this._sittingClip(scene, bones, rest);
+      clips.drive = this._poseClip('drive', POSES.drive, scene, bones, rest);
+      clips.sit = this._poseClip('sit', POSES.sit, scene, bones, rest);
+      clips.lie = this._poseClip('lie', POSES.lie, scene, bones, rest);
       this.models[key] = { def, scene, bones, rest, height: h, minY: 0, clips };
     }));
   }
@@ -147,12 +168,8 @@ export class CharacterLibrary {
     return new THREE.AnimationClip(clip.name, clip.duration, out);
   }
 
-  /** Procedural seated pose (for driving): bones are rotated so they point in target world directions. */
-  _sittingClip(tScene, tBones, tRest) {
-    const target = {
-      LeftUpLeg: [0.12, -0.05, 1], RightUpLeg: [-0.12, -0.05, 1], LeftLeg: [0.02, -1, 0.35], RightLeg: [-0.02, -1, 0.35],
-      LeftArm: [0.25, -0.55, 0.8], RightArm: [-0.25, -0.55, 0.8], LeftForeArm: [-0.25, 0.15, 1], RightForeArm: [0.25, 0.15, 1],
-    };
+  /** Procedural still pose: bones are rotated so they point in target directions (body space: +z forward, +x left). */
+  _poseClip(name, target, tScene, tBones, tRest) {
     const sp = this.src.rest.p;
     const childOf = { LeftUpLeg: 'LeftLeg', RightUpLeg: 'RightLeg', LeftLeg: 'LeftFoot', RightLeg: 'RightFoot', LeftArm: 'LeftForeArm', RightArm: 'RightForeArm', LeftForeArm: 'LeftHand', RightForeArm: 'RightHand' };
     const tracks = [];
@@ -174,7 +191,7 @@ export class CharacterLibrary {
       const lq = pq.clone().invert().multiply(wq);
       tracks.push(new THREE.QuaternionKeyframeTrack(tb.name + '.quaternion', [0], [lq.x, lq.y, lq.z, lq.w]));
     }
-    return new THREE.AnimationClip('drive', 1, tracks);
+    return new THREE.AnimationClip(name, 1, tracks);
   }
 
   /** Create an animated instance with optional random appearance. */

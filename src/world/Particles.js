@@ -26,10 +26,10 @@ export class Smoke {
     this.cursor = 0;
   }
 
-  emit(x, y, z, vx, vy, vz, life, size, shade = 0.85) {
+  emit(x, y, z, vx, vy, vz, life, size, shade = 0.85, grow = 2.2) {
     const i = this.cursor; this.cursor = (this.cursor + 1) % this.max; this.n = Math.min(this.max, this.n + 1);
     this.pos.set([x, y, z], i * 3); this.vel.set([vx, vy, vz], i * 3);
-    this.life[i] = life; this.age[i] = 0; this.data.set([size, 0, shade, 0], i * 4);
+    this.life[i] = life; this.age[i] = 0; this.data.set([size, 0, shade, grow], i * 4); // w: growth per second (m)
   }
 
   update(dt, lightColor) {
@@ -39,7 +39,7 @@ export class Smoke {
       const t = this.age[i] / this.life[i];
       this.vel[i * 3 + 1] += 0.6 * dt; // buoyancy
       for (let k = 0; k < 3; k++) { this.pos[i * 3 + k] += this.vel[i * 3 + k] * dt; this.vel[i * 3 + k] *= 1 - 1.2 * dt; }
-      this.data[i * 4] += dt * 2.2; // grow
+      this.data[i * 4] += dt * this.data[i * 4 + 3]; // grow
       this.data[i * 4 + 1] = Math.sin(Math.min(1, t * 4) * Math.PI / 2) * (1 - t) * 0.55;
     }
     this.points.geometry.attributes.position.needsUpdate = true;

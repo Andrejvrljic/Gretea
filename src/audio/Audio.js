@@ -131,12 +131,13 @@ export class Audio {
   play(name, opts = {}) {
     if (!this.ready) return;
     const ctx = this.ctx, t = ctx.currentTime;
-    const env = (g, a, peak, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
+    const env = (g, a, peak, d, t0 = t) => { g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(peak, t0 + a); g.gain.exponentialRampToValueAtTime(0.0001, t0 + a + d); };
     const noiseHit = (freq, q, peak, dur, type = 'bandpass') => {
+      const t0 = ctx.currentTime; // also right for hits played later from a setTimeout
       const s = ctx.createBufferSource(); s.buffer = this.noise; s.playbackRate.value = 0.8 + Math.random() * 0.4;
       const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-      const g = ctx.createGain(); s.connect(f); f.connect(g); g.connect(this.sfx); env(g, 0.004, peak, dur);
-      s.start(t, Math.random()); s.stop(t + dur + 0.1);
+      const g = ctx.createGain(); s.connect(f); f.connect(g); g.connect(this.sfx); env(g, 0.004, peak, dur, t0);
+      s.start(t0, Math.random()); s.stop(t0 + dur + 0.1);
     };
     switch (name) {
       case 'step': noiseHit(900 + Math.random() * 500, 1.2, 0.05 + Math.min(0.05, (opts.speed || 1) * 0.008), 0.09); break;
@@ -150,6 +151,10 @@ export class Audio {
         break;
       }
       case 'thud': noiseHit(90, 1, 0.5, 0.25, 'lowpass'); break;
+      case 'sit': noiseHit(140, 1, 0.22, 0.22, 'lowpass'); noiseHit(700, 0.7, 0.03, 0.18); break; // cushion
+      case 'sizzle': for (let i = 0; i < 5; i++) setTimeout(() => noiseHit(4200 + Math.random() * 2500, 0.9, 0.025 + Math.random() * 0.02, 0.09 + Math.random() * 0.1), i * 110); break; // frying pan
+      case 'simmer': for (let i = 0; i < 4; i++) setTimeout(() => noiseHit(320 + Math.random() * 260, 4, 0.05, 0.06, 'lowpass'), i * 260 + Math.random() * 120); break; // bubbling pot
+      case 'chop': for (let i = 0; i < 3; i++) setTimeout(() => { noiseHit(1500, 2, 0.08, 0.03); noiseHit(260, 2, 0.08, 0.04, 'lowpass'); }, i * 170); break; // knife on the board
       case 'explosion': { // grenade: sharp crack, deep boom, long rumble + falling debris; sound arrives later from far away
         const v = clamp(opts.vol ?? 1, 0, 1); if (v < 0.02) break;
         const t0 = t + Math.min(1.2, (opts.far || 0) / 343);

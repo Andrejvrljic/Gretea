@@ -70,7 +70,7 @@ export class CameraRig {
     const inv = this.settings.get('invertY') ? -1 : 1;
     if (Math.abs(dx) + Math.abs(dy) > 0.5) this.idleLook = 0; else this.idleLook += dt;
     this.yaw -= dx * sens;
-    const fpNow = this.firstPerson && !player.vehicle && !player.swimming && !player.dead && !player.ragdoll && !player.flying;
+    const fpNow = this.firstPerson && !player.vehicle && !player.seat?.lie && !player.swimming && !player.dead && !player.ragdoll && !player.flying;
     this.pitch = fpNow ? clamp(this.pitch + dy * sens * inv, -1.25, 1.25) : clamp(this.pitch + dy * sens * inv, -0.55, 1.2);
     if (input.mouse.wheel && !player.vehicle) {
       // scroll all the way in: ego view; scroll out of it: back over the shoulder

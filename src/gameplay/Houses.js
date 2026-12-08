@@ -1,5 +1,7 @@
+import * as THREE from 'three';
 import { DISTRICT_NAMES } from '../world/CityLayout.js';
 import { HouseInteriors, planHouse } from '../world/HouseInteriors.js';
+import { Cooking } from './Cooking.js';
 
 /*
  * Houses: every building in Port Solana can be bought (family houses, Midtown flats, art-deco flats on Ocean Drive,
@@ -9,6 +11,8 @@ import { HouseInteriors, planHouse } from '../world/HouseInteriors.js';
  *    server enforces the limit of 10. In single player the houses are part of the save game.
  *  - Your houses are safe places: going inside clears the police search, you can sleep there and you wake up at the
  *    nearest one after "Wasted".
+ *  - Inside, E at a sofa, armchair, chair or stool sits you down, at a bed you lie down (in your own bed E again
+ *    sleeps); moving or E gets you up. At the kitchen stove of your own house you cook (gameplay/Cooking.js).
  * The interiors are built by world/HouseInteriors.js, inside the real building.
  */
 
@@ -17,6 +21,7 @@ const SELL_BACK = 0.6; // share of the price you get back when selling
 const $ = (n) => '$' + Math.round(n).toLocaleString('de-DE');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const CELL = 40;
+const SEAT_NAME = { sofa: 'Sofa', arm: 'Sessel', chair: 'Stuhl', stool: 'Hocker', bed: 'Bett' };
 
 export class Houses {
   constructor(game) {
@@ -27,6 +32,8 @@ export class Houses {
     this.busy = false;
     this._plans = new Map();
     this._syncT = 0;
+    this.cooking = new Cooking(game);
+    this._rc = new THREE.Raycaster();
   }
 
   get lots() { return this.game.city.lots || []; }
@@ -143,6 +150,7 @@ export class Houses {
   update(dt) {
     const g = this.game;
     if (this.shared && g.mode === 'playing' && (this._syncT -= dt) <= 0) { this._syncT = 90; this.sync(); }
+    this.cooking.update(dt);
     const I = this.inside; if (!I) return;
     // fell out / teleported away (admin goto, respawn …): close the flat
     const p = g.player.position, b = I.bounds;
@@ -161,13 +169,21 @@ export class Houses {
     const g = this.game, p = g.player;
     if (p.dead || p.ragdoll || p.vehicle || g.plane || this.busy) return null;
     if (this.inside) {
+      if (p.seat) return p.seat.lie && !this.inside.visit && !p.seat.slept ? { sleep: true } : { up: true };
+      if (this.cooking.busy) return { cooking: true };
       const e = this.inside.exit, d = Math.hypot(p.position.x - e.x, p.position.z - e.z);
-      return d < 1.4 && Math.abs(p.position.y - e.y) < 1.5 ? { exit: true } : { menu: true };
+      if (d < 1.4 && Math.abs(p.position.y - e.y) < 1.5) return { exit: true };
+      return this._furniture(p.position) || { menu: true };
     }
     const lot = this._wallLot(p.position);
     return lot ? { lot } : null;
   }
   hint(t) {
+    if (t.up) return `<kbd>E</kbd> Aufstehen`;
+    if (t.sleep) return '<kbd>E</kbd> Schlafen bis 8 Uhr · Bewegen: Aufstehen';
+    if (t.cooking) return this.cooking.hint();
+    if (t.seat) return `<kbd>E</kbd> ${t.seat.kind === 'bed' ? 'Hinlegen' : 'Hinsetzen'} · <b>${SEAT_NAME[t.seat.kind]}</b>`;
+    if (t.stove) return this.inside.visit ? '<b>Herd</b> <small style="opacity:.75">· kochen kannst du in deinem eigenen Haus</small>' : `<kbd>E</kbd> Kochen <small style="opacity:.75">· Vorrat: ${this.cooking.pantryText()}</small>`;
     if (t.exit) return `<kbd>E</kbd> ${this.inside.plan.door?.kind === 'flat' ? 'Ins Treppenhaus' : this.inside.plan.core ? 'Aufzug nach unten' : 'Haus verlassen'}`;
     if (t.menu) return this.inside.visit ? '<kbd>E</kbd> Besichtigung · Kaufen / Verlassen' : '<kbd>E</kbd> Haus-Menü';
     const l = t.lot;
@@ -177,12 +193,74 @@ export class Houses {
     return `<kbd>E</kbd> <b>${esc(this.name(l))}</b> · ${$(this.price(l))} <small style="opacity:.75">ansehen / kaufen</small>`;
   }
   use(t) {
+    const g = this.game;
+    if (t.up) { g.player.standUp(); return; }
+    if (t.sleep) { g.player.seat.slept = true; g.shops.sleep(); return; }
+    if (t.cooking) return;
+    if (t.seat) { this.sit(t.seat); return; }
+    if (t.stove) { if (this.inside.visit) g.hud.notify('Kochen kannst du nur in deinem eigenen Haus – kauf es über das Haus-Menü (<kbd>E</kbd> im Raum).'); else this.cooking.open(t.stove); return; }
     if (t.exit) { this.leave(true); return; }
     if (t.menu) { this.open({ inside: true }); return; }
     const l = t.lot;
     if (this.isMine(l.id)) { this.enter(l, false); return; }
     if (this.ownerName(l.id)) { this.game.hud.notify(`<b>${esc(this.name(l))}</b> gehört <b>${esc(this.ownerName(l.id))}</b>.`); return; }
     this.open({ lot: l });
+  }
+
+  // ------------------------------------------------------------------ furniture: sit, lie, cook
+  /** Seat, bed or stove right next to the player (inside), or null. */
+  _furniture(pos) {
+    const I = this.inside; let best = null, bd = 0.75;
+    for (const s of I.seats || []) {
+      if (Math.abs(pos.y - s.y) > 1.1) continue;
+      const dx = pos.x - s.x, dz = pos.z - s.z, c = Math.cos(s.ry), sn = Math.sin(s.ry);
+      const a = dx * sn + dz * c, b = dx * c - dz * sn; // along the facing / along the width
+      const d = Math.hypot(Math.max(Math.abs(a) - s.d / 2, 0), Math.max(Math.abs(b) - s.w / 2, 0));
+      if (d < bd) { bd = d; best = { seat: s }; }
+    }
+    for (const s of I.stoves || []) {
+      if (Math.abs(pos.y - s.y) > 1.1) continue;
+      const d = Math.hypot(pos.x - s.x, pos.z - s.z) - 0.55;
+      if (d < bd) { bd = d; best = { stove: s }; }
+    }
+    return best;
+  }
+  /** Height of the seat (or mattress) above the floor under x, z: first surface of the model from above. */
+  _surface(s, x, z) {
+    if (s.top) return s.top;
+    const lim = { bed: 0.95, chair: 0.8, arm: 0.68, sofa: 0.68, stool: s.h + 0.05 }[s.kind];
+    s.obj.updateMatrixWorld(true);
+    this._rc.set(new THREE.Vector3(x, s.y + s.h + 0.3, z), new THREE.Vector3(0, -1, 0)); this._rc.far = s.h + 0.3;
+    const hit = this._rc.intersectObject(s.obj, true).find((h) => h.point.y - s.y <= lim && h.point.y - s.y > 0.2);
+    const [lo, hi, def] = { bed: [0.3, 0.8, 0.55], chair: [0.38, 0.62, 0.47], arm: [0.3, 0.55, 0.42], sofa: [0.3, 0.55, 0.43], stool: [0.35, 0.85, Math.min(s.h, 0.75)] }[s.kind];
+    return hit ? Math.min(hi, Math.max(lo, hit.point.y - s.y)) : def;
+  }
+  /** Sit down / lie down on a piece of furniture. */
+  sit(s) {
+    const g = this.game, p = g.player;
+    const f = { x: Math.sin(s.ry), z: Math.cos(s.ry) }, rt = { x: Math.cos(s.ry), z: -Math.sin(s.ry) };
+    const dx = p.position.x - s.x, dz = p.position.z - s.z, along = dx * rt.x + dz * rt.z;
+    // sofas: the cushion nearest to you; wide beds: your side of the bed
+    let u = 0;
+    if (s.kind === 'sofa') { const n = Math.max(1, Math.round(s.w / 0.7)); let bd = Infinity; for (let i = 0; i < n; i++) { const c = (i + 0.5) * s.w / n - s.w / 2; if (Math.abs(c - along) < bd) { bd = Math.abs(c - along); u = c; } } }
+    else if (s.kind === 'bed' && s.w > 1.3) u = Math.sign(along) * Math.min(s.w / 2 - 0.45, s.w * 0.2);
+    const back = { x: p.position.x, y: p.position.y, z: p.position.z, h: p.heading };
+    const H = p.char.height || 1.8, hipH = H * 0.53;
+    let seat;
+    if (s.kind === 'bed') {
+      // on the back, head on the pillow (head end against the wall), feet towards the foot end
+      const L = s.d, cx = s.x + rt.x * u, cz = s.z + rt.z * u;
+      const top = this._surface(s, cx - f.x * L * 0.15, cz - f.z * L * 0.15);
+      const k = Math.min(L / 2 + 0.05, -(L / 2 - 0.3) + H * 0.9); // feet from the centre along the bed
+      seat = { lie: true, yaw: s.ry, root: { x: cx + f.x * k, y: s.y + top + 0.13, z: cz + f.z * k }, cam: { x: cx, y: s.y + top - 0.85, z: cz }, back };
+    } else {
+      const off = s.kind === 'stool' ? 0 : s.kind === 'chair' ? -s.d / 2 + 0.17 : -s.d / 2 + 0.32; // hips a hand's width in front of the backrest
+      const hx = s.x + rt.x * u + f.x * off, hz = s.z + rt.z * u + f.z * off;
+      const top = this._surface(s, hx + f.x * 0.12, hz + f.z * 0.12);
+      seat = { lie: false, yaw: s.ry, root: { x: hx, y: s.y + top - hipH + 0.11, z: hz }, cam: { x: hx, y: s.y + top - 0.8, z: hz }, back };
+    }
+    p.sitOn(seat);
+    g.audio.play('sit');
   }
 
   // ------------------------------------------------------------------ entering / leaving
@@ -211,6 +289,8 @@ export class Houses {
   /** Leaves the flat: back outside (in front of the door / where you came in). */
   leave(teleport = true, quiet = false) {
     const g = this.game, I = this.inside; if (!I) return;
+    if (g.player.seat) g.player.seat = null;
+    this.cooking.cancel();
     this.inside = null;
     if (teleport) {
       const out = I.plan.door?.kind === 'front' && I.plan.kind === 'house'

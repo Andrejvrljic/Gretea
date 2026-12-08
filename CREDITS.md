@@ -43,6 +43,8 @@
   vintage_electric_kettle, potted_plant_01, potted_plant_02, potted_plant_04, fancy_picture_frame_01, ornate_mirror_01, wall_clock, dartboard,
   ceramic_vase_01, ceramic_vase_03, throw_pillows_01, vintage_grandfather_clock_01, scandinavian_masonry_heater, bronze_shark_statue,
   marble_bust_01, chess_set, wooden_crate_01, Barrel_01 (Loft)
+- **Kochen in der eigenen Küche:** Modelle pot_enamel_01 (Kochtopf), brass_pan_01 (Pfanne), wooden_cutting_board (Schneidebrett),
+  yellow_onion, lemon, food_avocado_01 (Gemüse auf dem Brett)
 
 Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
 

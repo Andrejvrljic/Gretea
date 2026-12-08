@@ -351,7 +351,8 @@ export class Multiplayer {
       s.v = v.type; s.c = typeof v.color === 'number' ? v.color : 0xcccccc;
       s.f = (v.phys.input.brake > 0.1 && !v.phys.reverse ? F_BRAKE : 0) | (v.siren ? F_SIREN : 0) | (v.lightsOn ? F_LIGHTS : 0) | (v.phys.reverse ? F_REVERSE : 0);
     } else {
-      s.x = r2(p.position.x); s.y = r2(p.position.y); s.z = r2(p.position.z); s.h = r2(p.heading); s.sp = r2(p.speed || 0);
+      const pp = p.seat ? p.seat.back : p.position; // on furniture: where you stand up again (not the lowered camera point)
+      s.x = r2(pp.x); s.y = r2(pp.y); s.z = r2(pp.z); s.h = r2(p.heading); s.sp = r2(p.speed || 0);
       const cb = this.game.combat; s.w = cb ? cb.weapon : 0; s.f = cb?.aiming ? F_AIM : 0;
     }
     const key = JSON.stringify(s);

@@ -162,6 +162,14 @@ const FIX = {
   steel_frame_shelves_01: { h: 2.0 }, vintage_microwave: { w: 0.5 },
   television_02: { back: true }, Chandelier_01: { h: 0.75 }, desk_lamp_arm_01: { s: 0.8 },
 };
+/** Furniture you can sit or lie on (E): sofa / armchair / chair / stool / bed. */
+const SEAT = {
+  Sofa_01: 'sofa', sofa_02: 'sofa', sofa_03: 'sofa', painted_wooden_sofa: 'sofa', vintage_day_bed: 'sofa',
+  ArmChair_01: 'arm', GreenChair_01: 'arm', Rockingchair_01: 'arm', modern_arm_chair_01: 'arm', mid_century_lounge_chair: 'arm',
+  painted_wooden_chair_01: 'chair', dining_chair_02: 'chair', gallinera_chair: 'chair', bar_chair_round_01: 'chair',
+  metal_stool_01: 'stool', metal_stool_02: 'stool', Ottoman_01: 'stool',
+  GothicBed_01: 'bed', old_bed_frame: 'bed',
+};
 /** Texture tile size in metres, and which sets only exist in 1K. */
 const TILE = { floor: 2, kfloor: 1.6, wall: 2.6, ceil: 3.2, counter: 1.5, kitchen: 1.1, rug: 1.6, brick: 2.2, tread: 1.4 };
 const ONLY_1K = new Set(['wood_floor', 'dirty_carpet', 'fabric_pattern_05']);
@@ -731,6 +739,7 @@ export class HouseInteriors {
 
     // ---- furniture
     const group = new THREE.Group(); group.name = 'house-interior';
+    const seats = [], stoves = []; // furniture to sit / lie on, kitchen stoves (cooking)
     const bbox = (name) => {
       if (this._box.has(name)) return this._box.get(name);
       const m = MODELS[name]; if (!m) return null;
@@ -754,7 +763,10 @@ export class HouseInteriors {
       const q = Math.abs(Math.sin(ry)) > 0.7, hx = (q ? D.d : D.w) / 2, hz = (q ? D.w : D.d) / 2;
       if (col) collide(x - hx, y, z - hz, x + hx, y + Math.min(D.h, 2.4), z + hz);
       occ(li, x - hx, z - hz, x + hx, z + hz);
-      return { x, z, ry, hx, hz, D };
+      const sk = SEAT[name];
+      const seat = sk ? { kind: sk, name, x, y, z, ry, w: D.w, d: D.d, h: D.h, obj: o, top: name === 'old_bed_frame' ? 0.52 * D.sc : undefined } : null;
+      if (seat) seats.push(seat);
+      return { x, z, ry, hx, hz, D, seat, obj: o };
     };
     /** Spot against a wall of zone Z: item w wide (along the wall), d deep, ht tall; pref = 0..1 along the wall. */
     const wallSpot = (Z, side, w, d, ht, pref = 0.5, { off = 0.03, yItem = 0, ignoreOcc = false, float = false } = {}) => {
@@ -890,9 +902,13 @@ export class HouseInteriors {
           occ(Z.li, ...(X ? [a0, Math.min(d0, d1 + n * 0.9), a1, Math.max(d0, d1 + n * 0.9)] : [Math.min(d0, d1 + n * 0.9), a0, Math.max(d0, d1 + n * 0.9), a1]));
           // stove, microwave, kettle
           const cpos = (u, dd) => X ? [u, line + n * dd] : [line + n * dd, u];
-          const [sx, sz] = cpos(st, 0.33); put('electric_stove', sx, Z.fy, sz, sp.ry, { col: false, li: Z.li });
+          const [sx, sz] = cpos(st, 0.33), stove = put('electric_stove', sx, Z.fy, sz, sp.ry, { col: false, li: Z.li });
           const mwU = b0 + 0.45 < sw0 - 0.3 ? b0 + 0.45 : b1 - 0.45, [mx, mz] = cpos(mwU, 0.3); put('vintage_microwave', mx, Z.fy + 0.9, mz, sp.ry, { col: false, li: Z.li });
           const ktU = sw1 + 0.35 < b1 - 0.2 ? sw1 + 0.35 : sw0 - 0.35, [kx, kz] = cpos(ktU, 0.28); put('vintage_electric_kettle', kx, Z.fy + 0.9, kz, sp.ry + 0.4, { col: false, li: Z.li });
+          // cooking (gameplay/Cooking.js): the stove, and a free bit of worktop beside it for the cutting board
+          const bdU = st - Math.sign(ktU - st) * 0.62;
+          const boardOk = bdU > b0 + 0.26 && bdU < b1 - 0.26 && Math.abs(bdU - mwU) > 0.52 && Math.abs(bdU - ktU) > 0.36;
+          stoves.push({ x: sx, y: Z.fy, z: sz, ry: sp.ry, obj: stove?.obj, board: boardOk ? cpos(bdU, 0.3) : null });
           return { side: s, a: sp.a, len };
         }
       }
@@ -1050,7 +1066,9 @@ export class HouseInteriors {
         if (ND) for (const sgn of [-1, 1]) {
           const off = bed.D.w / 2 + ND.w / 2 + 0.06;
           const nx = bed.x + (bed.nx * (-bed.D.d / 2 + ND.d / 2)) + (-bed.nz) * off * sgn, nz = bed.z + (bed.nz * (-bed.D.d / 2 + ND.d / 2)) + bed.nx * off * sgn;
-          if (at(Z, ch.night, nx, nz, bed.ry) && sgn > 0 && r() < 0.7) put(ch.small2, nx, Z.fy + ND.h, nz, r() * 6, { col: false, li: Z.li });
+          const nt = at(Z, ch.night, nx, nz, bed.ry);
+          if (nt?.seat) nt.seat.off = true; // a stool used as a nightstand is not a seat
+          if (nt && sgn > 0 && r() < 0.7) put(ch.small2, nx, Z.fy + ND.h, nz, r() * 6, { col: false, li: Z.li });
         }
         const [cx, cz] = [bed.x + bed.nx * (bed.D.d / 2 + 0.3), bed.z + bed.nz * (bed.D.d / 2 + 0.3)];
         rug(Z, cx, cz, Math.abs(bed.nx) > 0.5 ? 1.2 : bed.D.w + 0.9, Math.abs(bed.nx) > 0.5 ? bed.D.w + 0.9 : 1.2, 'rugB');
@@ -1091,7 +1109,7 @@ export class HouseInteriors {
     // spawn point: inside the exit door
     const ex = exit || { x: (inner.x0 + inner.x1) / 2, z: (inner.z0 + inner.z1) / 2, y: levels[0].fy, nx: 0, nz: 1 };
     const spawn = { x: ex.x + ex.nx * 0.9, y: ex.y + 0.05, z: ex.z + ex.nz * 0.9, h: Math.atan2(ex.nx, ex.nz) };
-    return { lot, plan: P, group, colliders, mats, room, lamps, exit: ex, spawn, bed: bedSpot, debug: { zones: zones.map((z) => ({ type: z.type, li: z.li, x0: +z.x0.toFixed(2), x1: +z.x1.toFixed(2), z0: +z.z0.toFixed(2), z1: +z.z1.toFixed(2) })), partitions: partitions.map((q) => ({ axis: q.axis, c: +q.c.toFixed(2), door: q.door })) }, bounds: { x0: U.x0 - 0.5, x1: U.x1 + 0.5, z0: U.z0 - 0.5, z1: U.z1 + 0.5, y0: yBot - 1, y1: yTop + 1 } };
+    return { lot, plan: P, group, colliders, mats, room, lamps, exit: ex, spawn, bed: bedSpot, seats: seats.filter((q) => !q.off), stoves, debug: { zones: zones.map((z) => ({ type: z.type, li: z.li, x0: +z.x0.toFixed(2), x1: +z.x1.toFixed(2), z0: +z.z0.toFixed(2), z1: +z.z1.toFixed(2) })), partitions: partitions.map((q) => ({ axis: q.axis, c: +q.c.toFixed(2), door: q.door })) }, bounds: { x0: U.x0 - 0.5, x1: U.x1 + 0.5, z0: U.z0 - 0.5, z1: U.z1 + 0.5, y0: yBot - 1, y1: yTop + 1 } };
   }
 
   /** Removes an interior (meshes, materials, colliders). Cached models and textures stay loaded. */

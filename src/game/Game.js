@@ -348,7 +348,8 @@ export class Game {
     if (s) {
       Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) },
         biz: s.biz && typeof s.biz === 'object' ? s.biz : {}, homes: Array.isArray(s.homes) ? s.homes : [], houses: Array.isArray(s.houses) ? s.houses : [], upgrades: s.upgrades || {}, tuning: s.tuning || {},
-        outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default', military: s.military && typeof s.military === 'object' ? s.military : {} });
+        outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default', military: s.military && typeof s.military === 'object' ? s.military : {},
+        pantry: s.pantry && typeof s.pantry === 'object' && !Array.isArray(s.pantry) ? s.pantry : {} });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
       if (this.player.vehicle) this.exitVehicle(true);
@@ -371,7 +372,7 @@ export class Game {
       if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
       this.state.money = 1500; this.state.collected = []; this.state.cars = []; this.player.health = 100; this.player.armor = 0;
-      Object.assign(this.state, { biz: {}, homes: [], houses: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {} });
+      Object.assign(this.state, { biz: {}, homes: [], houses: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {}, pantry: {} });
       this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character

@@ -48,6 +48,7 @@ export class Player {
   get inVehicle() { return !!this.vehicle; }
 
   teleport(x, y, z, heading = this.heading) {
+    this.seat = null;
     this.body.setTranslation({ x, y: y + 0.95, z }, true); this.body.setNextKinematicTranslation({ x, y: y + 0.95, z });
     this.position.set(x, y, z); this.heading = heading; this.vy = 0;
   }
@@ -57,6 +58,11 @@ export class Player {
     if (this.vehicle || this.dead || this.ragdoll) return;
     const afx = this.game.adminFx, B = afx?.boost;
     if (afx?.frozen) { this.velocity.set(0, 0, 0); this.vy = 0; this.speed = 0; return; } // frozen by an admin
+    if (this.seat) { // sitting / lying on furniture: moving or jumping gets you up
+      const a = input.moveAxis();
+      if (Math.hypot(a.x, a.y) > 0.5 || input.action('jump')) this.standUp(); else { this.speed = 0; this.velocity.set(0, 0, 0); this.vy = 0; }
+      return;
+    }
     if (this.flying) { this._fly(dt, input, camYaw); return; }
     const ax = input.moveAxis();
     const len = Math.min(1, Math.hypot(ax.x, ax.y));
@@ -123,9 +129,40 @@ export class Player {
     this.vy = 0; this.grounded = false; this.swimming = false; this.speed = 0;
   }
 
+  /**
+   * Sit down / lie down on a piece of furniture. s = { lie, root: {x,y,z} (feet of the figure), yaw, cam: {x,y,z}
+   * (point the camera follows), back: {x,y,z,h} (where you stand up again) }. The body stays where it was.
+   */
+  sitOn(s) {
+    this.velocity.set(0, 0, 0); this.vy = 0; this.speed = 0;
+    const r = this.char.root;
+    s.q0 = r.quaternion.clone(); s.p0 = r.position.clone(); s.t = 0;
+    s.q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(s.lie ? -Math.PI / 2 : 0, s.yaw, 0, 'YXZ'));
+    this.seat = s;
+  }
+  standUp() {
+    const s = this.seat; if (!s) return;
+    this.teleport(s.back.x, s.back.y, s.back.z, s.back.h);
+    this.anim.play('idle', 0.25);
+  }
+
   update(dt) {
     this.knockTimer = Math.max(0, this.knockTimer - dt);
     if (this.ragdoll) return;
+    if (this.seat && !this.dead) {
+      // on the furniture: the figure glides into place (0.45 s) and holds the pose
+      const s = this.seat, r = this.char.root;
+      s.t = Math.min(1, s.t + dt / 0.45);
+      const k = s.t * s.t * (3 - 2 * s.t);
+      r.visible = true;
+      r.position.set(s.p0.x + (s.root.x - s.p0.x) * k, s.p0.y + (s.root.y - s.p0.y) * k, s.p0.z + (s.root.z - s.p0.z) * k);
+      r.quaternion.slerpQuaternions(s.q0, s.q1, k);
+      this.anim.play(s.lie ? 'lie' : 'sit', 0.35);
+      this.position.set(s.cam.x, s.cam.y, s.cam.z);
+      this.heading = s.yaw; this.speed = 0;
+      this.char.mixer.update(dt);
+      return;
+    }
     if (this.vehicle) {
       // sit in the car
       const v = this.vehicle;

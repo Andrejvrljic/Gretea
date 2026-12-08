@@ -12,8 +12,8 @@ import path from 'node:path';
 
 // name -> nodes to keep (the pistol file shows two pistols plus magazines, the rifle file a spare bolt and a bullet)
 const ALL = { service_pistol: /_a$/, bolt_action_rifle_7_62: /(scope|wrap|7_62|bolt_a|trigger)$/ };
-const MODELS = process.env.ONLY ? { [process.env.ONLY]: ALL[process.env.ONLY] } : ALL; // ONLY=name: just that model
-const SETS = ['blue_metal_plate', 'rubber_tiles', 'green_metal_rust'];
+const MODELS = process.env.ONLY_SETS ? {} : process.env.ONLY ? { [process.env.ONLY]: ALL[process.env.ONLY] } : ALL; // ONLY=name: just that model
+const SETS = process.env.ONLY_SETS ? process.env.ONLY_SETS.split(',') : ['blue_metal_plate', 'rubber_tiles', 'green_metal_rust', 'dark_wood']; // ONLY_SETS=a,b: just these texture sets
 const TIERS = { '4k': 4096, '2k': 2048, '1k': 1024 };
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const get = async (url) => Buffer.from(await (await fetch(url)).arrayBuffer());

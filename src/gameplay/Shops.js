@@ -62,7 +62,7 @@ export const OUTFITS = [
 export const SHOPS = [
   { id: 'beachbar', name: 'Sunset Shack', kind: 'Beach Bar', color: '#ffb347', items: ['cocktail', 'smoothie', 'tacos', 'energy'], biz: { price: 18000, income: 300 }, beach: true },
   { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['water', 'coffee', 'sandwich', 'energy', 'medkit'], biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
-  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['w_rifle', 'w_sniper', 'w_rocket', 'w_minigun', 'grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
+  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['w_shotgun', 'w_rifle', 'w_sniper', 'w_rocket', 'w_minigun', 'grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
   { id: 'threads', name: 'Neon Threads', kind: 'Modegeschäft', color: '#ff3d8b', outfits: true, biz: { price: 30000, income: 460 }, district: 'downtown', near: [60, -300] },
   { id: 'customs', name: 'Coast Customs', kind: 'Tuning-Werkstatt', color: '#3de0ff', items: ['eng1', 'eng2', 'eng3', 'brakes', 'tyres', 'plating'], biz: { price: 60000, income: 900 }, district: 'industrial', near: [-470, -430], drive: true },
   { id: 'carwash', name: 'Bubble Wash', kind: 'Autowaschanlage', color: '#6fb8ff', items: ['wash'], biz: { price: 22000, income: 340 }, district: 'midtown', near: [240, 280], drive: true },

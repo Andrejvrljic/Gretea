@@ -15,6 +15,7 @@ const PUNCH_TIME = 0.5, PUNCH_HIT_AT = 0.16, PUNCH_RANGE = 1.75;
 const ROCKET_SPEED = 75;
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
 
 // ------------------------------------------------------------------ skeleton helpers
 const norm = (n) => n.replace(/^mixamorig:?/i, '').replace(/[^A-Za-z]/g, '');
@@ -188,6 +189,11 @@ export class CombatFx {
     tr.o.position.copy(from); tr.o.lookAt(to); tr.o.scale.set(1, 1, len); tr.o.visible = true; tr.t = 0; tr.life = 0.07; tr.o.material.opacity = 0.85;
     const fl = this._get('flash'); fl.o.position.copy(from); fl.o.scale.setScalar((0.32 + Math.random() * 0.12) * size); fl.o.material.rotation = Math.random() * 6.28; fl.o.visible = true; fl.t = 0; fl.life = 0.05;
   }
+  /** A tracer without muzzle flash (the other pellets of a shotgun blast). */
+  tracer(from, to) {
+    const tr = this._get('tracer'); const len = from.distanceTo(to);
+    tr.o.position.copy(from); tr.o.lookAt(to); tr.o.scale.set(1, 1, len); tr.o.visible = true; tr.t = 0; tr.life = 0.06; tr.o.material.opacity = 0.7;
+  }
   impact(at, blood = false) {
     const p = this._get('puff'); p.o.position.copy(at); p.o.visible = true; p.t = 0; p.life = blood ? 0.35 : 0.5;
     p.o.material.color.set(blood ? 0x8a1010 : 0xb8b0a4); p.o.scale.setScalar(0.15); p.grow = blood ? 0.9 : 1.4;
@@ -259,6 +265,7 @@ export class Combat {
     this.owned = new Set([WEAPON.PISTOL]);          // guns the player has (the pistol is always there)
     this.mags = {};                                 // rounds in the magazine per gun
     this.spinK = 0; this._spinSnd = 0;              // minigun barrels: 0 still .. 1 firing speed
+    this.pumpT = -1;                                // shotgun: time since the shot (the pump is worked once)
     this.rockets = [];
     this.fx = new CombatFx(game.engine);
     this.models = new WeaponModels(game.engine, game.assets, game.settings);
@@ -320,6 +327,11 @@ export class Combat {
     this.fx.update(dt);
     this._updateRockets(dt);
     this.cool = Math.max(0, this.cool - dt); this.aimHold = Math.max(0, this.aimHold - dt);
+    if (this.pumpT >= 0) {
+      const was = this.pumpT; this.pumpT += dt;
+      if (was < 0.2 && this.pumpT >= 0.2) g.audio.play('pump');
+      if (this.pumpT > 0.7) this.pumpT = -1;
+    }
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = this.magazine; } }
     const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
     if (!able) {
@@ -400,6 +412,7 @@ export class Combat {
       const gun = this.gun(gunW);
       holdWeapon(p.char, gun, gunW, { aimK: this.aimK, aimDir, fwd, punch: this.punchT });
       if (gun.userData.barrels) gun.userData.barrels.rotation.z += this.spinK * dt * 45;
+      if (gun.userData.pump) gun.userData.pump.position.z = pumpOffset(this.pumpT);
       if (gun.userData.warhead) gun.userData.warhead.visible = this.reloadT <= 0 && (this.ammo > 0 || this.infinite);
     } else {
       applyArmPose(p.char, { punch: this.punchT, fwd, ready: nade ? this.readyK : 0, toss: nade ? this.tossT : -1 });
@@ -438,47 +451,71 @@ export class Combat {
     const g = this.game, p = g.player, cam = g.engine.camera;
     if (!this.infinite) this.ammo--;
     this.cool = def.gap; this.aimHold = Math.max(this.aimHold, def.long ? 1.1 : 0.7);
+    if (def.pump) this.pumpT = 0;
     // make sure the arm/weapon already point at the target for the muzzle position
     this.aimK = Math.max(this.aimK, 0.85); this.pose(0);
-    const origin = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
-    if (def.spread) { // automatic fire scatters (less while aiming)
-      const sp = def.spread * (this.aiming && !def.spin ? 0.5 : 1);
-      dir.x += (Math.random() - 0.5) * 2 * sp; dir.y += (Math.random() - 0.5) * 2 * sp; dir.z += (Math.random() - 0.5) * 2 * sp; dir.normalize();
-    }
-    // ignore everything between the camera and the player (the camera sits behind the shoulder)
-    const chest = _v.set(p.position.x, p.position.y + 1.3, p.position.z);
-    const tMin = Math.max(0, chest.clone().sub(origin).dot(dir) - 0.3);
-    const start = origin.clone().addScaledVector(dir, tMin);
-    const best = this._trace(start, dir, def.range);
-    const hit = start.clone().addScaledVector(dir, best.t);
+    const origin = cam.getWorldPosition(new THREE.Vector3()), aim = cam.getWorldDirection(new THREE.Vector3());
+    const chest = _v.set(p.position.x, p.position.y + 1.3, p.position.z).clone();
     const muzzle = this._muzzle();
     g.cameraRig.shake += def.shake;
     g.peds.panicAt(p.position.clone(), 45);
-    if (def.rocket) { this._launch(muzzle, hit); return; }
-    this.fx.shot(muzzle, hit, def.spin ? 0.8 : def.long ? 1.3 : 1);
+    // shotgun: several pellets in a cone (a disc of directions around the aim)
+    const n = def.pellets || 1;
+    const right = n > 1 ? new THREE.Vector3().crossVectors(aim, UP).normalize() : null, up = right ? new THREE.Vector3().crossVectors(right, aim) : null;
+    const hurt = { soldiers: new Map(), ships: new Map(), players: new Map(), peds: new Map() };
+    let first = null;
+    for (let i = 0; i < n; i++) {
+      const dir = aim.clone();
+      if (n > 1) {
+        const sp = def.spread * (this.aiming ? 0.8 : 1), r = (i === 0 ? 0.15 : Math.sqrt(Math.random())) * sp, a = Math.random() * Math.PI * 2;
+        dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+      } else if (def.spread) { // automatic fire scatters (less while aiming)
+        const sp = def.spread * (this.aiming && !def.spin ? 0.5 : 1);
+        dir.x += (Math.random() - 0.5) * 2 * sp; dir.y += (Math.random() - 0.5) * 2 * sp; dir.z += (Math.random() - 0.5) * 2 * sp; dir.normalize();
+      }
+      // ignore everything between the camera and the player (the camera sits behind the shoulder)
+      const tMin = Math.max(0, chest.clone().sub(origin).dot(dir) - 0.3);
+      const start = origin.clone().addScaledVector(dir, tMin);
+      const best = this._trace(start, dir, def.range);
+      const hit = start.clone().addScaledVector(dir, best.t);
+      if (def.rocket) { this._launch(muzzle, hit); return; }
+      if (i === 0) { first = hit; this.fx.shot(muzzle, hit, def.spin ? 0.8 : def.long ? (n > 1 ? 1.7 : 1.3) : 1); } else this.fx.tracer(muzzle, hit);
+      if (best.kind === 'world') {
+        this.fx.impact(hit.clone().addScaledVector(dir, -0.05));
+        const v = g.allVehicles().find((veh) => veh.phys.body.handle === best.collider.parent()?.handle);
+        if (v) { v.phys.health = Math.max(0, v.phys.health - def.veh); try { const k = def.veh * 1.5; v.phys.body.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, hit, true); } catch { /* ignore */ } }
+      } else if (best.kind === 'ped') {
+        const h = hurt.peds.get(best.ped); if (h) h.n++; else hurt.peds.set(best.ped, { n: 1, hit, dir });
+      } else if (best.kind === 'soldier') {
+        const h = hurt.soldiers.get(best.soldier); if (h) h.n++; else hurt.soldiers.set(best.soldier, { n: 1, hit, dir });
+      } else if (best.kind === 'gunship') {
+        this.fx.impact(hit); hurt.ships.set(best.heli, (hurt.ships.get(best.heli) || 0) + 1);
+      } else if (best.kind === 'player') {
+        const h = hurt.players.get(best.remote); if (h) h.n++; else hurt.players.set(best.remote, { n: 1, hit, dir });
+      }
+    }
     g.audio.play(def.sound);
     // remote players see the tracer (automatic weapons: not every round, the room has a message limit)
     const now = performance.now();
-    if (!def.auto || now - (this._fxT || 0) > 90) { this._fxT = now; g.mp?.sendFx('shot', hit, this.weapon); }
-    if (best.kind === 'world') {
-      this.fx.impact(hit.clone().addScaledVector(dir, -0.05));
-      const v = g.allVehicles().find((veh) => veh.phys.body.handle === best.collider.parent()?.handle);
-      if (v) { v.phys.health = Math.max(0, v.phys.health - def.veh); try { const k = def.veh * 1.5; v.phys.body.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, hit, true); } catch { /* ignore */ } }
-    } else if (best.kind === 'ped') {
-      this.fx.impact(hit, true); this.fx.blood(hit, dir, best.ped.y, def.key === 'sniper' ? 1.6 : 1);
-      g.peds.knockDown(best.ped, bulletPusher(dir, def.ped));
-      g.police.report(2, 'Schüsse auf Passanten');
-      g.hud.hitMarker?.();
-    } else if (best.kind === 'soldier') {
-      this.fx.impact(hit, true); this.fx.blood(hit, dir, best.soldier.pos.y, 1);
-      g.military.hurtSoldier(best.soldier, def.soldier, dir, true); g.hud.hitMarker?.();
-    } else if (best.kind === 'gunship') {
-      this.fx.impact(hit); g.military.garrison.hurtGunship(best.heli, Math.max(2, Math.round(def.soldier / 8)), true);
-    } else if (best.kind === 'player') {
-      this.fx.impact(hit, true); this.fx.blood(hit, dir, best.remote.pos.y, 1);
-      g.mp.sendHit(best.remote.id, def.hitK);
-      g.hud.hitMarker?.();
+    if (!def.auto || now - (this._fxT || 0) > 90) { this._fxT = now; g.mp?.sendFx('shot', first, this.weapon); }
+    // damage once per target (a shotgun blast adds up its pellets)
+    let marker = false;
+    for (const [ped, h] of hurt.peds) {
+      this.fx.impact(h.hit, true); this.fx.blood(h.hit, h.dir, ped.y, def.key === 'sniper' ? 1.6 : Math.min(1.6, 0.7 + h.n * 0.15));
+      g.peds.knockDown(ped, bulletPusher(h.dir, def.ped * Math.min(1.8, 0.75 + h.n * 0.15)));
+      marker = true;
     }
+    if (hurt.peds.size) g.police.report(2, 'Schüsse auf Passanten');
+    for (const [soldier, h] of hurt.soldiers) {
+      this.fx.impact(h.hit, true); this.fx.blood(h.hit, h.dir, soldier.pos.y, 1);
+      g.military.hurtSoldier(soldier, def.soldier * h.n, h.dir, true); marker = true;
+    }
+    for (const [heli, k] of hurt.ships) g.military.garrison.hurtGunship(heli, Math.max(2, Math.round(def.soldier / 8)) * (n > 1 ? Math.max(1, Math.round(k / 3)) : k), true);
+    for (const [remote, h] of hurt.players) {
+      this.fx.impact(h.hit, true); this.fx.blood(h.hit, h.dir, remote.pos.y, 1);
+      g.mp.sendHit(remote.id, def.hitK, h.n); marker = true;
+    }
+    if (marker) g.hud.hitMarker?.();
   }
 
   /** Fires a rocket from `from` towards `to` (explodes there; the flight takes distance / 75 m/s). */
@@ -570,6 +607,9 @@ export class Combat {
     if (this.weapon === WEAPON.PISTOL && s.mags === undefined) this.mags[WEAPON.PISTOL] = clamp(s.ammo ?? this.magazine, 0, this.magazine); // old saves
   }
 }
+
+/** Shotgun pump slide (metres back) at time t after the shot: back and forward again between 0.18 and 0.6 s. */
+export function pumpOffset(t) { return t < 0.18 || t > 0.6 ? 0 : -0.085 * Math.sin(Math.PI * (t - 0.18) / 0.42); }
 
 /** Duck-typed "vehicle" so a pedestrian falls like after an impact (bullet or punch push). */
 function bulletPusher(dir, power) {

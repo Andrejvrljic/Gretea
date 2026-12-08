@@ -4,13 +4,14 @@ import * as THREE from 'three';
  * Firearms: stats, purchase data and the 3D models.
  * Models: pistol and sniper rifle are CC0 Poly Haven scans (service_pistol, bolt_action_rifle_7_62); assault rifle,
  * rocket launcher and minigun are built from simple shapes and dressed with CC0 Poly Haven PBR photo textures
- * (blue_metal_plate as blued steel, rubber_tiles as black polymer, green_metal_rust as the olive launcher tube).
+ * (blue_metal_plate as blued steel, rubber_tiles as black polymer, green_metal_rust as the olive launcher tube,
+ * dark_wood as the walnut stock and pump of the shotgun).
  * Texture tiers: 4K on the "ultra" preset, 2K on "high", 1K on everything else and on phones/tablets. Weapon assets
  * are only loaded when a weapon is first shown (no extra download or video memory for weapons nobody carries).
  *
  * Model convention: origin = where the right hand holds the grip, +Z = muzzle direction, +Y = up.
  */
-export const WEAPON = { FIST: 0, PISTOL: 1, GRENADE: 2, RIFLE: 3, SNIPER: 4, ROCKET: 5, MINIGUN: 6 };
+export const WEAPON = { FIST: 0, PISTOL: 1, GRENADE: 2, RIFLE: 3, SNIPER: 4, ROCKET: 5, MINIGUN: 6, SHOTGUN: 7 };
 
 /** Guns (everything that fires). hitK = damage key on the server. */
 export const GUNS = {
@@ -19,9 +20,10 @@ export const GUNS = {
   [WEAPON.SNIPER]: { key: 'sniper', name: 'Scharfschützengewehr „Kestrel .308“', label: 'SCHARFSCHÜTZE', mag: 5, gap: 1.25, reload: 2.8, spread: 0, range: 650, soldier: 120, veh: 160, ped: 12, hitK: 'sniper', sound: 'sniper', shake: 0.05, long: true, scope: true, muzzle: [0, 0.06, 0.93], price: 22000, desc: 'Zielfernrohr (rechte Maustaste) · 5 Schuss · Taste 5' },
   [WEAPON.ROCKET]: { key: 'rocket', name: 'Raketenwerfer „Typhon RL“', label: 'RAKETENWERFER', mag: 1, gap: 0.8, reload: 2.4, spread: 0, range: 450, rocket: true, sound: 'rocket', shake: 0.08, long: true, shoulder: true, muzzle: [0, 0.11, 0.72], price: 48000, desc: 'Rakete mit Sprengkopf (Radius 9 m) · Taste 6' },
   [WEAPON.MINIGUN]: { key: 'minigun', name: 'Minigun „Mähwerk M6“', label: 'MINIGUN', mag: 300, gap: 0.05, reload: 4.2, auto: true, spin: 0.55, spread: 0.028, range: 200, soldier: 18, veh: 26, ped: 9, hitK: 'minigun', sound: 'minigun', shake: 0.008, long: true, heavy: true, muzzle: [0, -0.02, 0.86], price: 80000, desc: '20 Schuss pro Sekunde · läuft kurz an · Taste 7' },
+  [WEAPON.SHOTGUN]: { key: 'shotgun', name: 'Pump-Schrotflinte „Brandung 12“', label: 'SCHROTFLINTE', mag: 6, gap: 0.82, reload: 2.7, pellets: 8, spread: 0.05, range: 48, soldier: 13, veh: 9, ped: 10, hitK: 'shotgun', sound: 'shotgun', shake: 0.045, long: true, pump: true, muzzle: [0, 0.062, 0.74], price: 9500, desc: '8 Schrotkugeln pro Schuss · stark auf kurze Distanz · Taste 8' },
 };
 /** Number keys 1-7 and the order of the weapon switch. */
-export const WEAPON_ORDER = [WEAPON.FIST, WEAPON.PISTOL, WEAPON.GRENADE, WEAPON.RIFLE, WEAPON.SNIPER, WEAPON.ROCKET, WEAPON.MINIGUN];
+export const WEAPON_ORDER = [WEAPON.FIST, WEAPON.PISTOL, WEAPON.GRENADE, WEAPON.RIFLE, WEAPON.SNIPER, WEAPON.ROCKET, WEAPON.MINIGUN, WEAPON.SHOTGUN];
 export const isGun = (w) => !!GUNS[w];
 
 /** Texture tier for weapons: '4k' | '2k' | '1k'. */
@@ -55,6 +57,7 @@ class WeaponMaterials {
     this.dark = std({ color: 0x34373c, metalness: 1, roughness: 1 });        // barrels, darker
     this.polymer = std({ color: 0xffffff, metalness: 0, roughness: 1 });     // black polymer furniture
     this.olive = std({ color: 0xffffff, metalness: 1, roughness: 1 });       // launcher tube
+    this.wood = std({ color: 0xffffff, metalness: 0, roughness: 1 });        // shotgun stock and pump (oiled walnut)
     this.glass = std({ color: 0x1a2a30, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.55 });
     this.emissive = std({ color: 0x220000, emissive: new THREE.Color(3, 0.2, 0.1), roughness: 0.4 }); // red dot
     this._sets = {};
@@ -62,7 +65,7 @@ class WeaponMaterials {
   /** Loads the photo set for these materials (once). */
   use(set) {
     if (this._sets[set]) return this._sets[set];
-    const mats = { blue_metal_plate: [this.steel, this.dark], rubber_tiles: [this.polymer], green_metal_rust: [this.olive] }[set];
+    const mats = { blue_metal_plate: [this.steel, this.dark], rubber_tiles: [this.polymer], green_metal_rust: [this.olive], dark_wood: [this.wood] }[set];
     this._sets[set] = this.assets.pbr(set, { dir: this.dir }).then((t) => {
       for (const m of mats) { Object.assign(m, t); m.needsUpdate = true; }
     }).catch(() => { /* keep the plain colours */ });
@@ -140,6 +143,37 @@ function buildMinigun(M) {
   return g;
 }
 
+/** Pump shotgun: blued receiver, barrel over the magazine tube, walnut stock and a sliding pump (userData.pump). */
+function buildShotgun(M) {
+  const g = new THREE.Group();
+  M.use('blue_metal_plate'); M.use('dark_wood');
+  g.add(
+    part(box(0.05, 0.072, 0.27), M.steel, 0, 0.04, 0.09),                      // receiver
+    part(box(0.052, 0.012, 0.03), M.dark, 0, 0.0, 0.22),                       // receiver front lip
+    part(cylZ(0.0135, 0.0135, 0.54, 14), M.dark, 0, 0.062, 0.47),             // barrel
+    part(cylZ(0.0115, 0.0115, 0.42, 12), M.dark, 0, 0.026, 0.43),             // magazine tube
+    part(cylZ(0.013, 0.013, 0.03, 12), M.steel, 0, 0.026, 0.645),             // magazine cap
+    part(box(0.012, 0.042, 0.016), M.steel, 0, 0.044, 0.64),                   // barrel band
+    part(new THREE.SphereGeometry(0.0055, 8, 6), M.steel, 0, 0.08, 0.725),    // bead sight
+    part(box(0.012, 0.014, 0.05), M.dark, 0, 0.083, 0.09),                     // rear sight rib
+    part(box(0.016, 0.035, 0.06), M.steel, 0, 0.0, 0.03),                      // trigger guard
+    part(box(0.006, 0.022, 0.008), M.dark, 0, 0.002, 0.04, 0.3),               // trigger
+    part(box(0.012, 0.03, 0.05), M.dark, 0.026, 0.035, 0.07),                  // ejection port cover
+    // walnut stock: wrist, comb and the butt with a dark recoil pad
+    part(box(0.04, 0.06, 0.1), M.wood, 0, 0.03, -0.065, 0.12, 0, 0, 3),
+    part(box(0.044, 0.09, 0.26), M.wood, 0, 0.0, -0.22, 0.1, 0, 0, 3),
+    part(box(0.046, 0.125, 0.06), M.wood, 0, -0.012, -0.33, 0.06, 0, 0, 3),
+    part(box(0.048, 0.13, 0.02), M.dark, 0, -0.014, -0.37, 0.06),
+  );
+  // pump fore-end: slides back after every shot (Combat moves userData.pump)
+  const pump = new THREE.Group(); pump.name = 'pump';
+  pump.add(part(box(0.05, 0.052, 0.17), M.wood, 0, 0.028, 0.4, 0, 0, 0, 3));
+  for (let i = 0; i < 4; i++) pump.add(part(box(0.0512, 0.0532, 0.004), M.dark, 0, 0.028, 0.35 + i * 0.033)); // grip grooves
+  pump.add(part(box(0.006, 0.01, 0.2), M.dark, 0.022, 0.04, 0.27), part(box(0.006, 0.01, 0.2), M.dark, -0.022, 0.04, 0.27)); // action bars
+  g.add(pump);
+  return g;
+}
+
 /** The flying rocket (id ROCKET + 100): olive body, dark warhead, four fins; +Z = flight direction. */
 function buildRocket(M) {
   const g = new THREE.Group();
@@ -180,7 +214,7 @@ export class WeaponModels {
         pivot.add(m); return pivot;
       });
     } else {
-      const build = { [WEAPON.RIFLE]: buildRifle, [WEAPON.ROCKET]: buildLauncher, [WEAPON.MINIGUN]: buildMinigun, [ROCKET_MODEL]: buildRocket }[id];
+      const build = { [WEAPON.RIFLE]: buildRifle, [WEAPON.ROCKET]: buildLauncher, [WEAPON.MINIGUN]: buildMinigun, [WEAPON.SHOTGUN]: buildShotgun, [ROCKET_MODEL]: buildRocket }[id];
       p = Promise.resolve(build ? build(this.M) : new THREE.Group());
     }
     this.loading[id] = p.then((t) => { this.templates[id] = t; delete this.loading[id]; return t; })
@@ -197,7 +231,7 @@ export class WeaponModels {
     this.template(id).then((t) => {
       if (!t) return;
       const inst = t.clone(true); root.add(inst);
-      inst.traverse((o) => { if (o.name === 'barrels') root.userData.barrels = o; if (o.name === 'warhead') root.userData.warhead = o; });
+      inst.traverse((o) => { if (o.name === 'barrels') root.userData.barrels = o; if (o.name === 'warhead') root.userData.warhead = o; if (o.name === 'pump') root.userData.pump = o; });
     });
     return root;
   }

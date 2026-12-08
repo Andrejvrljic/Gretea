@@ -191,6 +191,14 @@ export class Audio {
       case 'minigun': { // one round of the minigun (20 per second blend into a buzz)
         const v = opts.vol ?? 1; if (v < 0.02) break;
         noiseHit(2000 + Math.random() * 600, 0.8, 0.28 * v, 0.045, 'highpass'); noiseHit(160, 1, 0.38 * v, 0.07, 'lowpass'); break; }
+      case 'shotgun': { // 12 gauge: wide, heavy blast with a deep boom and a long echo
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(1800, 0.4, 0.7 * v, 0.1, 'highpass'); noiseHit(600, 0.7, 0.7 * v, 0.2); noiseHit(75, 1, 0.95 * v, 0.38, 'lowpass');
+        setTimeout(() => noiseHit(320, 0.6, 0.18 * v, 0.8, 'lowpass'), 80); break; }
+      case 'pump': { // working the pump: two metal clacks (back, forward)
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(1800, 3, 0.2 * v, 0.05); noiseHit(450, 2, 0.12 * v, 0.06, 'lowpass');
+        setTimeout(() => { noiseHit(2400, 3, 0.22 * v, 0.045); noiseHit(500, 2, 0.12 * v, 0.05, 'lowpass'); }, 190); break; }
       case 'spin': { // minigun barrels spinning up / down
         const v = opts.vol ?? 1, up = opts.up !== false, dur = opts.dur || 0.5;
         const o = ctx.createOscillator(); o.type = 'sawtooth';

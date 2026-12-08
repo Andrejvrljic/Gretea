@@ -704,7 +704,7 @@ export class Menu {
     this._panel(`<h2>Steuerung</h2><div class="keys">
       <kbd>W A S D</kbd><span>Laufen / Fahren</span><kbd>Maus</kbd><span>Kamera</span><kbd>Shift</kbd><span>Sprinten</span><kbd>C / Alt</kbd><span>Gehen</span>
       <kbd>Leertaste</kbd><span>Springen / Handbremse</span><kbd>F / Enter</kbd><span>Ein- / Aussteigen (Autos klauen)</span>
-      <kbd>1 – 7 / Q</kbd><span>Faust · Pistole · Granate · Sturmgewehr · Scharfschützengewehr · Raketenwerfer · Minigun / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen (gedrückt halten: Dauerfeuer)</span>
+      <kbd>1 – 8 / Q</kbd><span>Faust · Pistole · Granate · Sturmgewehr · Scharfschützengewehr · Raketenwerfer · Minigun · Schrotflinte / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen (gedrückt halten: Dauerfeuer)</span>
       <kbd>Rechte Maustaste</kbd><span>Zielen (Scharfschützengewehr: Zielfernrohr)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Ego-Perspektive / Kamera</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>

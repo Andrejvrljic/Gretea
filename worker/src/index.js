@@ -17,6 +17,7 @@ const CHARS = /^[a-z_]{3,24}$/;
 const WEAPONS = {
   fist: { dmg: 8, range: 3.5, rate: 6 }, pistol: { dmg: 20, range: 150, rate: 6 },
   rifle: { dmg: 14, range: 220, rate: 11 }, sniper: { dmg: 90, range: 650, rate: 2 }, minigun: { dmg: 8, range: 200, rate: 21 },
+  shotgun: { dmg: 8, range: 48, rate: 3, pellets: 8 }, // dmg per pellet; one message per blast carries the pellet count n
   cannon: { dmg: 34, range: 600, rate: 6, from: ['heli', 'jet', 'tank'] },
 };
 // admin tools (only accounts the Pages API marked as admin): player actions, multipliers, announcements, server events
@@ -274,7 +275,9 @@ export class GameRoom extends DurableObject {
       if (!b || !b.s || b.s.v) continue;                   // victims inside cars are protected by the car
       const d = Math.hypot(a.s.x - b.s.x, a.s.y - b.s.y, a.s.z - b.s.z);
       if (d > weapon.range) continue;
-      try { target.send(JSON.stringify({ t: 'hurt', from: a.id, name: a.name, k: m.k, d: weapon.dmg, x: a.s.x, z: a.s.z })); } catch { /* closing */ }
+      const n = weapon.pellets ? Math.max(1, Math.min(weapon.pellets, Math.floor(+m.n) || 1)) : 1;
+      const dmg = weapon.pellets ? Math.round(weapon.dmg * n * (d > 15 ? Math.max(0.35, 1 - (d - 15) / 50) : 1)) : weapon.dmg; // shot loses power with distance
+      try { target.send(JSON.stringify({ t: 'hurt', from: a.id, name: a.name, k: m.k, d: dmg, x: a.s.x, z: a.s.z })); } catch { /* closing */ }
     }
   }
 

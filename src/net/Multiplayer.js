@@ -4,7 +4,7 @@ import { AnimState, CHARACTER_DEFS } from '../entities/Characters.js';
 import { VEHICLE_SPECS } from '../entities/VehiclePhysics.js';
 import { makeCanvas, canvasTexture, clamp, lerp, angleDiff } from '../core/utils.js';
 import { Player } from '../entities/Player.js';
-import { applyArmPose, holdWeapon } from '../gameplay/Combat.js';
+import { applyArmPose, holdWeapon, pumpOffset } from '../gameplay/Combat.js';
 import { GUNS, isGun } from '../gameplay/Weapons.js';
 import { buildPlaneMesh } from '../entities/Airplane.js';
 import { buildHeliMesh, buildJetMesh } from '../entities/MilitaryVehicles.js';
@@ -167,6 +167,7 @@ class Remote {
         if (gun >= 0 && this.gun) holdWeapon(a, this.gun, gun, { aimK: this.aimK, aimDir, fwd, punch: this.punchT ?? -1, show: dist < 140 });
         else { applyArmPose(a, { punch: this.punchT ?? -1, fwd }); if (this.gun) this.gun.visible = false; }
         if (this.gun?.userData.barrels && this.spinT > 0) { this.spinT -= dt; this.gun.userData.barrels.rotation.z += dt * 45; }
+        if (this.pumpT >= 0) { this.pumpT += dt; if (this.pumpT > 0.7) this.pumpT = -1; if (this.gun?.userData.pump) this.gun.userData.pump.position.z = pumpOffset(this.pumpT); }
       } else if (this.gun) this.gun.visible = false;
       this.tag.position.set(this.pos.x, this.pos.y + 2.2, this.pos.z);
     }
@@ -193,9 +194,17 @@ class Remote {
       const def = GUNS[m.w] || GUNS[1];
       this.aimT = def.long ? 1.1 : 0.7; this.aimAt = new THREE.Vector3(m.x, m.y, m.z);
       if (def.spin) this.spinT = 0.35;
+      if (def.pump) this.pumpT = 0;
       const from = this.gun?.visible ? this.gun.userData.muzzle.getWorldPosition(new THREE.Vector3()) : this.pos.clone().setY(this.pos.y + 1.4);
       if (m.k === 'rl') { g.combat?.spawnRocket(from, this.aimAt, false); g.combat?.fx.shot(from, from.clone().lerp(this.aimAt, 0.01), 2.2); g.audio.play('rocket', { vol: vol * vol }); }
-      else { g.combat?.fx.shot(from, this.aimAt, def.long ? 1.3 : 1); g.combat?.fx.impact(this.aimAt); g.audio.play(def.sound, { vol: vol * vol }); }
+      else {
+        g.combat?.fx.shot(from, this.aimAt, def.long ? 1.3 : 1); g.combat?.fx.impact(this.aimAt); g.audio.play(def.sound, { vol: vol * vol });
+        // shotgun: the other pellets as a cone around the sent aim point
+        if (def.pellets && d < 160) {
+          const len = from.distanceTo(this.aimAt), r = len * def.spread;
+          for (let i = 1; i < Math.min(def.pellets, 6); i++) g.combat?.fx.tracer(from, this.aimAt.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2 * r, (Math.random() - 0.5) * 2 * r, (Math.random() - 0.5) * 2 * r)));
+        }
+      }
       if (d < 60) g.peds.panicAt(this.pos.clone(), 40);
     } else if (m.k === 'punch') { this.punchT = 0; if (d < 25) g.audio.play('punch', { vol: vol * 0.7 }); }
   }
@@ -314,7 +323,7 @@ export class Multiplayer {
   _send(o) { if (this.ws?.readyState === 1) try { this.ws.send(JSON.stringify(o)); } catch { /* reconnect handles it */ } }
   /** Combat: effect for everybody, hit for the server (which validates it and tells the victim). */
   sendFx(k, at, w) { this._send(at ? { t: 'fx', k, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2), ...(w ? { w } : {}) } : { t: 'fx', k }); }
-  sendHit(id, k) { this._send({ t: 'hit', id, k }); }
+  sendHit(id, k, n = 1) { this._send(n > 1 ? { t: 'hit', id, k, n } : { t: 'hit', id, k }); }
   sendAdmin(cmd, on, extra = {}) { this._send({ t: 'admin', cmd, on, ...extra }); }
   sendDied(by) { this._send(by ? { t: 'died', by } : { t: 'died' }); }
 

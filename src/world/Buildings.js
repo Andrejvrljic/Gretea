@@ -178,6 +178,7 @@ export function generateBuildings(layout, seed = 7) {
   const footprints = [];
   const awnings = [];
   const rooftopSpots = [];
+  const suburbLots = []; // suburb houses (not in footprints: those are also used for the minimap and the palms)
 
   const add = (ci, x0, y0, z0, x1, y1, z1, style, tint, fh, mod, s, opts = {}) => {
     const b = chunks[ci]; const before = b.vcount;
@@ -272,7 +273,9 @@ export function generateBuildings(layout, seed = 7) {
       add(ci, cx - 0.4, y, cz - 0.4, cx + 0.4, y + sh, cz + 0.4, S_PLAIN, [0.6, 0.6, 0.6], 3, 1, s, { collide: false });
       neon.box(cx - 0.5, y + sh, cz - 0.5, cx + 0.5, y + sh + 0.8, cz + 0.5, { color: [6, 0.2, 0.1] });
     }
-    footprints.push({ x0: cx - w / 2, z0: cz - d / 2, x1: cx + w / 2, z1: cz + d / 2, h: H + baseY });
+    const f = { x0: cx - w / 2, z0: cz - d / 2, x1: cx + w / 2, z1: cz + d / 2, h: H + baseY, kind: 'tower', style, tint, seed: s, fh, mod: 1.6, base: baseY, top: y, district: b.district, pent: { x0, z0, x1, z1 } };
+    footprints.push(f);
+    return f;
   };
 
   const midrise = (ci, x0, z0, x1, z1, H, b, forceStyle) => {
@@ -294,7 +297,7 @@ export function generateBuildings(layout, seed = 7) {
     if (style === S_PLASTER || style === S_CONCRETE) cornice(ci, x0, z0, x1, z1, CURB_H + H, s);
     if (style !== S_GLASS) cornice(ci, x0, z0, x1, z1, CURB_H + 4.5, s);
     rooftopSpots.push({ x: (x0 + x1) / 2, y: CURB_H + H, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
-    footprints.push({ x0, z0, x1, z1, h: H });
+    footprints.push({ x0, z0, x1, z1, h: H, kind: b.district === DISTRICT.BEACH ? 'beach' : 'midrise', style, tint, podium: style === S_PLASTER || style === S_CONCRETE, fh, mod, seed: s, base: CURB_H, top: CURB_H + H, district: b.district });
     return { x0, z0, x1, z1 };
   };
 
@@ -307,13 +310,16 @@ export function generateBuildings(layout, seed = 7) {
       case DISTRICT.DOWNTOWN: {
         const podH = 8 + r() * 6;
         add(ci, lx0 + 2, CURB_H, lz0 + 2, lx1 - 2, CURB_H + podH, lz1 - 2, S_STORE, r.pick(CONCRETE_TINTS), 4.4, 3.2, r());
-        footprints.push({ x0: lx0 + 2, z0: lz0 + 2, x1: lx1 - 2, z1: lz1 - 2, h: podH });
+        const pod = { x0: lx0 + 2, z0: lz0 + 2, x1: lx1 - 2, z1: lz1 - 2, h: podH };
+        footprints.push(pod);
         const n = 1 + Math.floor(r() * 2.6);
         const spots = n === 1 ? [[0, 0]] : n === 2 ? [[-0.24, -0.2], [0.24, 0.22]] : [[-0.25, -0.25], [0.25, -0.22], [0, 0.27]];
         for (const [ox, oz] of spots) {
           const w = snap(20 + r() * (n === 1 ? 22 : 12), 1.6), d = snap(20 + r() * (n === 1 ? 22 : 12), 1.6);
           const H = 50 + b.downtownness * (110 + r() * 150) + r() * 40;
-          tower(ci, b.cx + ox * L, b.cz + oz * L, w, d, H, CURB_H + podH, b);
+          const t = tower(ci, b.cx + ox * L, b.cz + oz * L, w, d, H, CURB_H + podH, b);
+          t.sub = true; // stands on the podium: entered through the podium's doors
+          if (!pod.kind) Object.assign(pod, { kind: 'tower', style: t.style, tint: t.tint, seed: t.seed, fh: t.fh, mod: t.mod, top: t.top, pent: t.pent, district: b.district, base: CURB_H });
         }
         break;
       }
@@ -361,8 +367,9 @@ export function generateBuildings(layout, seed = 7) {
           const s = r(); const tint = r.pick(HOUSE_TINTS);
           const hx1 = x0 + snap(w, 3.2), hz1 = z0 + snap(d, 3.2);
           add(ci, x0, CURB_H, z0, hx1, CURB_H + H, hz1, S_HOUSE, tint, 3.45, 3.2, s, { top: false });
-          hipRoof(ci, x0, z0, hx1, hz1, CURB_H + H, 1.6 + r() * 1.2, r.pick(ROOF_TINTS), s);
-          footprints.push({ x0, z0, x1: x0 + w, z1: z0 + d, h: H });
+          const rh = 1.6 + r() * 1.2, roof = r.pick(ROOF_TINTS);
+          hipRoof(ci, x0, z0, hx1, hz1, CURB_H + H, rh, roof, s);
+          footprints.push({ x0, z0, x1: x0 + w, z1: z0 + d, h: H, kind: 'house', style: S_HOUSE, tint, roof, seed: s, fh: 3.45, mod: 3.2, floors: H > 5 ? 2 : 1, base: CURB_H, top: CURB_H + H, district: b.district, box: { x0, z0, x1: hx1, z1: hz1 } });
           b.buildings.push({ x0, z0, x1: x0 + w, z1: z0 + d });
         }
         break;
@@ -372,8 +379,10 @@ export function generateBuildings(layout, seed = 7) {
         for (let i = 0; i < k; i++) {
           const x0 = lx0 + 3 + i * (L / k), x1 = x0 + L / k - 8, z0 = lz0 + 4, z1 = lz1 - 18;
           const H = 9 + r() * 6;
-          add(ci, x0, CURB_H, z0, x1, CURB_H + H, z1, S_INDUSTRIAL, r.pick([[0.75, 0.78, 0.8], [0.85, 0.75, 0.6], [0.6, 0.7, 0.8]]), 4, 1, r());
-          footprints.push({ x0, z0, x1, z1, h: H });
+          const tint = r.pick([[0.75, 0.78, 0.8], [0.85, 0.75, 0.6], [0.6, 0.7, 0.8]]);
+          const s = r();
+          add(ci, x0, CURB_H, z0, x1, CURB_H + H, z1, S_INDUSTRIAL, tint, 4, 1, s);
+          footprints.push({ x0, z0, x1, z1, h: H, kind: 'industrial', style: S_INDUSTRIAL, tint, seed: s, fh: 4, mod: 1, base: CURB_H, top: CURB_H + H, district: b.district });
         }
         // shipping containers in the yard
         for (let c = 0; c < 10; c++) {
@@ -399,8 +408,11 @@ export function generateBuildings(layout, seed = 7) {
       const w = 9 + r() * 6, d = 8 + r() * 5, H = r() < 0.6 ? 3.6 : 6.9, s = r();
       const x0 = x + r() * 4, z0 = z + r() * 4;
       if (overStreet(x0, x0 + w) || overStreet(z0, z0 + d)) continue; // houses never reach into a street
-      add(ci, x0, 0, z0, x0 + w, H, z0 + d, S_HOUSE, r.pick(HOUSE_TINTS), 3.45, 3.2, s, { top: false });
-      hipRoof(ci, x0, z0, x0 + w, z0 + d, H, 1.5 + r(), r.pick(ROOF_TINTS), s);
+      const tint = r.pick(HOUSE_TINTS);
+      add(ci, x0, 0, z0, x0 + w, H, z0 + d, S_HOUSE, tint, 3.45, 3.2, s, { top: false });
+      const rh = 1.5 + r(), roof = r.pick(ROOF_TINTS);
+      hipRoof(ci, x0, z0, x0 + w, z0 + d, H, rh, roof, s);
+      suburbLots.push({ x0, z0, x1: x0 + w, z1: z0 + d, h: H, kind: 'house', style: S_HOUSE, tint, roof, seed: s, fh: 3.45, mod: 3.2, floors: H > 5 ? 2 : 1, base: 0, top: H, district: 'suburb' });
     }
   };
   suburb(-1700, -700, -560, 1700, sub);
@@ -412,5 +424,8 @@ export function generateBuildings(layout, seed = 7) {
     g.setAttribute('bcolor', new THREE.Float32BufferAttribute(colors[i], 3));
     return g;
   }).filter(Boolean);
-  return { geometries: meshes, neon: neon.empty ? null : neon.build(), colliders, footprints, awnings, rooftopSpots };
+  // every building you can walk up to is a lot that can be bought and entered; id = index (same on every client)
+  const lots = footprints.filter((f) => f.kind && !f.sub).concat(suburbLots);
+  lots.forEach((l, i) => { l.id = i; });
+  return { geometries: meshes, neon: neon.empty ? null : neon.build(), colliders, footprints, awnings, rooftopSpots, lots };
 }

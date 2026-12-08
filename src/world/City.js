@@ -40,7 +40,7 @@ export class City {
       const m = new THREE.Mesh(g, bmat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false;
       this.group.add(m);
     }
-    for (const c of b.colliders) physics?.addStaticBox(c.x, c.y, c.z, c.hx, c.hy, c.hz);
+    for (const c of b.colliders) c.h = physics?.addStaticBox(c.x, c.y, c.z, c.hx, c.hy, c.hz); // handle: switched off while you are inside
     if (b.neon) {
       this.neonMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffffff });
       const neon = new THREE.Mesh(b.neon, this.neonMat); neon.matrixAutoUpdate = false; this.group.add(neon);
@@ -71,6 +71,7 @@ export class City {
 
     onStep('Vegetation');
     this.footprints = b.footprints;
+    this.lots = b.lots; // every building that can be bought and entered (gameplay/Houses.js)
     const palms = this._palmPlacements(b.footprints);
     this.palmCount = palms.length;
     const pv = createPalms(palms, engine, { foliage: this.settings.get('foliage') });

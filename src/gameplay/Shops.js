@@ -11,7 +11,7 @@ import { GUNS, WEAPON_ORDER } from './Weapons.js';
  *  - Shops sell things (food, armour, weapon parts, clothes, car tuning, a hotel room, a car wash).
  *  - Every shop – and a few places that sell nothing – can be bought as a business: it then pays
  *    its income every game hour (every 2 real minutes) and can be extended twice for more income.
- *  - Homes are bought at the estate agent: you wake up there after "Wasted" and can sleep there.
+ *  - Every building can be bought as a house (gameplay/Houses.js); the estate agent lists yours and some offers.
  * All models and textures are CC0 assets from Poly Haven; signs are lettering on the shop fronts.
  */
 
@@ -53,13 +53,6 @@ export const OUTFITS = [
   { id: 'night', name: 'Schwarzer Anzug', price: 1200, top: [0.06, 0.06, 0.07], bottom: [0.06, 0.06, 0.07], shoes: [0.03, 0.03, 0.03], hat: [0.05, 0.05, 0.05] },
   { id: 'sunset', name: 'Sunset Orange', price: 420, top: [1.0, 0.5, 0.15], bottom: [0.35, 0.22, 0.45], shoes: [0.2, 0.2, 0.22] },
   { id: 'gold', name: 'Goldene Jacke', price: 2500, top: [0.95, 0.72, 0.2], bottom: [0.12, 0.1, 0.08], shoes: [0.85, 0.68, 0.2], hat: [0.95, 0.72, 0.2] },
-];
-
-/** Homes sold by the estate agent. */
-export const HOMES = [
-  { id: 'apt', name: 'Apartment in Little Palms', price: 25000, district: 'residential', near: [-430, 420], color: '#7cff9b' },
-  { id: 'loft', name: 'Loft in Downtown', price: 90000, district: 'downtown', near: [110, -430], color: '#7cff9b' },
-  { id: 'villa', name: 'Strandvilla am Ocean Drive', price: 300000, district: 'beachfront', near: [500, -230], sides: [[1, 0]], color: '#7cff9b' },
 ];
 
 /**
@@ -123,13 +116,8 @@ export class Shops {
     return def.biz.income * LEVEL_MUL[level] * (def.biz.night && night ? def.biz.night : 1);
   }
   get incomePerHour() { let n = 0; for (const d of SHOPS) n += this.incomeOf(d); return n; }
-  /** Respawn point at the best home owned, or null. */
-  homeSpawn() {
-    const own = HOMES.filter((h) => this.st.homes.includes(h.id));
-    if (!own.length) return null;
-    const best = own[own.length - 1], pl = this.places.find((p) => p.home === best);
-    return pl ? { x: pl.door.x, y: pl.door.y, z: pl.door.z, name: best.name } : null;
-  }
+  /** Respawn point at the nearest house owned, or null. */
+  homeSpawn() { return this.game.houses?.homeSpawn() || null; }
 
   // ---------------------------------------------------------------------------- world
   async build() {
@@ -143,12 +131,6 @@ export class Shops {
       const f = this._facade(def, used); if (!f) { console.warn('no facade for', def.id); continue; }
       this._storefront(def, f);
     }
-    for (const home of HOMES) {
-      const f = this._facade(home, used); if (!f) continue;
-      const door = new THREE.Vector3(f.q[0] + f.n[0] * 1.6, CURB_H, f.q[1] + f.n[1] * 1.6);
-      this.places.push({ def: home, home, door, normal: f.n, marker: this._marker(door, 0x7cff9b, 1.2, 2) });
-    }
-    this._refreshHomeMarkers();
     g.engine.scene.add(this.group);
   }
 
@@ -260,9 +242,7 @@ export class Shops {
     this.places.push({ def, door, normal: [-1, 0], marker: this._marker(door, new THREE.Color(def.color).getHex(), 1.2, 2.2), root });
   }
 
-  _refreshHomeMarkers() {
-    for (const p of this.places) if (p.home) p.marker.visible = this.st.homes.includes(p.home.id);
-  }
+  _refreshHomeMarkers() { /* homes are houses now (gameplay/Houses.js) */ }
 
   // ---------------------------------------------------------------------------- per frame
   update(dt) {
@@ -307,7 +287,6 @@ export class Shops {
     return best;
   }
   hint(pl) {
-    if (pl.home) return `<kbd>E</kbd> Zuhause · <b>${pl.home.name}</b>`;
     const own = this.st.biz[pl.def.id];
     return `<kbd>E</kbd> ${pl.def.items || pl.def.outfits || pl.def.homes ? 'Laden betreten' : 'Ansehen'} · <b>${pl.def.name}</b> <small style="opacity:.75">${pl.def.kind}${own ? ' · gehört dir' : ''}</small>`;
   }
@@ -316,7 +295,6 @@ export class Shops {
     const out = [];
     for (const p of this.places) {
       if (!p.marker.visible) continue;
-      if (p.home) { out.push({ x: p.door.x, z: p.door.z, color: '#7cff9b', shape: 'square', size: 7, name: 'Zuhause' }); continue; }
       out.push({ x: p.door.x, z: p.door.z, color: this.st.biz[p.def.id] ? '#7cff9b' : '#ffd23d', shape: 'square', size: 5, name: p.def.name });
     }
     return out;
@@ -330,7 +308,7 @@ export class Shops {
     this.current = pl;
     this._esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); this.close(); } };
     addEventListener('keydown', this._esc, true);
-    if (pl.home) this._homePanel(pl); else this._shopPanel(pl.def);
+    this._shopPanel(pl.def);
     g.audio.play('ui');
   }
   close() {
@@ -344,7 +322,7 @@ export class Shops {
     p.querySelector('[data-close]').addEventListener('click', () => this.close());
     return p;
   }
-  _refresh() { const pl = this.current; if (!pl) return; if (pl.home) this._homePanel(pl); else this._shopPanel(pl.def); }
+  _refresh() { const pl = this.current; if (!pl) return; this._shopPanel(pl.def); }
   _deny(btn, text = 'Zu wenig Geld') { const t = btn.textContent; btn.textContent = text; btn.disabled = true; setTimeout(() => { btn.textContent = t; btn.disabled = false; }, 1400); }
   _pay(price, btn) {
     const g = this.game;
@@ -380,11 +358,10 @@ export class Shops {
         return `<div class="row shop-row"><label>${sw}<b>${o.name}</b><br><small>${have ? 'Gehört dir' : $(o.price)}</small></label><button class="btn ${on ? 'ghost' : ''}" data-outfit="${o.id}" ${on || !ok ? 'disabled' : ''}>${on ? 'Angezogen' : have ? 'Anziehen' : 'Kaufen'}</button></div>`;
       }).join('');
     }
-    if (def.homes) {
-      body += '<h3>Immobilien</h3><p class="shop-note">Ein Zuhause ist dein Startpunkt nach „Wasted“ (keine Krankenhauskosten). Dort kannst du schlafen: Zeit springt auf 8 Uhr, volle Gesundheit, Spiel wird gespeichert.</p>' + HOMES.map((h) => {
-        const have = st.homes.includes(h.id);
-        return `<div class="row shop-row"><label><b>${h.name}</b><br><small>${have ? 'Gehört dir' : $(h.price)}</small></label><span class="btn-pair"><button class="btn ghost" data-show="${h.id}">Karte</button>${have ? '' : `<button class="btn ${money >= h.price ? '' : 'ghost'}" data-home="${h.id}">Kaufen</button>`}</span></div>`;
-      }).join('');
+    if (def.homes && g.houses) {
+      const H = g.houses;
+      body += `<h3>Deine Häuser · ${H.count} / ${10}</h3><p class="shop-note">Jedes Gebäude in Port Solana ist zu kaufen – Einfamilienhäuser, Stadtwohnungen, Art-déco-Apartments am Ocean Drive, Penthäuser auf den Hochhäusern und Lofts im Hafen. Geh hin und drück an der Hauswand <kbd>E</kbd>: besichtigen, kaufen, reingehen. Jedes Haus ist innen anders eingerichtet, passend zu seinem Aussehen. Höchstens 10 Häuser pro Spieler. Deine Häuser sind Startpunkt nach „Wasted“, dort kannst du schlafen und bist sicher vor der Polizei.</p>`
+        + H.listHTML() + '<h3>Angebote in deiner Nähe</h3>' + H.offersHTML();
     }
     if (def.biz) {
       const lvl = st.biz[def.id] || 0, inc = def.biz.income;
@@ -396,11 +373,7 @@ export class Shops {
     const p = this._panel(`<h2>${def.name}</h2><p class="shop-sub">${def.kind} · Dein Geld: <b>${$(money)}</b></p>${body}`);
     p.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => this._buy(def, b.dataset.buy, b)));
     p.querySelectorAll('[data-outfit]').forEach((b) => b.addEventListener('click', () => this._outfit(b.dataset.outfit, b)));
-    p.querySelectorAll('[data-home]').forEach((b) => b.addEventListener('click', () => this._buyHome(b.dataset.home, b)));
-    p.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => {
-      const pl = this.places.find((x) => x.home?.id === b.dataset.show); if (!pl) return;
-      g.missions.setWaypoint(pl.door.x, pl.door.z, pl.home.name); g.hud.notify(`Ziel auf der Karte: <b>${pl.home.name}</b>`); this.close();
-    }));
+    if (def.homes) g.houses?.bind(p, () => this._refresh());
   }
 
   _buy(def, id, btn) {
@@ -444,14 +417,6 @@ export class Shops {
     this._refresh();
   }
 
-  _buyHome(id, btn) {
-    const g = this.game, h = HOMES.find((x) => x.id === id); if (!h || this.st.homes.includes(id)) return;
-    if (!this._pay(h.price, btn)) return;
-    this.st.homes = [...this.st.homes, id]; this._refreshHomeMarkers();
-    g.hud.big('Zuhause gekauft', 'passed', h.name, 3000); g.save(false);
-    this._refresh();
-  }
-
   _canDress() { return /^man_/.test(this.game.player.char.key || ''); }
   _outfit(id, btn) {
     const g = this.game, st = this.st, o = OUTFITS.find((x) => x.id === id); if (!o) return;
@@ -471,14 +436,6 @@ export class Shops {
     });
   }
 
-  _homePanel(pl) {
-    const g = this.game, h = pl.home;
-    const p = this._panel(`<h2>${h.name}</h2><p class="shop-sub">Dein Zuhause · hier wachst du nach „Wasted“ auf</p>
-      <div class="row shop-row"><label><b>Schlafen</b><br><small>Bis 8 Uhr morgens schlafen · volle Gesundheit · Spiel wird gespeichert</small></label><button class="btn" data-sleep>Schlafen</button></div>`);
-    p.querySelector('[data-sleep]').addEventListener('click', () => { this.close(); this.sleep(); });
-    void g;
-  }
-
   /** Sleep: time jumps to 8:00, full health, save. */
   sleep() {
     const g = this.game;
@@ -494,17 +451,15 @@ export class Shops {
   overviewHTML() {
     const st = this.st;
     const own = SHOPS.filter((d) => st.biz[d.id]);
-    const homes = HOMES.filter((h) => st.homes.includes(h.id));
     const t = this.tune, up = st.upgrades;
     const list = own.length ? own.map((d) => `<div class="row shop-row"><label><b>${d.name}</b><br><small>${d.kind} · Stufe ${st.biz[d.id]}</small></label><b>${$(this.incomeOf(d))}/h</b></div>`).join('') : '<p class="shop-note">Noch keine Geschäfte. Geschäfte findest du als gelbe Quadrate auf der Karte – dort mit <kbd>E</kbd> ansehen und kaufen.</p>';
     const extras = [
-      ...homes.map((h) => h.name),
       t.power > 1 ? `Motor-Tuning +${Math.round((t.power - 1) * 100)} %` : '', st.tuning.brakes ? 'Sportbremsen' : '', st.tuning.tyres ? 'Sportreifen' : '', st.tuning.armor ? 'Panzerung' : '',
       up.mag ? 'Erweitertes Magazin' : '', up.reload ? 'Schnellladegriff' : '',
       st.outfits.length > 1 ? `${st.outfits.length - 1} ${st.outfits.length === 2 ? 'Outfit' : 'Outfits'}` : '',
     ].filter(Boolean);
     return `<h2>Mein Besitz</h2><p class="shop-sub">Einnahmen: <b>${$(this.incomePerHour)}</b> pro Spielstunde · insgesamt verdient: <b>${$(st.stats.bizIncome || 0)}</b></p>
-      <h3>Geschäfte</h3>${list}<h3>Sonstiges</h3><p class="shop-note">${extras.length ? extras.join(' · ') : 'Noch nichts – schau in den Läden vorbei!'}</p>`;
+      <h3>Geschäfte</h3>${list}<h3>Häuser · ${this.game.houses?.count ?? 0} / 10</h3>${this.game.houses?.listHTML(false) ?? ''}<h3>Sonstiges</h3><p class="shop-note">${extras.length ? extras.join(' · ') : 'Noch nichts – schau in den Läden vorbei!'}</p>`;
   }
 }
 

@@ -28,6 +28,7 @@ import { AnimState } from '../entities/Characters.js';
 import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
 import { Smoke } from '../world/Particles.js';
+import { Houses } from '../gameplay/Houses.js';
 import { PAINTS } from '../entities/VehicleModels.js';
 import { culling } from '../world/Culling.js';
 import { atmosphere } from '../core/Atmosphere.js';
@@ -36,7 +37,6 @@ import { RAPIER } from '../physics/Physics.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
 const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
-const INTERIOR = { x: 2600, y: 40, z: 2600 }; // shared apartment (far outside the playable city)
 const PREVIEW_SPOT = { x: 590, y: CURB_H, z: 18 }; // promenade lawn, open view to the sunset
 // garage catalogue (prices in in-game dollars; the sports car is the free starter car)
 export const GARAGE_CARS = { plane: { price: 50000, name: 'Jumbojet (spawnt in der Luft)' }, sports: { price: 0 }, sedan: { price: 6000 }, taxi: { price: 9000 }, van: { price: 12000 }, pickup: { price: 18000 }, suv: { price: 25000 }, concept: { price: 90000 } };        // Ocean Drive promenade
@@ -103,6 +103,7 @@ export class Game {
     this.dialogue = new Dialogue(this);
     this.shops = new Shops(this);
     await this.shops.build();
+    this.houses = new Houses(this);
     this.policeEnabled = true;
     this.server = null; // 'neon1' | 'neon2' | 'neon3' while playing on a server, null = single player
     this._smokeLight = new THREE.Color();
@@ -308,6 +309,7 @@ export class Game {
 
   // ------------------------------------------------------------------ modes
   toMenu() {
+    this.houses?.leave(false, true);
     this.mode = 'menu';
     this.touch?.show(false);
     this.hud.show(false);
@@ -343,7 +345,7 @@ export class Game {
     this.audio.start();
     if (s) {
       Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) },
-        biz: s.biz && typeof s.biz === 'object' ? s.biz : {}, homes: Array.isArray(s.homes) ? s.homes : [], upgrades: s.upgrades || {}, tuning: s.tuning || {},
+        biz: s.biz && typeof s.biz === 'object' ? s.biz : {}, homes: Array.isArray(s.homes) ? s.homes : [], houses: Array.isArray(s.houses) ? s.houses : [], upgrades: s.upgrades || {}, tuning: s.tuning || {},
         outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default', military: s.military && typeof s.military === 'object' ? s.military : {} });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
@@ -367,7 +369,7 @@ export class Game {
       if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
       this.state.money = 1500; this.state.collected = []; this.state.cars = []; this.player.health = 100; this.player.armor = 0;
-      Object.assign(this.state, { biz: {}, homes: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {} });
+      Object.assign(this.state, { biz: {}, homes: [], houses: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {} });
       this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character
@@ -378,7 +380,8 @@ export class Game {
       this.player.constructor.styleOutfit(this.player.char);
       this.engine.scene.add(this.player.char.root);
     }
-    this.shops.applyOutfit(); this.shops._refreshHomeMarkers(); this.shops.payT = 120;
+    this.shops.applyOutfit(); this.shops.payT = 120;
+    this.houses.onStart();
     this.player.char.root.visible = true;
     this.cameraRig.yaw = this.player.heading; this.cameraRig.pitch = 0.15;
     this._streamParked(0, true);
@@ -552,57 +555,6 @@ export class Game {
     this.menu.openAdmin();
   }
 
-  // ------------------------------------------------------------------ houses
-  /** Door of a building next to the player (any wall of any city building), or the exit door inside. */
-  _houseDoor() {
-    const p = this.player.position;
-    if (this._interior && this.player.position.distanceTo(this._interior.exit) < 1.6) return { inside: true };
-    if (this._interior && Math.abs(p.x - INTERIOR.x) < 20 && Math.abs(p.z - INTERIOR.z) < 20) return null;
-    for (const f of this.city.footprints || []) {
-      const dx = Math.max(f.x0 - p.x, 0, p.x - f.x1), dz = Math.max(f.z0 - p.z, 0, p.z - f.z1);
-      if (dx * dx + dz * dz < 1.6 * 1.6 && (dx > 0 || dz > 0)) return { inside: false };
-    }
-    return null;
-  }
-  _useDoor(h) {
-    const p = this.player;
-    this.audio.play('door');
-    if (h.inside) { const o = this._interior.from; p.teleport(o.x, o.y, o.z, o.h); this.cameraRig.yaw = o.h; this.hud.notify('Draußen'); return; }
-    this._buildInterior();
-    this._interior.from = { x: p.position.x, y: p.position.y + 0.1, z: p.position.z, h: p.heading + Math.PI };
-    p.teleport(INTERIOR.x, INTERIOR.y + 0.05, INTERIOR.z + 3, Math.PI); this.cameraRig.yaw = Math.PI;
-    this.police.clear?.();
-    this.hud.notify('Im Haus · <kbd>E</kbd> an der Tür zum Verlassen');
-  }
-  /** One furnished apartment (built once, far outside the city) used as the inside of every house. */
-  _buildInterior() {
-    if (this._interior) return;
-    const I = INTERIOR, W = 10, D = 9, H = 3.2, g = new THREE.Group(); g.name = 'interior';
-    const mat = (c, r = 0.8, m = 0) => this.engine.prepMaterial(new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }));
-    const box = (w, h, d, x, y, z, m, col = true) => {
-      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(I.x + x, I.y + y, I.z + z); o.castShadow = o.receiveShadow = true; g.add(o);
-      if (col) this.physics.addStaticBox(I.x + x, I.y + y, I.z + z, w / 2, h / 2, d / 2);
-      return o;
-    };
-    const wall = mat(0xe8e0d2), floor = mat(0x8a5a3a, 0.55), wood = mat(0x5a3a24, 0.6), fabric = mat(0x9a7a62, 0.6), white = mat(0xf2f2f2, 0.5);
-    this.assets.pbr('brown_leather', { arm: false }).then((t) => { fabric.map = t.map; fabric.normalMap = t.normalMap; fabric.color.set(0xffffff); fabric.needsUpdate = true; }); // leather sofa
-    box(W, 0.2, D, 0, -0.1, 0, floor); box(W, 0.2, D, 0, H + 0.1, 0, wall);
-    box(0.2, H, D, -W / 2, H / 2, 0, wall); box(0.2, H, D, W / 2, H / 2, 0, wall);
-    box(W, H, 0.2, 0, H / 2, -D / 2, wall); box(W, H, 0.2, 0, H / 2, D / 2, wall);
-    // exit door (on the back wall behind the spawn point)
-    box(1.1, 2.2, 0.08, 0, 1.1, D / 2 - 0.12, wood, false);
-    box(0.08, 0.08, 0.12, 0.4, 1.05, D / 2 - 0.2, mat(0xd4af37, 0.3, 1), false);
-    // furniture
-    box(2.4, 0.45, 0.9, -2.8, 0.25, -3.6, fabric); box(2.4, 0.7, 0.25, -2.8, 0.6, -4.1, fabric);   // sofa
-    box(1.4, 0.45, 0.8, -2.8, 0.25, -2.2, wood);                                                   // coffee table
-    box(2, 0.5, 2.2, 3.2, 0.3, -3.1, white); box(2, 0.25, 0.4, 3.2, 0.9, -4.2, wood);              // bed
-    box(1.6, 0.8, 0.5, 3.6, 0.4, 2.6, wood); box(1.2, 0.7, 0.05, 3.6, 1.35, 2.8, mat(0x111111, 0.2, 0.3), false); // TV
-    box(0.6, 0.05, 0.6, 0, H - 0.05, 0, this.engine.prepMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d0, emissiveIntensity: 4 })), false); // ceiling lamp
-    box(2.4, 0.02, 1.6, -2.8, 0.01, -2.3, mat(0x9a2f3f, 1), false);                               // rug
-    this.engine.scene.add(g);
-    this._interior = { group: g, exit: new THREE.Vector3(I.x, I.y, I.z + D / 2 - 0.9) };
-  }
-
   // ------------------------------------------------------------------ airplane
   /** Spawns the jumbo jet in the air (450 m, in flight) with the player in the cockpit. */
   spawnPlane() {
@@ -697,7 +649,8 @@ export class Game {
 
   _saveData() {
     const p = this.player, v = p.vehicle;
-    const pos = this.plane || p.parachute ? SPAWN : v ? v.position : p.position; // never save a position in the air
+    // never save a position in the air or inside a house (the flat is only built while you are in it)
+    const pos = this.plane || p.parachute ? SPAWN : v ? v.position : this.houses?.savePosition() || p.position;
     const heading = v ? Math.atan2(v.forward().x, v.forward().z) : p.heading;
     return {
       ...this.state, hour: this.sky.hour, position: { x: pos.x, y: Math.max(pos.y, 0.2), z: pos.z, heading }, character: this.settings.get('character'),
@@ -739,7 +692,7 @@ export class Game {
     this.audio.play('wasted');
     this.engine.finish.uniforms.wasted.value = 1;
     this.police.clear(); this.military.onPlayerDown(); this.missions.active && this.missions.fail('Du bist gestorben.');
-    const home = this.shops.homeSpawn();
+    const home = this.houses.homeSpawn(this.player.position);
     setTimeout(() => (home ? this._respawn(home, `Du wachst zu Hause auf · <b>${home.name}</b>`, 0) : this._respawn(HOSPITAL, 'Port Solana General Hospital · Behandlungskosten −$200', 200)), 4200);
   }
 
@@ -959,6 +912,7 @@ export class Game {
       this.missions.update(dt);
       this.dialogue.update(dt);
       this.shops.update(dt);
+      this.houses.update(dt);
       // tuning bought at Coast Customs works in whatever car the player drives
       const tv = this.player.vehicle;
       if (this._tunedV && this._tunedV !== tv) { this._tunedV.phys.tune = null; this._tunedV.phys.boost = 1; }
@@ -993,7 +947,7 @@ export class Game {
     if (!p.vehicle && !this.missionHint && input.action('mission') && this.military.tryInteract()) return;
     if (!p.vehicle && !this.missionHint && input.action('mission')) {
       const ped = this.dialogue.target(); if (ped) { this.dialogue.start(ped); return; }
-      const h = this._houseDoor(); if (h) { this._useDoor(h); return; }
+      const h = this.houses.target(); if (h) { this.houses.use(h); return; }
     }
     if (this.isAdmin) {
       if (input.action('fly')) this.toggleFly();
@@ -1096,15 +1050,25 @@ export class Game {
     if (!hint && !p.vehicle && this.parkedPlane && p.position.distanceTo(this.parkedPlane.position) < 22) hint = '<kbd>F</kbd> Einsteigen · <b>Jumbojet</b>';
     if (!hint && !p.dead) hint = this.military.hint();
     if (!hint && !p.vehicle && !p.dead) { const ped = this.dialogue.target(); if (ped) hint = this.dialogue.hint(ped); }
-    if (!hint && !p.vehicle && !p.dead) { const h = this._houseDoor(); if (h) hint = h.inside ? '<kbd>E</kbd> Haus verlassen' : '<kbd>E</kbd> Haus betreten'; }
+    if (!hint && !p.vehicle && !p.dead) { const h = this.houses.target(); if (h) hint = this.houses.hint(h); }
     this.hud.hint(hint);
   }
 
   _dynamicLights(dt) {
     const night = this.sky.nightFactor;
+    // inside a house: the light pool sits in the flat's lamps (warm room light, on day and night)
+    const inner = this.houses?.lamps;
+    if (inner) {
+      for (let k = 0; k < this.lampLights.length; k++) {
+        const l = this.lampLights[k], s = inner[k];
+        if (!s) { l.intensity = 0; continue; }
+        l.position.set(s.x, s.y, s.z); l.intensity = 6 + night * 10;
+      }
+      this._lampT = 0;
+    }
     const cam = this.engine.camera.position;
     const lamps = this.city.streetLights.lights;
-    if (night > 0.05) {
+    if (inner) { /* lamps placed above */ } else if (night > 0.05) {
       // nearest lamps (cheap partial sort every few frames)
       this._lampT = (this._lampT || 0) - dt;
       if (this._lampT <= 0) {
@@ -1176,7 +1140,7 @@ export class Game {
     const rv = this._rainVis;
     this.sky.overcast = rv * 0.75;
     const e = this.engine;
-    this.rain.update(dt, e.camera, rv, 0.3 + (1 - this.sky.nightFactor) * 0.7);
+    this.rain.update(dt, e.camera, this.houses?.inside ? 0 : rv, 0.3 + (1 - this.sky.nightFactor) * 0.7); // no rain indoors
     e.scene.fog.density *= 1 + rv * 2.2;
     e.renderer.toneMappingExposure *= 1 - rv * 0.15;
     e.csm.lights.forEach((l) => { l.intensity *= 1 - rv * 0.7; });
@@ -1186,6 +1150,7 @@ export class Game {
   blips() {
     const out = this.missions.blips();
     for (const b of this.shops.blips()) out.push(b);
+    for (const b of this.houses.blips()) out.push(b);
     for (const b of this.mp.blips()) out.push(b);
     for (const b of this.military.blips()) out.push(b);
     for (const c of this.police.cars) out.push({ x: c.position.x, z: c.position.z, color: Math.floor(this.engine.time * 4) % 2 ? '#e33' : '#36f', size: 5, edge: this.police.wanted > 0 });

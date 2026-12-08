@@ -35,6 +35,8 @@ export async function onRequestPut({ request, env, params }) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return error('invalid save');
   const money = Math.max(0, Math.min(1e9, Math.floor(Number(data.money) || 0)));
   data.money = money;
+  // houses: at most 10 different buildings (on a server the house_owners table is the real owner list)
+  if (data.houses !== undefined) data.houses = Array.isArray(data.houses) ? [...new Set(data.houses.filter((x) => Number.isInteger(x) && x >= 0 && x < 100000))].slice(0, 10) : [];
   const now = Date.now();
   if (server) {
     await env.DB.prepare(`INSERT INTO server_saves (player_id, server, data, money, updated_at) VALUES (?, ?, ?, ?, ?)

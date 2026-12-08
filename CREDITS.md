@@ -27,6 +27,20 @@
   metal_plate_02 (Spinde); Modelle old_bed_frame, metal_office_desk, SchoolChair_01, drawer_cabinet, steel_frame_shelves_01,
   mounted_fluorescent_lights, vintage_radio_transceiver, korean_fire_extinguisher_01, wall_clock, metal_stool_01, ArmChair_01,
   painted_wooden_cabinet, standing_chalkboard_01, WoodenTable_01
+- **Häuser & Wohnungen (Innenräume aller kaufbaren Gebäude):** Texturen herringbone_parquet, laminate_floor_02, dark_wooden_planks, diagonal_parquet,
+  wood_floor (Parkett, Dielen, Treppen), marble_01, grey_cartago_01, floor_tiles_06, patterned_terracotta_tiling, concrete_floor_worn_001 (Böden),
+  plastered_wall_04, white_plaster_02, beige_wall_001, painted_brick, red_brick_03 (Wände), ceiling_interior (Decken), kitchen_wood (Küchenfronten),
+  granite_tile, marble_01 (Arbeitsplatten, Fensterbänke), fabric_pattern_07, fabric_pattern_05, poly_wool_herringbone, dirty_carpet (Teppiche);
+  Modelle Sofa_01, sofa_02, sofa_03, painted_wooden_sofa, vintage_day_bed, ArmChair_01, GreenChair_01, Rockingchair_01, mid_century_lounge_chair,
+  modern_arm_chair_01, Ottoman_01, CoffeeTable_01, coffee_table_round_01, modern_coffee_table_01, modern_coffee_table_02, industrial_coffee_table,
+  WoodenTable_01, dining_table, round_wooden_table_02, gallinera_table, gallinera_chair, painted_wooden_chair_01, dining_chair_02, metal_stool_01,
+  metal_stool_02, bar_chair_round_01, GothicBed_01, old_bed_frame, ClassicNightstand_01, painted_wooden_nightstand, modern_wooden_cabinet,
+  painted_wooden_cabinet, vintage_wooden_drawer_01, wooden_bookshelf_worn, chinese_cabinet, GothicCommode_01, ClassicConsole_01, drawer_cabinet,
+  steel_frame_shelves_01, steel_frame_shelves_03, metal_office_desk, Chandelier_01, Chandelier_02, modern_ceiling_lamp_01, hanging_industrial_lamp,
+  caged_hanging_light, ceiling_fan, industrial_wall_lamp, desk_lamp_arm_01, Television_01, television_02, boombox, electric_stove, vintage_microwave,
+  vintage_electric_kettle, potted_plant_01, potted_plant_02, potted_plant_04, fancy_picture_frame_01, ornate_mirror_01, wall_clock, dartboard,
+  ceramic_vase_01, ceramic_vase_03, throw_pillows_01, vintage_grandfather_clock_01, scandinavian_masonry_heater, bronze_shark_statue,
+  marble_bust_01, chess_set, wooden_crate_01, Barrel_01 (Loft)
 
 Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
 

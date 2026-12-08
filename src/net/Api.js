@@ -91,6 +91,11 @@ export class Api {
     return local;
   }
 
+  /** Houses on a server: [{b, owner, mine}] (gameplay/Houses.js). */
+  houses(server) { return this._req('/houses?server=' + encodeURIComponent(server)); }
+  /** Buy or sell a house on a server ('buy' | 'sell'); the server decides (one owner, max. 10 per player). */
+  houseAction(server, building, action) { return this._req('/houses', { method: 'POST', body: JSON.stringify({ server, building, action }) }); }
+
   async saveGame(data, server = null) {
     data.savedAt = Date.now();
     try { localStorage.setItem(this._localKey(server), JSON.stringify(data)); } catch { /* ignore */ }

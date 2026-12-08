@@ -8,6 +8,7 @@ import { applyArmPose, holdWeapon, pumpOffset } from '../gameplay/Combat.js';
 import { GUNS, isGun } from '../gameplay/Weapons.js';
 import { buildPlaneMesh } from '../entities/Airplane.js';
 import { buildHeliMesh, buildJetMesh } from '../entities/MilitaryVehicles.js';
+import { buildSubMesh } from '../gameplay/Submarines.js';
 
 const SEND_HZ = 10;
 const DELAY = 0.12;          // interpolation delay (s)
@@ -110,12 +111,13 @@ class Remote {
     this.pos.set(s.x, s.y, s.z); this.heading = s.h; this.speed = s.sp || 0;
     this.vel.copy(this.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     const dist = this.pos.distanceTo(camPos);
-    if (s.v === 'plane' || s.v === 'heli' || s.v === 'jet') {
+    if (s.v === 'plane' || s.v === 'heli' || s.v === 'jet' || s.v === 'sub') {
       // another player flies the jumbo jet / a helicopter / a fighter jet from Fort Solana
       this._disposeCar(); if (this.avatar) this.avatar.root.visible = false;
       if (this.plane && this.planeKind !== s.v) { this.plane.removeFromParent(); this.plane = null; }
-      if (!this.plane) { const e = this.mp.game.engine; this.plane = s.v === 'heli' ? buildHeliMesh(e) : s.v === 'jet' ? buildJetMesh(e) : buildPlaneMesh(e); this.planeKind = s.v; e.scene.add(this.plane); }
+      if (!this.plane) { const e = this.mp.game.engine; this.plane = s.v === 'heli' ? buildHeliMesh(e) : s.v === 'jet' ? buildJetMesh(e) : s.v === 'sub' ? buildSubMesh(e) : buildPlaneMesh(e); this.planeKind = s.v; e.scene.add(this.plane); }
       if (s.v === 'heli') this.plane.userData.spin(dt, 1);
+      if (s.v === 'sub') this.plane.userData.prop.rotation.z += (s.sp || 0) * dt * 2.2;
       if (s.v === 'jet' && this.plane.userData.gear) this.plane.userData.gear.visible = this.pos.y < 40;
       this.plane.visible = true; this.plane.position.copy(this.pos); if (s.q) this.plane.quaternion.fromArray(s.q);
       this.tag.position.set(this.pos.x, this.pos.y + 14, this.pos.z); this.tag.visible = dist < 1500;

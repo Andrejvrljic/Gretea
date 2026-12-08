@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GeoBuilder } from '../core/GeoBuilder.js';
 import { makeCanvas, canvasTexture, rng } from '../core/utils.js';
+import { seabedCollider } from './Seabed.js';
 import { DISTRICT, ROAD_HALF, SIDEWALK, CURB_H, N_ROADS, CITY_MIN, CITY_MAX, CITY_EDGE, BEACH, BAY, roadPos, LANE_W } from './CityLayout.js';
 
 const FAR = 3200;
@@ -104,8 +105,9 @@ export function buildGround(layout, mats, engine) {
   }
   colliders.push({ type: 'trimesh', vertices: new Float32Array(tv), indices: new Uint32Array(ti), tag: 'sand' });
   // sea floor
-  colliders.push({ type: 'box', x: 2000, y: -6.5, z: 0, hx: 1200, hy: 1, hz: 3000 });
-  colliders.push({ type: 'box', x: -1000, y: -6.5, z: -2000, hx: 2500, hy: 1, hz: 1400 });
+  // open sea east of the beach: deep floor (Seabed.js), the bay keeps its shallow floor
+  { const sb = seabedCollider(); colliders.push({ type: 'trimesh', vertices: sb.vertices, indices: sb.indices, tag: 'seabed' }); }
+  colliders.push({ type: 'box', x: -1340, y: -6.5, z: -2000, hx: 2160, hy: 1, hz: 1400 }); // bay floor (ends where the deep sea begins)
 
   // --- road markings
   const marks = new GeoBuilder({ color: true });

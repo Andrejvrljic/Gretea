@@ -1,10 +1,11 @@
 import { AIRPORT_AREA } from './Airport.js';
 import * as THREE from 'three';
-import { CityLayout, DISTRICT, SIDEWALK, CURB_H, CITY_MAX, CITY_EDGE, BEACH, BAY, ROAD_HALF, BEACH_BAR } from './CityLayout.js';
+import { CityLayout, DISTRICT, SIDEWALK, CURB_H, CITY_MAX, CITY_EDGE, BEACH, BAY, ROAD_HALF, BEACH_BAR, PIER } from './CityLayout.js';
 import { createMaterials } from './Materials.js';
 import { createBuildingMaterial, generateBuildings } from './Buildings.js';
 import { buildGround } from './Ground.js';
 import { createOcean } from './Ocean.js';
+import { Seabed } from './Seabed.js';
 import { createPalms, instanceModel } from './Vegetation.js';
 import { createStreetLights, TrafficLights, streetFurniturePlacements } from './Props.js';
 import { rng } from '../core/utils.js';
@@ -68,6 +69,8 @@ export class City {
     onStep('Ozean');
     this.ocean = await createOcean(assets, engine);
     this.group.add(this.ocean);
+    this.seabed = new Seabed(engine, assets);
+    this.group.add(this.seabed.group);
 
     onStep('Vegetation');
     this.footprints = b.footprints;
@@ -132,10 +135,10 @@ export class City {
     if (physics) {
       // west and south: at the far end of the suburbs, so the outer towns can be driven into
       physics.addStaticBox(-1760, 20, -170, 2, 160, 1980); // west: tall enough for the hills west of the bay
-      physics.addStaticBox(0, 20, 1760, 1800, 40, 2);
-      // east and north: behind the beach and behind the North Hills (across the Bay Bridge)
-      physics.addStaticBox(1000, 20, -200, 2, 60, 1960);
-      physics.addStaticBox(0, 20, -2140, 1800, 60, 2);
+      physics.addStaticBox(100, 20, 1760, 1900, 70, 2);
+      // east: far out at sea (room for the submarines above the deep sea floor); north: behind the North Hills
+      physics.addStaticBox(2000, 20, -200, 2, 70, 1960); // the detailed (wavy) ocean grid reaches x = 2020
+      physics.addStaticBox(100, 20, -2140, 1900, 70, 2);
     }
     return this;
   }
@@ -195,11 +198,12 @@ export class City {
     }
     // remove any palm standing on a road
     const BB = BEACH_BAR; // the beach bar deck stays free
-    return out.filter((p) => !L.isOnRoad(p.x, p.z) && !(p.x > BB.x0 - 3 && p.x < BB.x1 + 3 && p.z > BB.z0 - 3 && p.z < BB.z1 + 3));
+    return out.filter((p) => !L.isOnRoad(p.x, p.z) && !(p.x > BB.x0 - 3 && p.x < BB.x1 + 3 && p.z > BB.z0 - 3 && p.z < BB.z1 + 3)
+      && !(p.x > PIER.x0 - 6 && Math.abs(p.z - PIER.z) < PIER.w / 2 + 4)); // the jetty stays free too
   }
 
   update(dt, sky, camera) {
-    if (camera) { culling.update(camera); updateCulledSets(camera); }
+    if (camera) { culling.update(camera); updateCulledSets(camera); this.seabed?.update(camera); }
     this.trafficLights.update(dt);
     const night = sky.nightFactor;
     this.streetLights.setNight(night);

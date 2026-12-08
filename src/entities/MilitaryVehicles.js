@@ -343,7 +343,7 @@ export class Helicopter {
     }
     this.position.addScaledVector(this.vel, dt);
     // touchdown
-    if (this.position.y <= this.groundY + 0.02) {
+    if (this.position.y <= Math.max(this.groundY, SEA_LEVEL - 0.4) + 0.02) {
       if (this.groundY < SEA_LEVEL + 0.2 && !this.game?.grenades?.inCrater(this.position.x, this.position.z)) { this.crashed = true; this.crashWhy = 'Wasser'; return this.stats(); }
       if (!this.onGround && (this.vel.y < -8 || Math.hypot(this.vel.x, this.vel.z) > 22)) { this.crashed = true; this.crashWhy = 'Harte Landung'; return this.stats(); }
       this.position.y = this.groundY; if (!this.onGround) this.vel.y = 0;

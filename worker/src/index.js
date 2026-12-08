@@ -242,7 +242,7 @@ export class GameRoom extends DurableObject {
   grenade(ws, a, m, { k = 'nade', range = 60, gap = 900 } = {}) {
     const num = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5 ? Math.round(v * 100) / 100 : null);
     const x = num(m.x), y = num(m.y), z = num(m.z);
-    if (x === null || y === null || z === null || !a.s || a.s.v) return;
+    if (x === null || y === null || z === null || !a.s || (a.s.v && !(k === 'rocket' && a.s.v === 'sub'))) return; // on foot (torpedoes: from the submarine)
     const now = Date.now(), key = k + 'T';
     if (a[key] && now - a[key] < gap) return;
     // grenade: thrown range + rolling + own movement during the fuse; rocket: flight range of the launcher

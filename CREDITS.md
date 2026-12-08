@@ -22,6 +22,8 @@
   Texturen blue_metal_plate (brünierter Stahl von Sturmgewehr, Minigun, Raketenwerfer, Schrotflinte), rubber_tiles (schwarzer Kunststoff: Griffe,
   Schäfte, Magazine), green_metal_rust (olivgrünes Rohr des Raketenwerfers und der Raketen), dark_wood (Nussholz-Schaft und Pumpe
   der Schrotflinte) – Formen von Sturmgewehr, Raketenwerfer, Minigun und Schrotflinte sind aus einfachen Körpern gebaut, alle Oberflächen sind diese Fototexturen (`tools/fetch-weapons.mjs`)
+- **U-Boote und Steg vor Solana Beach:** Texturen metal_plate_02 (Rumpf, Turm, Ruder, Poller), weathered_planks (Holzsteg),
+  coast_sand_rocks_02 (tiefer Meeresboden mit Steinen) – die U-Boote sind aus einfachen Körpern gebaut, alle Oberflächen sind diese Fototexturen
 - **Innenräume Fort Solana (Kasernen, Kommandantur, Wache, Rekrutierungsbüro):** Texturen plastered_wall_04 (Wände), ceiling_interior (Decken),
   floor_tiles_06, wood_floor, concrete_floor_worn_001 (Böden), dirty_carpet (Läufer, Teppiche), fabric_pattern_05 (Matratzen, Decken),
   metal_plate_02 (Spinde); Modelle old_bed_frame, metal_office_desk, SchoolChair_01, drawer_cabinet, steel_frame_shelves_01,

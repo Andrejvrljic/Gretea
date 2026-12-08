@@ -199,6 +199,15 @@ export class Audio {
         const v = opts.vol ?? 1; if (v < 0.02) break;
         noiseHit(1800, 3, 0.2 * v, 0.05); noiseHit(450, 2, 0.12 * v, 0.06, 'lowpass');
         setTimeout(() => { noiseHit(2400, 3, 0.22 * v, 0.045); noiseHit(500, 2, 0.12 * v, 0.05, 'lowpass'); }, 190); break; }
+      case 'sonar': { // submarine sonar: clear ping with a faint echo
+        const v = opts.vol ?? 1;
+        for (const [d, a] of [[0, 0.09], [0.55, 0.025]]) {
+          const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 1320;
+          const g = ctx.createGain(); o.connect(g); g.connect(this.sfx);
+          g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(a * v, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 1.3);
+          o.start(t + d); o.stop(t + d + 1.4);
+        }
+        break; }
       case 'spin': { // minigun barrels spinning up / down
         const v = opts.vol ?? 1, up = opts.up !== false, dur = opts.dur || 0.5;
         const o = ctx.createOscillator(); o.type = 'sawtooth';

@@ -333,7 +333,7 @@ export class Combat {
       if (this.pumpT > 0.7) this.pumpT = -1;
     }
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = this.magazine; } }
-    const able = !p.vehicle && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
+    const able = !p.vehicle && !g.plane && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
     if (!able) {
       this.aiming = false; p.aiming = false; this.punchT = -1; this.tossT = -1; this.spinK = 0;
       g.grenades?.preview(false); g.cameraRig.scope = 0;

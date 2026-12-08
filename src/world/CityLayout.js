@@ -16,6 +16,7 @@ export const CITY_EDGE = CITY_MAX + ROAD_HALF + SIDEWALK; // 562.5
 export const BEACH = { promenadeEnd: 592, shoreX: 680, sandEnd: 820 };
 export const BAY = { wallZ: -572, waterY: -0.6, westX: -1000 }; // westX: west shore (land beyond it)
 export const SEA_LEVEL = -0.6;
+export const PIER = { x0: 624, x1: 850, z: 140, w: 4, y: 0.6, rampEnd: 640 }; // submarine jetty off Solana Beach (gameplay/Submarines.js)
 export const BEACH_BAR = { x0: 606, x1: 624, z0: -2, z1: 10 }; // deck of the beach bar (kept free of palms)
 export const WORLD_BOUNDS = { minX: -660, maxX: 900, minZ: -900, maxZ: 660 };
 

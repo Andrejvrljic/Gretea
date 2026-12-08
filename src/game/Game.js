@@ -21,6 +21,7 @@ import { Combat } from '../gameplay/Combat.js';
 import { Grenades } from '../gameplay/Grenades.js';
 import { AdminFx, NO_BOOST } from '../gameplay/AdminFx.js';
 import { Military } from '../gameplay/Military.js';
+import { Submarines } from '../gameplay/Submarines.js';
 import { Airplane } from '../entities/Airplane.js';
 import { buildAirport } from '../world/Airport.js';
 import { buildNorthHills, lookoutBays } from '../world/NorthHills.js';
@@ -100,6 +101,7 @@ export class Game {
     this.grenades = new Grenades(this);
     this.adminFx = new AdminFx(this);
     this.military = new Military(this);
+    this.subs = new Submarines(this); this.subs.build();
     this.dialogue = new Dialogue(this);
     this.shops = new Shops(this);
     await this.shops.build();
@@ -575,6 +577,7 @@ export class Game {
   }
   _updatePlane(dt) {
     const pl = this.plane, p = this.player;
+    if (pl.kind === 'sub') { this.subs.drive(dt); return; }
     const st = pl.kind === 'heli' ? pl.update(dt, this.military.heliInput(this.input)) : pl.update(dt, this.input);
     p.teleport(pl.position.x, pl.position.y - 8, pl.position.z, p.heading);
     p.char.root.visible = false;
@@ -904,6 +907,7 @@ export class Game {
       this.grenades.update(dt);
       this.adminFx.update(dt);
       this.military.update(dt);
+      this.subs.update(dt);
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);
@@ -932,7 +936,12 @@ export class Game {
     }
     this.sky.update(dt, e.camera); e.applySky(this.sky);
     // under water: dense blue-green haze
-    if (e.camera.position.y < SEA_LEVEL - 0.08 && !this.grenades.inCrater(e.camera.position.x, e.camera.position.z)) { e.scene.fog.color.setRGB(0.03, 0.17, 0.2); e.scene.fog.density = 0.075; }
+    const underwater = e.camera.position.y < SEA_LEVEL - 0.08 && !this.grenades.inCrater(e.camera.position.x, e.camera.position.z);
+    if (underwater) { e.scene.fog.color.setRGB(0.03, 0.17, 0.2); e.scene.fog.density = 0.075; }
+    // deeper down (diving, submarine) the sky is no longer visible through the water: only the blue-green haze
+    const deep = underwater && e.camera.position.y < SEA_LEVEL - 1.5;
+    this.sky.dome.visible = !deep;
+    e.scene.background = deep ? (this._uwBg || (this._uwBg = new THREE.Color())).copy(e.scene.fog.color) : null;
     this.city.update(dt, this.sky, e.camera);
     this._wetness(dt);
     e.finish.uniforms.speedBlur.value = this.player.vehicle ? clamp((this.player.vehicle.speed - 25) / 40, 0, 1) * 0.9 : 0;
@@ -960,7 +969,7 @@ export class Game {
     if (this.parkedPlane && !p.vehicle && p.position.distanceTo(this.parkedPlane.position) < 22 && input.action('enter')) {
       this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this._boardLock = true; this.audio.play('door'); return;
     }
-    if (!p.vehicle && input.action('enter') && this.military.tryBoard()) { this._boardLock = true; return; }
+    if (!p.vehicle && input.action('enter') && (this.military.tryBoard() || this.subs.tryBoard())) { this._boardLock = true; return; }
     if (input.action('enter')) {
       if (p.vehicle) this.exitVehicle();
       else if (!p.ragdoll && !this._jack) { const v = this.nearestEnterable(); if (v) { if (v.speed < 6) this._startCarjack(v, v.isTraffic); else this.enterVehicle(v); } }
@@ -1051,6 +1060,7 @@ export class Game {
     if (!hint && p.vehicle?.phys.isUpsideDown() && p.vehicle.speed < 2) hint = '<kbd>R</kbd> Auto aufrichten';
     if (!hint && !p.vehicle && this.parkedPlane && p.position.distanceTo(this.parkedPlane.position) < 22) hint = '<kbd>F</kbd> Einsteigen · <b>Jumbojet</b>';
     if (!hint && !p.dead) hint = this.military.hint();
+    if (!hint && !p.dead) hint = this.subs.hint();
     if (!hint && !p.vehicle && !p.dead) { const ped = this.dialogue.target(); if (ped) hint = this.dialogue.hint(ped); }
     if (!hint && !p.vehicle && !p.dead) { const h = this.houses.target(); if (h) hint = this.houses.hint(h); }
     this.hud.hint(hint);
@@ -1155,6 +1165,7 @@ export class Game {
     for (const b of this.houses.blips()) out.push(b);
     for (const b of this.mp.blips()) out.push(b);
     for (const b of this.military.blips()) out.push(b);
+    for (const b of this.subs.blips()) out.push(b);
     for (const c of this.police.cars) out.push({ x: c.position.x, z: c.position.z, color: Math.floor(this.engine.time * 4) % 2 ? '#e33' : '#36f', size: 5, edge: this.police.wanted > 0 });
     if (this.player.vehicle) return out;
     return out;

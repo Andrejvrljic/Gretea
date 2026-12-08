@@ -5,6 +5,61 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 const BASE = (import.meta.env.BASE_URL || './') + 'assets/';
 
+// ------------------------------------------------------------------ reversible image release (see Assets._release)
+const SRC = new WeakMap();    // Source -> release state
+const USERS = new WeakMap();  // Source -> Set of (weak) textures that share it
+const TRACKED = new WeakSet();
+const STATES = new Set(), RESTORES = { n: 0 }; // for diagnostics (window.__texStats)
+if (typeof window !== 'undefined') window.__texStats = () => { let rel = 0, restoring = 0, kept = 0; for (const st of STATES) { if (st.restoring) restoring++; else if (st.isReleased()) rel++; else kept++; } return { sources: STATES.size, released: rel, restoring, kept, restores: RESTORES.n }; };
+const weak = (t) => (typeof WeakRef !== 'undefined' ? new WeakRef(t) : { deref: () => t });
+function trackTexture(t) {
+  if (TRACKED.has(t)) return; TRACKED.add(t);
+  let s = USERS.get(t.source); if (!s) USERS.set(t.source, (s = new Set()));
+  s.add(weak(t));
+}
+function liveUsers(src) {
+  const out = [], s = USERS.get(src); if (!s) return out;
+  for (const r of s) { const t = r.deref(); if (t && t.source === src) out.push(t); else s.delete(r); }
+  return out;
+}
+// clones (texture.clone() for other repeats etc.) share the source: they must be known so that a restore reaches them
+const _copy = THREE.Texture.prototype.copy;
+THREE.Texture.prototype.copy = function (src) {
+  _copy.call(this, src);
+  const st = SRC.get(this.source);
+  if (st) { trackTexture(src); trackTexture(this); this.onUpdate = st.onUp; }
+  return this;
+};
+
+function loadImage(url) {
+  return new Promise((res, rej) => {
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async';
+    im.onload = () => res(im); im.onerror = () => rej(new Error('image ' + url)); im.src = url;
+  });
+}
+
+/** Source -> function that decodes the embedded image of a glb texture again (the glb data is still in memory). */
+function glbReloads(gltf, url) {
+  const map = new Map(), parser = gltf.parser, json = parser?.json;
+  if (!json?.textures || !json.images) return map;
+  for (const [obj, ref] of parser.associations) {
+    if (!obj?.isTexture || ref?.textures === undefined || map.has(obj.source)) continue;
+    const td = json.textures[ref.textures]; if (!td) continue;
+    const si = td.source ?? td.extensions?.EXT_texture_webp?.source ?? td.extensions?.EXT_texture_avif?.source;
+    const img = json.images[si]; if (!img) continue;
+    if (img.bufferView !== undefined) {
+      map.set(obj.source, () => parser.getDependency('bufferView', img.bufferView).then((buf) => {
+        const u = URL.createObjectURL(new Blob([buf], { type: img.mimeType || 'image/png' }));
+        return loadImage(u).finally(() => URL.revokeObjectURL(u));
+      }));
+    } else if (img.uri && !img.uri.startsWith('data:')) {
+      const base = url.slice(0, url.lastIndexOf('/') + 1);
+      map.set(obj.source, () => loadImage(base + img.uri));
+    }
+  }
+  return map;
+}
+
 /**
  * Central asset loader with weighted progress reporting.
  * All assets are CC0 (Poly Haven) or from the three.js / Khronos / Babylon.js sample repositories (see CREDITS.md).
@@ -38,23 +93,86 @@ export class Assets {
   url(path) { return BASE + path; }
 
   /**
-   * After the first upload the pixels live on the GPU; the CPU copy (decoded image / canvas) is dropped. The
-   * average colour is kept for code that only needs that (far-away car models). Should the texture ever be
-   * uploaded again it becomes a 1x1 pixel of that colour instead of failing.
+   * After the first upload the pixels live on the GPU; the CPU copy (decoded image / canvas) is dropped (phones and
+   * tablets have little memory per tab). The average colour is kept for code that only needs that (far-away car
+   * models). The release is reversible: should three.js ever have to upload the texture again (WebGL context
+   * restored, texture disposed, a clone with other sampler settings, ...) the full image is loaded again from its
+   * file / the glb and uploaded once more, instead of leaving a flat 1x1 colour (players looked silver, roads black).
    */
-  _release(t) {
-    if (!this.releaseImages || t.onUpdate) return;
-    t.onUpdate = () => {
-      const im = t.image; t.onUpdate = null;
-      if (!im || !(im.width > 1)) return;
-      try {
+  _release(t, reload) {
+    if (!this.releaseImages) return;
+    trackTexture(t);
+    let st = SRC.get(t.source);
+    if (!st) st = this._releaseState(t.source, reload);
+    else if (!st.reload && reload) st.reload = reload;
+    t.onUpdate = st.onUp;
+  }
+
+  _releaseState(src, reload) {
+    const st = { restoring: false, reload, small: null, avg: null, used: new WeakSet(), pending: null, timer: 0 };
+    // onUpdate runs only when three.js really uploaded pixels of this source
+    st.onUp = (tex) => {
+      st.used.add(tex);
+      if (src.data === st.small) { this._restore(src, st); return; } // the 1x1 stand-in went up: load the real image again
+      if (st.restoring) return;
+      if (st.pending) { st.pending.delete(tex); if (st.pending.size) return; }
+      this._drop(src, st);
+    };
+    // a needsUpdate while released (texture clones do that) must not upload the 1x1 stand-in over the good GPU copy
+    Object.defineProperty(src, 'needsUpdate', { configurable: true, set: (v) => { if (v === true && src.data !== st.small) src.version++; } });
+    st.isReleased = () => !!st.small && src.data === st.small;
+    SRC.set(src, st); STATES.add(st);
+    return st;
+  }
+
+  /** Frees the CPU pixels of a source (they are on the GPU now). */
+  _drop(src, st) {
+    clearTimeout(st.timer); st.timer = 0; st.pending = null;
+    const im = src.data;
+    if (!im || im === st.small || !(im.width > 1)) return;
+    try {
+      if (!st.small) {
         const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
         g.drawImage(im, 0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data;
-        t.userData.avg = [d[0], d[1], d[2]];
+        st.small = c; st.avg = [d[0], d[1], d[2]];
+      }
+      for (const u of liveUsers(src)) u.userData.avg = st.avg;
+      if (st.reload) { // only images that can be loaded again are freed
         if (im.close) im.close(); else if (typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement && im.id !== 'game-canvas') im.width = im.height = 1;
-        t.source.data = c; // no version bump: nothing is uploaded again
-      } catch { /* keep it */ }
-    };
+        src.data = st.small; // no version bump: nothing is uploaded again
+      }
+    } catch { /* keep it */ }
+  }
+
+  /** Loads the full image of a released source again and lets the textures that showed the stand-in upload it. */
+  _restore(src, st) {
+    if (st.restoring || !st.reload) return;
+    st.restoring = true; RESTORES.n++;
+    Promise.resolve().then(() => st.reload()).then((im) => {
+      st.restoring = false;
+      if (src.data !== st.small) return; // replaced meanwhile
+      src.data = this._fit(im);
+      // WebGL2 allocates immutable storage of the stand-in's size (1x1): the full image does not fit into it, so the
+      // GPU textures of this source are deleted and created anew (all users, or a shared one would survive)
+      const users = liveUsers(src);
+      st.pending = new Set(users.filter((u) => st.used.has(u)));
+      for (const u of users) { u.onUpdate = st.onUp; u.dispose(); }
+      // a texture that is not drawn right now uploads when it comes into view (and restores again if needed)
+      clearTimeout(st.timer); st.timer = setTimeout(() => this._drop(src, st), 3000);
+    }).catch(() => { st.restoring = false; });
+  }
+
+  /** Scales an image down to maxTexSize (returns a canvas, or the image itself when it is small enough). */
+  _fit(im) {
+    const max = this.maxTexSize;
+    if (!max || !im || !(im.width > max || im.height > max)) return im;
+    try {
+      const k = max / Math.max(im.width, im.height);
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+      if (im.close) im.close();
+      return c;
+    } catch { return im; }
   }
 
   /** Scales a loaded image down to maxTexSize (keeps the aspect ratio; mipmaps are built from the smaller image). */
@@ -63,13 +181,8 @@ export class Assets {
     if (!max || !im || !(im.width > max || im.height > max)) return;
     const ok = (typeof HTMLImageElement !== 'undefined' && im instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap) || (typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement);
     if (!ok) return;
-    try {
-      const k = max / Math.max(im.width, im.height);
-      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
-      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
-      if (im.close) im.close(); // ImageBitmap: free the full-size pixels right away
-      t.image = c; t.needsUpdate = true;
-    } catch { /* keep the original */ }
+    const c = this._fit(im);
+    if (c !== im) { t.image = c; t.needsUpdate = true; }
   }
 
   texture(path, { srgb = true, repeat = true, aniso = 16 } = {}) {
@@ -79,7 +192,7 @@ export class Assets {
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = Math.min(aniso, this.maxAniso);
-      this._shrink(t); this._release(t);
+      this._shrink(t); this._release(t, () => loadImage(BASE + path));
       return t;
     }));
     this.cache.set(key, p); return p;
@@ -99,8 +212,8 @@ export class Assets {
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(this.gltf.loadAsync(BASE + path).then((gltf) => {
       if (this.maxTexSize || this.releaseImages) {
-        const seen = new Set();
-        gltf.scene.traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) for (const v of Object.values(m)) if (v && v.isTexture && !seen.has(v)) { seen.add(v); this._shrink(v); this._release(v); } });
+        const seen = new Set(), reloads = this.releaseImages ? glbReloads(gltf, BASE + path) : null;
+        gltf.scene.traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) for (const v of Object.values(m)) if (v && v.isTexture && !seen.has(v)) { seen.add(v); this._shrink(v); this._release(v, reloads?.get(v.source)); } });
       }
       return gltf;
     }), 3);

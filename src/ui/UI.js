@@ -100,6 +100,7 @@ export class HUD {
       <div class="fps hidden"></div>
       <div class="online hidden"><span class="dot on"></span><span class="srv"></span> · <span class="n">0</span> online</div>
       <div class="crosshair hidden"><i></i><b></b></div>
+      <div class="scope hidden"><i></i></div>
       <div class="weapon"><span class="wn">Faust</span><span class="ammo"></span></div>
       <div class="chat"><div class="log"></div><input class="chat-in interactive hidden" maxlength="140" placeholder="Nachricht … (Enter senden, Esc abbrechen)"></div>
     </div>`);
@@ -227,13 +228,15 @@ export class HUD {
     // weapon / crosshair
     const cb = g.combat, onFoot = !p.vehicle && !p.dead;
     if (cb) {
-      const pistol = cb.weapon === 1, nade = cb.weapon === 2;
+      const gun = !!cb.def, nade = cb.weapon === 2;
       this._hide('.weapon', !onFoot);
-      this._txt('.weapon .wn', pistol ? 'PISTOLE' : nade ? 'GRANATE' : 'FAUST');
-      this._txt('.weapon .ammo', cb.infinite && (pistol || nade) ? '∞' : pistol ? (cb.reloadT > 0 ? 'lädt …' : `${cb.ammo} / ${cb.magazine}`) : nade ? `× ${cb.grenades}` : cb.grenades > 0 ? `💣 ${cb.grenades}` : '');
-      this._hide('.crosshair', !(onFoot && pistol));
+      this._txt('.weapon .wn', cb.weaponLabel);
+      this._txt('.weapon .ammo', cb.infinite && (gun || nade) ? '∞' : gun ? (cb.reloadT > 0 ? 'lädt …' : cb.def.spin && cb.spinK > 0 && cb.spinK < 1 ? 'läuft an …' : `${cb.ammo} / ${cb.magazine}`) : nade ? `× ${cb.grenades}` : cb.grenades > 0 ? `💣 ${cb.grenades}` : '');
+      const scoped = onFoot && (g.cameraRig.scopeK || 0) > 0.6;
+      this._hide('.crosshair', !(onFoot && gun) || scoped);
+      this._hide('.scope', !scoped);
       const ch = this._els['.crosshair'] || (this._els['.crosshair'] = this.$('.crosshair'));
-      if (onFoot && pistol) ch.classList.toggle('aim', !!cb.aiming);
+      if (onFoot && gun) ch.classList.toggle('aim', !!cb.aiming);
     }
     const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this._txt('.clock', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
@@ -698,8 +701,8 @@ export class Menu {
     this._panel(`<h2>Steuerung</h2><div class="keys">
       <kbd>W A S D</kbd><span>Laufen / Fahren</span><kbd>Maus</kbd><span>Kamera</span><kbd>Shift</kbd><span>Sprinten</span><kbd>C / Alt</kbd><span>Gehen</span>
       <kbd>Leertaste</kbd><span>Springen / Handbremse</span><kbd>F / Enter</kbd><span>Ein- / Aussteigen (Autos klauen)</span>
-      <kbd>1 / 2 / Q</kbd><span>Faust / Pistole / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen</span>
-      <kbd>Rechte Maustaste</kbd><span>Zielen (Pistole)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
+      <kbd>1 – 7 / Q</kbd><span>Faust · Pistole · Granate · Sturmgewehr · Scharfschützengewehr · Raketenwerfer · Minigun / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen (gedrückt halten: Dauerfeuer)</span>
+      <kbd>Rechte Maustaste</kbd><span>Zielen (Scharfschützengewehr: Zielfernrohr)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
       <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
       <kbd>E</kbd><span>Mission starten · Läden betreten · Leute ansprechen · Haus betreten</span>

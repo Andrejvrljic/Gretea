@@ -195,6 +195,9 @@ const contextLost = (e) => {
   try { const c = document.getElementById('game-canvas'); const gl = c && (c.getContext('webgl2') || c.getContext('webgl')); return !!gl?.isContextLost?.(); } catch { return false; }
 };
 window.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); contextReload(); }, true);
+// should the context come back without a restart (the restart limit was reached): render the sky light again
+// (released textures restore themselves, see Assets._release)
+window.addEventListener('webglcontextrestored', () => { const s = window.__game?.sky; if (s) { s._envTimer = 0; s._lastEnvKey = ''; } }, true);
 
 // The page cannot be zoomed: two-finger pinch (iPad/iPhone Safari and Chrome ignore user-scalable=no), trackpad
 // pinch (Safari: gesture events, Chrome: ctrl + wheel), ctrl/cmd + wheel and ctrl/cmd + plus/minus/0.

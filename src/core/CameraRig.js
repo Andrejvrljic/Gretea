@@ -21,7 +21,9 @@ export class CameraRig {
   addShake(a) { this.shake = Math.min(1.5, this.shake + a); }
 
   update(dt, input, player) {
-    const sens = 0.0022 * this.settings.get('mouseSensitivity') * (1 - 0.45 * (this.aimK || 0)); // finer while aiming
+    // sniper scope (set by the combat code): strong zoom, much finer mouse
+    this.scopeK = (this.scopeK || 0) + ((this.scope || 0) - (this.scopeK || 0)) * Math.min(1, dt * 12);
+    const sens = 0.0022 * this.settings.get('mouseSensitivity') * (1 - 0.45 * (this.aimK || 0)) * (1 - 0.75 * this.scopeK); // finer while aiming
     const { dx, dy } = input.lookDelta();
     const inv = this.settings.get('invertY') ? -1 : 1;
     if (Math.abs(dx) + Math.abs(dy) > 0.5) this.idleLook = 0; else this.idleLook += dt;
@@ -86,6 +88,7 @@ export class CameraRig {
       cam.position.copy(this.pos);
       cam.lookAt(focus);
       if (player.speed > 6) fovTarget += 5;
+      if (this.scopeK > 0.01) fovTarget += (11 - fovTarget) * this.scopeK;
     }
     // shake
     if (this.shake > 0.001) {
@@ -93,7 +96,7 @@ export class CameraRig {
       cam.rotation.x += (Math.random() - 0.5) * s; cam.rotation.y += (Math.random() - 0.5) * s;
       this.shake *= Math.exp(-4 * dt);
     }
-    cam.fov = damp(cam.fov, fovTarget, 3, dt);
+    cam.fov = this.scopeK > 0.01 && !v ? damp(cam.fov, fovTarget, 14, dt) : damp(cam.fov, fovTarget, 3, dt);
     cam.updateProjectionMatrix();
   }
 

@@ -4,6 +4,7 @@ import { beachHeight } from '../world/Ground.js';
 import { instanceModel } from '../world/Vegetation.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_GRENADES } from './Grenades.js';
+import { GUNS, WEAPON_ORDER } from './Weapons.js';
 
 /*
  * Shops, businesses and homes.
@@ -29,7 +30,9 @@ export const ITEMS = {
   grenade: { name: 'Splittergranate', desc: 'Einzeln oder 10er-Pack · max. 100 · Taste 3 (Touch: WAFFE) wählen, rechte Maustaste zielt, Klick wirft · 3 s Zünder, Radius 9 m', price: 300, grenade: 1 },
   vest: { name: 'Schutzweste', desc: 'Volle Panzerung (fängt 70 % des Schadens ab)', price: 450, armor: 100 },
   mag: { name: 'Erweitertes Magazin', desc: 'Pistole: 20 statt 12 Schuss', price: 3500, upgrade: 'mag' },
-  reload: { name: 'Schnellladegriff', desc: 'Pistole: Nachladen fast doppelt so schnell', price: 2500, upgrade: 'reload' },
+  reload: { name: 'Schnellladegriff', desc: 'Alle Waffen: Nachladen fast doppelt so schnell', price: 2500, upgrade: 'reload' },
+  // firearms (models and stats in Weapons.js)
+  ...Object.fromEntries(Object.entries(GUNS).filter(([, d]) => d.price).map(([w, d]) => ['w_' + d.key, { name: d.name, desc: d.desc, price: d.price, gun: +w }])),
   eng1: { name: 'Motor-Tuning Stufe 1', desc: '+15 % Motorleistung für jedes Auto, das du fährst', price: 5000, tune: ['engine', 1] },
   eng2: { name: 'Motor-Tuning Stufe 2', desc: '+30 % Motorleistung', price: 12000, tune: ['engine', 2], needs: 'eng1' },
   eng3: { name: 'Motor-Tuning Stufe 3', desc: '+50 % Motorleistung', price: 26000, tune: ['engine', 3], needs: 'eng2' },
@@ -66,7 +69,7 @@ export const HOMES = [
 export const SHOPS = [
   { id: 'beachbar', name: 'Sunset Shack', kind: 'Beach Bar', color: '#ffb347', items: ['cocktail', 'smoothie', 'tacos', 'energy'], biz: { price: 18000, income: 300 }, beach: true },
   { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['water', 'coffee', 'sandwich', 'energy', 'medkit'], biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
-  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
+  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['w_rifle', 'w_sniper', 'w_rocket', 'w_minigun', 'grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
   { id: 'threads', name: 'Neon Threads', kind: 'Modegeschäft', color: '#ff3d8b', outfits: true, biz: { price: 30000, income: 460 }, district: 'downtown', near: [60, -300] },
   { id: 'customs', name: 'Coast Customs', kind: 'Tuning-Werkstatt', color: '#3de0ff', items: ['eng1', 'eng2', 'eng3', 'brakes', 'tyres', 'plating'], biz: { price: 60000, income: 900 }, district: 'industrial', near: [-470, -430], drive: true },
   { id: 'carwash', name: 'Bubble Wash', kind: 'Autowaschanlage', color: '#6fb8ff', items: ['wash'], biz: { price: 22000, income: 340 }, district: 'midtown', near: [240, 280], drive: true },
@@ -362,6 +365,7 @@ export class Shops {
           return `<div class="row shop-row"><label><b>${it.name} <span class="shop-count">${n} / ${MAX_GRENADES}</span></b><br><small>${it.desc}</small></label>${pack}<button class="btn ${full || money < it.price ? 'ghost' : ''}" data-buy="${id}" ${full ? 'disabled' : ''}>${full ? 'Voll' : $(it.price)}</button></div>`;
         }
         if (it.upgrade && st.upgrades[it.upgrade]) return row(id, it.name, it.desc, 'Gekauft', 'ghost', true);
+        if (it.gun && g.combat.owned.has(it.gun)) return row(id, it.name, it.desc, g.combat.weapon === it.gun ? 'In der Hand' : 'Nehmen', g.combat.weapon === it.gun ? 'ghost' : '', g.combat.weapon === it.gun);
         if (it.tune && (st.tuning[it.tune[0]] || 0) >= it.tune[1]) return row(id, it.name, it.desc, 'Eingebaut', 'ghost', true);
         if (it.needs && !(st.tuning[ITEMS[it.needs].tune[0]] >= ITEMS[it.needs].tune[1])) return row(id, it.name, it.desc + ' · erst ' + ITEMS[it.needs].name, $(it.price), 'ghost', true);
         return row(id, it.name, it.desc, $(it.price), money >= it.price ? '' : 'ghost');
@@ -412,6 +416,7 @@ export class Shops {
       st.biz[def.id] = lvl + 1; g.hud.notify(`<b>${def.name}</b> ausgebaut: Stufe ${lvl + 1}`); g.save(false); return this._refresh();
     }
     const it = ITEMS[id]; if (!it) return;
+    if (it.gun && g.combat.owned.has(it.gun)) { g.combat.setWeapon(it.gun); return this._refresh(); } // already owned: take it
     if (it.heal && !it.energy && p.health >= 100) return this._deny(btn, 'Schon gesund');
     if (it.armor && p.armor >= 100) return this._deny(btn, 'Weste ist voll');
     if (it.grenade && g.combat.grenades >= MAX_GRENADES) return this._deny(btn, `Tasche voll (${MAX_GRENADES})`);
@@ -432,6 +437,7 @@ export class Shops {
     if (it.upgrade) { st.upgrades[it.upgrade] = true; g.combat.ammo = g.combat.magazine; }
     if (it.grenade) { g.combat.grenades = Math.min(MAX_GRENADES, g.combat.grenades + 1); g.grenades?.prepare(); g.audio.play('reload', { vol: 0.6 }); g.save(false); }
     if (it.tune) st.tuning[it.tune[0]] = it.tune[1];
+    if (it.gun) { g.combat.give(it.gun); g.hud.big(it.name, 'passed', 'Gekauft · Taste ' + (WEAPON_ORDER.indexOf(it.gun) + 1) + ' / WAFFE wechselt', 3000); g.save(false); }
     if (it.repair) { const v = p.vehicle; v.phys.health = 1000; v.phys.engineOn = true; v.damage = 0; v.smoke = 0; g.hud.notify('Auto gewaschen und repariert.'); }
     if (it.sleep) { this.close(); this.sleep(); return; }
     if (it.upgrade || it.tune) g.save(false);

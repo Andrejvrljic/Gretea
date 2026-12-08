@@ -180,6 +180,33 @@ export class Audio {
         const v = opts.vol ?? 1; if (v < 0.02) break;
         noiseHit(2600, 0.6, 0.55 * v, 0.09, 'highpass'); noiseHit(900, 0.9, 0.5 * v, 0.14); noiseHit(150, 1, 0.6 * v, 0.22, 'lowpass');
         setTimeout(() => noiseHit(400, 0.7, 0.12 * v, 0.5, 'lowpass'), 60); break; } // short echo between the buildings
+      case 'rifle': { // assault rifle: shorter, harder crack than the pistol
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(3200, 0.7, 0.5 * v, 0.06, 'highpass'); noiseHit(1100, 0.9, 0.42 * v, 0.1); noiseHit(130, 1, 0.55 * v, 0.17, 'lowpass');
+        break; }
+      case 'sniper': { // heavy rifle: loud crack, deep body, long echo rolling through the streets
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(2400, 0.5, 0.75 * v, 0.12, 'highpass'); noiseHit(700, 0.8, 0.6 * v, 0.2); noiseHit(90, 1, 0.85 * v, 0.4, 'lowpass');
+        setTimeout(() => noiseHit(350, 0.6, 0.2 * v, 0.9, 'lowpass'), 90); setTimeout(() => noiseHit(260, 0.6, 0.1 * v, 1.2, 'lowpass'), 420); break; }
+      case 'minigun': { // one round of the minigun (20 per second blend into a buzz)
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(2000 + Math.random() * 600, 0.8, 0.28 * v, 0.045, 'highpass'); noiseHit(160, 1, 0.38 * v, 0.07, 'lowpass'); break; }
+      case 'spin': { // minigun barrels spinning up / down
+        const v = opts.vol ?? 1, up = opts.up !== false, dur = opts.dur || 0.5;
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(up ? 60 : 340, t); o.frequency.exponentialRampToValueAtTime(up ? 340 : 50, t + dur);
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+        const g = ctx.createGain(); o.connect(lp); lp.connect(g); g.connect(this.sfx);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * v, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+        o.start(t); o.stop(t + dur + 0.1); break; }
+      case 'rocket': { // launch: thump + hissing whoosh of the motor
+        const v = opts.vol ?? 1; if (v < 0.02) break;
+        noiseHit(120, 1, 0.7 * v, 0.25, 'lowpass'); noiseHit(1800, 0.5, 0.35 * v, 0.08, 'highpass');
+        const s = ctx.createBufferSource(); s.buffer = this.noise; s.loop = true;
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(2600, t + 0.9);
+        const g = ctx.createGain(); s.connect(f); f.connect(g); g.connect(this.sfx);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32 * v, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+        s.start(t, Math.random()); s.stop(t + 1.5); break; }
       case 'punch': noiseHit(260, 1.3, 0.45 * (opts.vol ?? 1), 0.08, 'lowpass'); noiseHit(1200, 1, 0.12 * (opts.vol ?? 1), 0.04); break;
       case 'swing': noiseHit(700, 0.8, 0.06, 0.12); break;
       case 'reload': noiseHit(3000, 3, 0.12 * (opts.vol ?? 1), 0.03); setTimeout(() => noiseHit(2200, 3, 0.14 * (opts.vol ?? 1), 0.04), 180); break;

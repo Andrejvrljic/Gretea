@@ -94,12 +94,19 @@ export class Input {
       case 'fly': return this.hit('KeyK');
       case 'admin': return this.hit('KeyO');
       case 'chat': return this.hit('KeyT') || this.hit('KeyY');
-      // combat (on foot): 1 fist, 2 pistol, 3 grenade, Q switch, left click / RT fire, right mouse / LT aim, R reload
+      // combat (on foot): 1 fist, 2 pistol, 3 grenade, 4 rifle, 5 sniper, 6 rocket launcher, 7 minigun, Q switch,
+      // left click / RT fire, right mouse / LT aim, R reload
       case 'weapon1': return this.hit('Digit1') || this.hit('Numpad1');
       case 'weapon2': return this.hit('Digit2') || this.hit('Numpad2');
       case 'weapon3': return this.hit('Digit3') || this.hit('Numpad3');
+      case 'weapon4': return this.hit('Digit4') || this.hit('Numpad4');
+      case 'weapon5': return this.hit('Digit5') || this.hit('Numpad5');
+      case 'weapon6': return this.hit('Digit6') || this.hit('Numpad6');
+      case 'weapon7': return this.hit('Digit7') || this.hit('Numpad7');
       case 'weaponNext': return this.hit('KeyQ') || padHit(5);
       case 'fire': return (this.hit('Mouse0') && (this.locked || document.body.classList.contains('touch-on'))) || padHit(7);
+      // trigger held down (automatic weapons): mouse button, touch SCHUSS button (keeps 'Mouse0' down) or RT
+      case 'fireHeld': return (this.mouse.left && this.locked) || this.down('Mouse0') || (p?.buttons[7]?.value || 0) > 0.4;
       case 'aim': return this.mouse.right || (p?.buttons[6]?.value || 0) > 0.4;
       case 'reload': return this.hit('KeyR') || padHit(2);
       case 'lookBehind': return this.down('KeyX') || !!p?.buttons[4]?.pressed;

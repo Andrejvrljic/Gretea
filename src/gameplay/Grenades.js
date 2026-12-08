@@ -350,7 +350,7 @@ export class Grenades {
     g.military?.onExplosion(pos, BLAST_R, own, opts);
     if (own) {
       if (opts.police !== false) g.police.report(3, 'Explosion');
-      g.mp?.sendFx('nade', pos);
+      g.mp?.sendFx(opts.kind === 'rocket' ? 'rocket' : 'nade', pos);
     }
   }
 

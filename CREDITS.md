@@ -18,6 +18,10 @@
   gravel_floor_02, aerial_asphalt_01, asphalt_02, concrete_floor_worn_001, concrete_wall_004 (Gelände, Flugfeld, Gebäude), Maschendraht aus modular_chainlink_fence;
   Modelle chainlink_post, old_military_crate, wooden_military_crate, ammo_box, metal_jerrycan_green, flood_light_stand, portable_searchlight,
   portable_generator, Barrel_02, old_military_compressor, bolt_action_rifle_7_62 (Gewehre der Soldaten)
+- **Waffen (4K auf Ultra, 2K auf Hoch, sonst 1K):** Modelle service_pistol (Pistole) und bolt_action_rifle_7_62 (Scharfschützengewehr);
+  Texturen blue_metal_plate (brünierter Stahl von Sturmgewehr, Minigun, Raketenwerfer), rubber_tiles (schwarzer Kunststoff: Griffe,
+  Schäfte, Magazine), green_metal_rust (olivgrünes Rohr des Raketenwerfers und der Raketen) – Formen von Sturmgewehr, Raketenwerfer
+  und Minigun sind aus einfachen Körpern gebaut, alle Oberflächen sind diese Fototexturen (`tools/fetch-weapons.mjs`)
 - **Innenräume Fort Solana (Kasernen, Kommandantur, Wache, Rekrutierungsbüro):** Texturen plastered_wall_04 (Wände), ceiling_interior (Decken),
   floor_tiles_06, wood_floor, concrete_floor_worn_001 (Böden), dirty_carpet (Läufer, Teppiche), fabric_pattern_05 (Matratzen, Decken),
   metal_plate_02 (Spinde); Modelle old_bed_frame, metal_office_desk, SchoolChair_01, drawer_cabinet, steel_frame_shelves_01,

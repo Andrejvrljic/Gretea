@@ -251,6 +251,7 @@ export class Game {
       const v = this.vehicles.create(t, { x: 547 + (i % 4) * 4.2, y: 0.9, z: 50 - Math.floor(i / 4) * 8 }, 0, { seed: 100 + i });
       v.siren = t === 'police'; v.lightsOn = true; v.sync(); v.update(0, 1); return v;
     });
+    await this.combat.models.template(1).catch(() => {}); // the pistol is in everybody's hands: compile its material now
     const shown = [];
     for (const key of Object.keys(this.characters.models)) {
       if (key === 'officer') continue;
@@ -272,7 +273,7 @@ export class Game {
       if (!this.traffic.pool.has(v.type)) this.traffic.pool.set(v.type, []); this.traffic.pool.get(v.type).push(v); }
     for (const p of shown) p.char.root.visible = false;
     pl.visible = false;
-    this.combat.pistol.visible = false; this.combat.fx.update(1); this.grenades.warm(new THREE.Vector3(), false);
+    this.combat.hideGuns(); this.combat.fx.update(1); this.grenades.warm(new THREE.Vector3(), false);
     this.rain.mesh.visible = false; this.rain.mat.uniforms.amount.value = 0;
     L.forEach((l) => { l.intensity = 0; });
     cam.position.copy(camPos); cam.quaternion.copy(camQ); cam.updateMatrixWorld();
@@ -313,7 +314,7 @@ export class Game {
     if (this.authDone) this.menu.showMain(!!this.savedGame);
     this.mp?.disconnect();
     this.adminFx?.reset();
-    if (this.combat) { this.combat.pistol.visible = false; this.player.aiming = false; }
+    if (this.combat) { this.combat.hideGuns(); this.player.aiming = false; }
     this.sky.setHour(18.4);
     this.cine = { t: 0, shot: 0 };
     this.input.unlock();

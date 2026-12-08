@@ -10,11 +10,15 @@ import { DurableObject } from 'cloudflare:workers';
  */
 const MAX_PLAYERS = 64;
 const MAX_MSG = 1024;           // bytes
-const MAX_RATE = 30;            // messages per second per player
+const MAX_RATE = 60;            // messages per second per player (a minigun fires 20 rounds a second)
 const CHARS = /^[a-z_]{3,24}$/;
 // combat: damage is decided here (not by the client), hits are checked against the last known positions
-const WEAPONS = { fist: { dmg: 8, range: 3.5 }, pistol: { dmg: 20, range: 150 }, cannon: { dmg: 34, range: 600, from: ['heli', 'jet', 'tank'] } }; // cannon: Fort Solana vehicles
-const MAX_HITS = 6;             // hits per second per attacker
+// damage per hit, max. range and max. hits per second (per attacker and weapon); cannon: Fort Solana vehicles
+const WEAPONS = {
+  fist: { dmg: 8, range: 3.5, rate: 6 }, pistol: { dmg: 20, range: 150, rate: 6 },
+  rifle: { dmg: 14, range: 220, rate: 11 }, sniper: { dmg: 90, range: 650, rate: 2 }, minigun: { dmg: 8, range: 200, rate: 21 },
+  cannon: { dmg: 34, range: 600, rate: 6, from: ['heli', 'jet', 'tank'] },
+};
 // admin tools (only accounts the Pages API marked as admin): player actions, multipliers, announcements, server events
 const ADMIN_CMDS = new Set(['tp', 'money', 'act', 'kick', 'boost', 'announce', 'event']);
 const ACTS = new Set(['heal', 'kill', 'freeze', 'unfreeze', 'fling', 'clearwanted']);
@@ -99,7 +103,7 @@ export class GameRoom extends DurableObject {
       const s = { x: num(m.x), y: num(m.y), z: num(m.z), h: num(m.h, 10), sp: num(m.sp, 200), f: num(m.f, 1024) | 0 };
       if (Array.isArray(m.q) && m.q.length === 4) s.q = m.q.map((v) => num(v, 2));
       if (typeof m.v === 'string' && /^[a-z]{3,10}$/.test(m.v)) { s.v = m.v; s.c = num(m.c, 0x1000000) | 0; }
-      s.w = num(m.w, 4) | 0; // weapon in hand (0 fist, 1 pistol, 2 grenade)
+      s.w = num(m.w, 16) | 0; // weapon in hand (0 fist, 1 pistol, 2 grenade, 3 rifle, 4 sniper, 5 rocket launcher, 6 minigun)
       a.s = s; ws.serializeAttachment(a);
       this.broadcast(JSON.stringify({ t: 's', id: a.id, ...s }), ws);
     } else if (m.t === 'chat' && typeof m.m === 'string') {
@@ -110,14 +114,16 @@ export class GameRoom extends DurableObject {
       this.broadcast({ t: 'join', id: a.id, name: a.name, char: a.char }, ws);
     } else if (m.t === 'emote' && typeof m.e === 'string' && /^[a-z]{2,12}$/.test(m.e)) {
       this.broadcast({ t: 'emote', id: a.id, e: m.e }, ws);
-    } else if (m.t === 'fx' && (m.k === 'shot' || m.k === 'punch')) {
-      // visual/audio effect of an attack (tracer end point for shots)
+    } else if (m.t === 'fx' && (m.k === 'shot' || m.k === 'punch' || m.k === 'rl')) {
+      // visual/audio effect of an attack (tracer end point for shots, flight target of a rocket)
       const num = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5 ? Math.round(v * 100) / 100 : 0);
       const fx = { t: 'fx', id: a.id, k: m.k };
-      if (m.k === 'shot') { fx.x = num(m.x); fx.y = num(m.y); fx.z = num(m.z); }
+      if (m.k !== 'punch') { fx.x = num(m.x); fx.y = num(m.y); fx.z = num(m.z); fx.w = num(m.w) | 0; }
       this.broadcast(fx, ws);
     } else if (m.t === 'fx' && m.k === 'nade') {
       this.grenade(ws, a, m);
+    } else if (m.t === 'fx' && m.k === 'rocket') {
+      this.grenade(ws, a, m, { k: 'rocket', range: 480, gap: 650 });
     } else if (m.t === 'hit' && typeof m.id === 'string' && WEAPONS[m.k]) {
       this.hit(ws, a, m);
     } else if (m.t === 'admin' && a.admin && (m.cmd === 'time' || m.cmd === 'weather')) {
@@ -232,15 +238,16 @@ export class GameRoom extends DurableObject {
    * Hand grenade of player `a` exploded at (x, y, z): every other client shows the blast + destruction, the room
    * applies the area damage to players on foot (falloff over 9 m). Max. one per second, only near the thrower.
    */
-  grenade(ws, a, m) {
+  grenade(ws, a, m, { k = 'nade', range = 60, gap = 900 } = {}) {
     const num = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5 ? Math.round(v * 100) / 100 : null);
     const x = num(m.x), y = num(m.y), z = num(m.z);
     if (x === null || y === null || z === null || !a.s || a.s.v) return;
-    const now = Date.now();
-    if (a.nadeT && now - a.nadeT < 900) return;
-    if (Math.hypot(a.s.x - x, a.s.z - z) > 60) return;    // thrown range + rolling + own movement during the fuse
-    a.nadeT = now; ws.serializeAttachment(a);
-    this.broadcast({ t: 'fx', id: a.id, k: 'nade', x, y, z }, ws);
+    const now = Date.now(), key = k + 'T';
+    if (a[key] && now - a[key] < gap) return;
+    // grenade: thrown range + rolling + own movement during the fuse; rocket: flight range of the launcher
+    if (Math.hypot(a.s.x - x, a.s.z - z) > range) return;
+    a[key] = now; ws.serializeAttachment(a);
+    this.broadcast({ t: 'fx', id: a.id, k, x, y, z }, ws);
     for (const target of this.ctx.getWebSockets()) {
       if (target === ws) continue;                         // the thrower damages itself locally
       const b = target.deserializeAttachment();
@@ -249,17 +256,18 @@ export class GameRoom extends DurableObject {
       if (d >= 9) continue;
       const dmg = Math.round(110 * Math.pow(1 - d / 9, 1.3));
       if (dmg < 1) continue;
-      try { target.send(JSON.stringify({ t: 'hurt', from: a.id, name: a.name, k: 'grenade', d: dmg, x, z })); } catch { /* closing */ }
+      try { target.send(JSON.stringify({ t: 'hurt', from: a.id, name: a.name, k: k === 'nade' ? 'grenade' : k, d: dmg, x, z })); } catch { /* closing */ }
     }
   }
 
   /** A player hit another player: validate and forward the damage to the victim. */
   hit(ws, a, m) {
-    const sec = Math.floor(Date.now() / 1000);
-    if (a.hwin !== sec) { a.hwin = sec; a.hn = 0; }
-    if (++a.hn > MAX_HITS) { ws.serializeAttachment(a); return; }
+    const sec = Math.floor(Date.now() / 1000), weapon = WEAPONS[m.k];
+    if (a.hwin !== sec) { a.hwin = sec; a.hn = {}; }
+    if (typeof a.hn !== 'object' || !a.hn) a.hn = {};
+    a.hn[m.k] = (a.hn[m.k] || 0) + 1;
     ws.serializeAttachment(a);
-    const weapon = WEAPONS[m.k];
+    if (a.hn[m.k] > weapon.rate) return;
     if (m.id === a.id || !a.s || (a.s.v && !weapon.from?.includes(a.s.v))) return; // no self hits, no hits from inside a car (armed vehicles excepted)
     for (const target of this.ctx.getWebSockets(m.id)) {
       const b = target.deserializeAttachment();

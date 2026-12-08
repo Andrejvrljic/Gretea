@@ -167,6 +167,12 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
 #hud .crosshair i { position: absolute; left: 11px; top: 11px; width: 4px; height: 4px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px #000; }
 #hud .crosshair b { position: absolute; inset: 0; border: 2px solid rgba(255,255,255,.55); border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,.6); }
 #hud .crosshair.aim { transform: scale(.65); }
+/* sniper scope: round sight picture, the rest dark; thin cross lines */
+#hud .scope { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent min(40vh, 40vw), rgba(0,0,0,.94) calc(min(40vh, 40vw) + 2px)); }
+#hud .scope::before, #hud .scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,.85); }
+#hud .scope::before { width: min(80vh, 80vw); height: 1.5px; margin: -.75px 0 0 calc(min(80vh, 80vw) / -2); }
+#hud .scope::after { height: min(80vh, 80vw); width: 1.5px; margin: calc(min(80vh, 80vw) / -2) 0 0 -.75px; }
+#hud .scope i { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #e33; box-shadow: 0 0 4px #f44; }
 #hud .crosshair.hit b { animation: hitm .25s ease-out; }
 @keyframes hitm { 0% { border-color: #ff3b3b; transform: scale(1.5); } 100% { border-color: rgba(255,255,255,.55); transform: scale(1); } }
 #hud .weapon { position: absolute; right: 2.6vw; bottom: 3.5vh; text-align: right; font-weight: 800; letter-spacing: .08em; text-shadow: 0 1px 3px #000; }

@@ -444,7 +444,7 @@ export class Dialogue {
       ped.talking.x = p.position.x; ped.talking.z = p.position.z;
       // camera a little to the side, so both faces are in the picture above the dialogue box
       const cr = g.cameraRig, toPed = Math.atan2(ped.x - p.position.x, ped.z - p.position.z);
-      cr.yaw = dampAngle(cr.yaw, toPed + 0.62, 3, dt); cr.pitch += (0.1 - cr.pitch) * Math.min(1, dt * 3);
+      cr.yaw = dampAngle(cr.yaw, toPed + (cr.fpActive ? 0 : 0.62), 3, dt); cr.pitch += ((cr.fpActive ? 0.08 : 0.1) - cr.pitch) * Math.min(1, dt * 3); // ego view: look the person in the face
       this._pad();
       if (this.closeT > 0 && (this.closeT -= dt) <= 0) this.end();
       return;

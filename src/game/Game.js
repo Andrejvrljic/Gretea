@@ -744,6 +744,7 @@ export class Game {
     this.audio.play('door');
     this.cameraRig.yaw = Math.atan2(v.forward().x, v.forward().z);
     this.cameraRig.idleLook = 2;
+    if (this.cameraRig.firstPerson && v.spec?.halfExtents) this.cameraRig.carDistMode = 2; // ego view on foot: the driver's view in the car
     this.radioOn = true; this.hud.radio(this.audio.radio?.name || 'NEON FM 88.3');
   }
 
@@ -917,7 +918,7 @@ export class Game {
       const tv = this.player.vehicle;
       if (this._tunedV && this._tunedV !== tv) { this._tunedV.phys.tune = null; this._tunedV.phys.boost = 1; }
       if (tv) { tv.phys.tune = this.shops.tune; tv.phys.boost = this.adminFx.boost.car; this._tunedV = tv; }
-      if (this.plane) this._updatePlane(dt); else this.cameraRig.update(dt, input, this.player);
+      if (this.plane) { this.cameraRig.releaseHead(this.player); this._updatePlane(dt); } else this.cameraRig.update(dt, input, this.player);
       this.hud.update(dt);
       this._hints();
       this._dynamicLights(dt);
@@ -955,6 +956,7 @@ export class Game {
     }
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
     if (this.plane) return; // flying the jumbo jet: handled in _updatePlane
+    if (!p.vehicle && input.action('camera')) this.hud.notify(this.cameraRig.toggleFirstPerson() ? '<b>Ego-Perspektive</b> · <kbd>V</kbd> zurück zur Schulteransicht' : '<b>Schulteransicht</b>', 1600);
     if (this.parkedPlane && !p.vehicle && p.position.distanceTo(this.parkedPlane.position) < 22 && input.action('enter')) {
       this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this._boardLock = true; this.audio.play('door'); return;
     }

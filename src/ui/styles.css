@@ -167,6 +167,7 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
 #hud .crosshair i { position: absolute; left: 11px; top: 11px; width: 4px; height: 4px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px #000; }
 #hud .crosshair b { position: absolute; inset: 0; border: 2px solid rgba(255,255,255,.55); border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,.6); }
 #hud .crosshair.aim { transform: scale(.65); }
+#hud .crosshair.dot b { display: none; }
 /* sniper scope: round sight picture, the rest dark; thin cross lines */
 #hud .scope { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent min(40vh, 40vw), rgba(0,0,0,.94) calc(min(40vh, 40vw) + 2px)); }
 #hud .scope::before, #hud .scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,.85); }

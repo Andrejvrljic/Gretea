@@ -78,7 +78,7 @@ export class Player {
     const tvx = dx * desired, tvz = dz * desired;
     this.velocity.x += (tvx - this.velocity.x) * Math.min(1, accel * dt);
     this.velocity.z += (tvz - this.velocity.z) * Math.min(1, accel * dt);
-    if (this.aiming && this.knockTimer <= 0) this.heading = dampAngle(this.heading, camYaw, 18, dt); // face the crosshair (strafe)
+    if ((this.aiming || this.game.cameraRig?.fpActive) && this.knockTimer <= 0) this.heading = dampAngle(this.heading, camYaw, this.aiming ? 18 : 14, dt); // face the crosshair / the ego view (strafe)
     else if (len > 0.05 && this.knockTimer <= 0) this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
     // vertical
     if (this.swimming) {

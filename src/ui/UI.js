@@ -14,7 +14,7 @@ const TIPS = [
   'Rote Ampeln sind nicht nur Deko: Die KI hält an, Fußgänger nutzen die Zebrastreifen.',
   'Drücke <kbd>N</kbd> im Auto, um den Radiosender zu wechseln.',
   'Fahre durch die Garage von <em>Pastel Paint &amp; Go</em>, um deinen Fahndungslevel loszuwerden.',
-  'Mit <kbd>V</kbd> wechselst du die Kameraperspektive, <kbd>X</kbd> schaut zurück.',
+  'Mit <kbd>V</kbd> wechselst du zu Fuß in die Ego-Perspektive, im Auto die Kamera. <kbd>X</kbd> schaut zurück.',
   'Zum Sonnenuntergang über Ocean Drive wird Port Solana richtig schön.',
   'Deine Bestzeiten landen in der Online-Bestenliste, sobald die Datenbank verbunden ist.',
 ];
@@ -234,10 +234,11 @@ export class HUD {
       this._txt('.weapon .wn', cb.weaponLabel);
       this._txt('.weapon .ammo', cb.infinite && (gun || nade) ? '∞' : gun ? (cb.reloadT > 0 ? 'lädt …' : cb.def.spin && cb.spinK > 0 && cb.spinK < 1 ? 'läuft an …' : `${cb.ammo} / ${cb.magazine}`) : nade ? `× ${cb.grenades}` : cb.grenades > 0 ? `💣 ${cb.grenades}` : '');
       const scoped = onFoot && (g.cameraRig.scopeK || 0) > 0.6;
-      this._hide('.crosshair', !(onFoot && gun) || scoped);
+      const fp = onFoot && g.cameraRig.fpActive;
+      this._hide('.crosshair', !(onFoot && (gun || fp)) || scoped);
       this._hide('.scope', !scoped);
       const ch = this._els['.crosshair'] || (this._els['.crosshair'] = this.$('.crosshair'));
-      if (onFoot && gun) ch.classList.toggle('aim', !!cb.aiming);
+      if (onFoot && (gun || fp)) { ch.classList.toggle('aim', !!cb.aiming); ch.classList.toggle('dot', fp && !gun); }
     }
     const hr = g.sky.hour; const hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this._txt('.clock', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
@@ -706,7 +707,7 @@ export class Menu {
       <kbd>1 – 7 / Q</kbd><span>Faust · Pistole · Granate · Sturmgewehr · Scharfschützengewehr · Raketenwerfer · Minigun / Waffe wechseln</span><kbd>Linke Maustaste</kbd><span>Schlagen / Schießen (gedrückt halten: Dauerfeuer)</span>
       <kbd>Rechte Maustaste</kbd><span>Zielen (Scharfschützengewehr: Zielfernrohr)</span><kbd>R</kbd><span>Nachladen (zu Fuß)</span><kbd>T</kbd><span>Chat (online)</span>
       <kbd>H</kbd><span>Hupe</span><kbd>L</kbd><span>Scheinwerfer</span><kbd>G</kbd><span>Garage (Autos kaufen / spawnen)</span><kbd>K / O</kbd><span>Admin: Fliegen / Admin-Menü</span><kbd>B</kbd><span>Sirene (Polizeiauto)</span><kbd>N</kbd><span>Radiosender</span>
-      <kbd>V</kbd><span>Kameraperspektive</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
+      <kbd>V</kbd><span>Ego-Perspektive / Kamera</span><kbd>X</kbd><span>Zurückschauen</span><kbd>R</kbd><span>Auto aufrichten</span>
       <kbd>E</kbd><span>Mission starten · Läden betreten · Leute ansprechen · Haus betreten</span>
       <kbd>E</kbd><span>Militär-Job: am grünen Marker vor Fort Solana (oder bei der Torwache) bewerben</span><kbd>F</kbd><span>In Panzer, Hubschrauber und Jets einsteigen (ohne Pass oder Schicht gibt es Alarm)</span><kbd>Hubschrauber</kbd><span>W vor · S zurück · A links · D rechts · Leertaste hoch · Shift runter</span><kbd>M / Tab</kbd><span>Karte</span><kbd>Esc / P</kbd><span>Pause</span>
       <kbd>Gamepad</kbd><span>RT Gas · LT Bremse · A Handbremse · Y Einsteigen</span></div>`);

@@ -8,6 +8,10 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: var(--font-ui); color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; }
 /* no zooming the page: scrolling panels still works, pinch and double-tap zoom do not */
 html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+/* iPad/iPhone: no text selection, no long-press magnifier/callout (WebKit still needs the prefixes), game surface fully locked */
+html, body, #app, #ui-root { -webkit-user-select: none; -webkit-touch-callout: none; }
+#app, #app canvas, #touch, #touch * { touch-action: none; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* iOS zooms into text fields with a font smaller than 16 px when they get focus */
 body.touch-on input, body.touch-on select, body.touch-on textarea { font-size: 16px; }
 #app { position: fixed; inset: 0; }

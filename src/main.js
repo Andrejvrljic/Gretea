@@ -203,6 +203,33 @@ window.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); conte
   const stop = (e) => { if (e.cancelable) e.preventDefault(); };
   for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, stop, { passive: false });
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) stop(e); }, { passive: false });
+  // iOS double-tap zoom (rapid taps on GAS/BREMSE zoomed into the corner): swallow the second tap's default,
+  // a tapped menu button still gets its click
+  const editable = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]');
+  let lastEnd = 0;
+  document.addEventListener('touchend', (e) => {
+    const now = e.timeStamp;
+    if (now - lastEnd < 400 && e.touches.length === 0 && !editable(e.target)) {
+      stop(e);
+      const b = e.target instanceof Element && e.target.closest('button, a, label, [data-a], [data-p], [data-t]');
+      if (b) b.click();
+    }
+    lastEnd = now;
+  }, { passive: false });
+  // game controls and 3D view: no browser gesture at all (zoom, magnifier, selection) – pointer events still arrive
+  document.addEventListener('touchstart', (e) => {
+    const t = e.target;
+    if (t instanceof Element && (t.closest('#touch') || t.tagName === 'CANVAS')) stop(e);
+    else if (e.touches.length > 1) stop(e);
+  }, { passive: false });
+  // if the browser zoomed anyway: snap back to 1 by re-applying the viewport tag
+  const vv = window.visualViewport, meta = document.querySelector('meta[name=viewport]');
+  if (vv && meta) {
+    const base = meta.getAttribute('content');
+    vv.addEventListener('resize', () => {
+      if (vv.scale > 1.01) { meta.setAttribute('content', base + ', minimum-scale=1'); requestAnimationFrame(() => meta.setAttribute('content', base)); }
+    });
+  }
   window.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) stop(e); }, { passive: false });
   window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].some((k) => e.key === k || e.code === k)) stop(e); }, { capture: true });
 }

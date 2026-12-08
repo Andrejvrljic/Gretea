@@ -20,6 +20,7 @@ async function boot() {
   if (!settings.get('rsFix1')) { if (settings.get('renderScale') === 0.75) settings.set('renderScale', 1); settings.set('rsFix1', 1); }
   window.__crashGuard = { set: (v) => { try { localStorage.setItem(GUARD, v); } catch { /* ignore */ } }, clear: () => { try { localStorage.removeItem(GUARD); } catch { /* ignore */ } }, crashed };
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  settings.mobile = mobile;
   if (mobile) {
     // tablets/phones have far less memory per tab: no MSAA buffers, max. 1.5x pixels, shadows max. 2048 (before the engine allocates them)
     if (settings.get('msaa')) settings.set('msaa', 0);
@@ -52,20 +53,31 @@ async function boot() {
   // dynamic resolution controller, measured over ~1 s windows. Uses the MEDIAN frame time, so single hitches
   // (loading, shader compile) never lower the resolution; it always recovers when the frame rate allows it
   // (the old version could stay stuck at 50-80 % resolution for the whole session).
-  let win = [], wsum = 0, warm = 0, slow = 0, floorSlow = 0, hinted = false;
+  let win = [], wsum = 0, warm = 0, slow = 0, floorSlow = 0, hinted = false, lpmTold = false, lowTold = false;
   const adapt = (rawDt) => {
     if (game.mode !== 'playing' || !document.hasFocus()) { win = []; wsum = 0; return; }
     if (rawDt > 0.5) return; // tab switch etc.
     warm += rawDt; if (warm < 3) return; // ignore shader warm-up after start
+    // the display refresh measured in the (light) menu: ~30 Hz on an iPad/iPhone means Low Power Mode (or heat):
+    // the browser then delivers only 30 frames per second, whatever the game does
+    if (!lpmTold && mobile && perf.menuHz && perf.menuHz < 40) {
+      lpmTold = true;
+      game.hud?.notify?.(`<b>Dein Gerät liefert nur ${Math.round(perf.menuHz)} Bilder pro Sekunde.</b> Meist ist der <b>Stromsparmodus</b> an (Einstellungen → Batterie → Stromsparmodus aus) oder das Gerät ist sehr warm.`, 12000, true);
+    }
     win.push(rawDt); wsum += rawDt;
     if (wsum < 1) return;
     const med = win.sort((a, b) => a - b)[win.length >> 1]; win = []; wsum = 0;
     const s = engine.dynScale;
     if (med > 1 / 27) {
       // still slow at the lowest resolution: suggest a lighter preset once per session (never changed silently)
-      if (s <= (engine.minDyn ?? 0.6) + 0.01 && ++floorSlow >= 10 && !hinted) {
-        const lower = { ultra: 'Hoch', high: 'Mittel', medium: 'Niedrig' }[settings.get('preset')];
-        if (lower) { hinted = true; game.hud?.notify?.(`Dein Gerät schafft diese Grafikstufe nicht flüssig (${Math.round(1 / med)} FPS). Tipp: <b>Einstellungen → Grafik → ${lower}</b>.`, 9000, true); }
+      // tablets/phones: step down one quality level by itself (nobody looks for the settings there); saved for next time
+      if (s <= (engine.minDyn ?? 0.6) + 0.01 && ++floorSlow >= (mobile ? 6 : 10)) {
+        const next = { ultra: ['high', 'Hoch'], high: ['medium', 'Mittel'], medium: ['low', 'Niedrig'] }[settings.get('preset')];
+        if (next && mobile) {
+          floorSlow = 0; settings.applyPreset(next[0]); engine.setDynamicScale(0.85);
+          game.hud?.notify?.(`Grafik automatisch auf <b>${next[1]}</b> gesenkt – dein Gerät war zu langsam (${Math.round(1 / med)} FPS). Ändern: Einstellungen → Grafik.`, 8000, true);
+        } else if (next && !hinted) { hinted = true; game.hud?.notify?.(`Dein Gerät schafft diese Grafikstufe nicht flüssig (${Math.round(1 / med)} FPS). Tipp: <b>Einstellungen → Grafik → ${next[1]}</b>.`, 9000, true); }
+        else if (!next && mobile && !lowTold) { lowTold = true; game.hud?.notify?.('<b>Das Gerät ist sehr langsam.</b> Andere Apps und Tabs schließen, Stromsparmodus aus, iPad abkühlen lassen und nicht während des Ladens spielen hilft.', 10000, true); }
       }
       if (++slow >= 2) { slow = 0; engine.setDynamicScale(Math.max(engine.minDyn ?? 0.6, s * 0.9)); } return; // only after 2 slow seconds in a row
     }
@@ -91,7 +103,12 @@ async function boot() {
   const loop = () => {
     const tc = performance.now();
     vsync[vi++ % 30] = Math.min(50, Math.max(4, tc - lastCb)); lastCb = tc;
-    if (vi % 30 === 0) vMin = Float32Array.from(vsync).sort()[15]; // median refresh interval (robust to jitter)
+    if (vi % 30 === 0) {
+      const sorted = Float32Array.from(vsync).sort();
+      vMin = sorted[15]; // median refresh interval (robust to jitter)
+      // in the menu only every 2nd refresh is drawn: the short intervals (25 %) are the true display rate
+      if (game.mode === 'menu' && document.hasFocus()) perf.menuHz = 1000 / sorted[7];
+    }
     const fps = targetFps();
     if (fps > 0) {
       const k = Math.max(1, Math.round(1000 / fps / vMin));

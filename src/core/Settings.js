@@ -34,6 +34,8 @@ export class Settings {
   set(k, v) { this.data[k] = v; this.save(); this.listeners.forEach((f) => f(k, v)); }
   applyPreset(name) {
     Object.assign(this.data, PRESETS[name], { preset: name });
+    // tablets/phones: never MSAA buffers or 4K shadow maps (memory per tab), whatever preset is picked
+    if (this.mobile) { this.data.msaa = 0; this.data.shadowRes = Math.min(this.data.shadowRes, 2048); }
     this.save(); this.listeners.forEach((f) => f('preset', name));
   }
   onChange(f) { this.listeners.add(f); return () => this.listeners.delete(f); }
@@ -45,7 +47,8 @@ export function autoDetectPreset(renderer) {
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const name = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  // iPads report themselves as a Mac ("desktop website" user agent) – the touch screen gives them away
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   if (mobile) return 'low';
   if (/RTX|RX 6|RX 7|RX 9|Apple M[2-9]|Radeon Pro/i.test(name)) return 'ultra';
   if (/Intel|UHD|Iris|Mali|Adreno|SwiftShader|llvmpipe/i.test(name)) return 'medium';

@@ -13,6 +13,15 @@ import { setLodScale } from '../world/Culling.js';
 
 installAtmosphere();
 
+// Very glossy surfaces (car paint, glass, metal) catching the sun can produce highlights above the
+// half-float limit (65504) -> Infinity in the scene target; bloom then smears it into blocks that the
+// tone mapper turns into black squares. Cap every lit/unlit material output (no visible change: anything
+// above ~20 is already pure white after tone mapping) and drop NaN (max() returns the non-NaN operand).
+const HDR_MAX = '256.0';
+THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
+  'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+  `gl_FragColor = vec4( min( max( outgoingLight, vec3( 0.0 ) ), vec3( ${HDR_MAX} ) ), diffuseColor.a );`);
+
 /**
  * Single final post pass (was three separate passes): colour grade -> ACES filmic tone mapping -> sRGB,
  * plus sharpen / speed blur / chromatic aberration / vignette / grain / damage flash.
@@ -35,7 +44,7 @@ const FinishShader = {
     vec3 ncRRTODT(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
     // HDR scene colour -> graded, tone-mapped linear colour in [0,1]
     vec3 toLDR(vec3 c) {
-      vec3 col = max(c, 0.0);
+      vec3 col = min(max(c, 0.0), vec3(${HDR_MAX}));
       vec3 lg = log2(col + 1e-4);
       lg = (lg - log2(0.18)) * contrast + log2(0.18);
       col = exp2(lg);
@@ -238,6 +247,11 @@ export class Engine {
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.55, 1.6);
+    // custom shaders (sky, water, particles) don't use opaque_fragment: clamp the bloom input as well
+    const hp = this.bloom.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );',
+      `vec4 texel = min( max( texture2D( tDiffuse, vUv ), vec4( 0.0 ) ), vec4( ${HDR_MAX} ) );`);
+    hp.needsUpdate = true;
     this.composer.addPass(this.bloom);
     this.finish = new ShaderPass(FinishShader);
     this.grade = this.finish; // grading now lives in the final pass

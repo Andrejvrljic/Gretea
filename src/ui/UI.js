@@ -158,6 +158,7 @@ export class HUD {
   get chatOpen() { return !this.$('.chat-in').classList.contains('hidden'); }
 
   notify(html, ms = 4500, important = false) {
+    if (!html || !String(html).replace(/<[^>]*>/g, '').trim()) return; // never an empty dark box
     const d = document.createElement('div'); d.innerHTML = html; this.$('.notify').appendChild(d);
     setTimeout(() => d.remove(), important ? ms : Math.min(ms, 3000)); // important = performance warnings, stay readable
     while (this.$('.notify').children.length > 4) this.$('.notify').firstChild.remove();
@@ -166,7 +167,7 @@ export class HUD {
     const e = this.$('.hint');
     // touch screens: name the on-screen button instead of the keyboard key
     if (text && document.body.classList.contains('touch-on')) text = text.replace(/<kbd>F<\/kbd>/g, '<kbd>EIN/AUS</kbd>');
-    if (text) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
+    if (text && String(text).replace(/<[^>]*>/g, '').trim()) { e.innerHTML = text; e.classList.remove('hidden'); } else e.classList.add('hidden'); }
   objective(html) { this.$('.objective').innerHTML = html || ''; }
   timer(text, label) { const e = this.$('.timer'); if (text == null) e.classList.add('hidden'); else { e.classList.remove('hidden'); e.innerHTML = `${label ? `<small>${label}</small>` : ''}${text}`; } }
   big(text, cls = 'passed', sub = '', ms = 3000) {
@@ -244,6 +245,7 @@ export class HUD {
     if (this._wl !== w) { this._wl = w; this.$('.stars').innerHTML = [1, 2, 3, 4, 5].map((i) => `<span class="${i <= w ? 'on' : ''}">★</span>`).join(''); }
     this._w('.hp b', Math.max(0, p.health));
     this._w('.armor b', Math.max(0, p.armor));
+    this._hide('.health i.armor', !(p.armor > 0.5)); // no empty dark bar without a vest
     // speedo
     if (p.vehicle) {
       const v = p.vehicle; this._hide('#speedo', false);

@@ -261,12 +261,34 @@ export class Military {
     this.onBlast(pos, R, own, opts);
   }
 
+  /**
+   * Tablets/phones: while the compound is beyond the view distance its textures leave the video memory (about 300 MB
+   * on an iPad, otherwise held for the rest of the session even in the city). Drawn again, they come back by
+   * themselves (Assets reloads released images from their files), at the far edge of the view.
+   */
+  _gpuStream(cam) {
+    if (!this.game.settings?.mobile) return;
+    const dx = Math.max(BASE.x0 - cam.x, 0, cam.x - BASE.x1), dz = Math.max(BASE.z0 - cam.z, 0, cam.z - BASE.z1);
+    if (Math.hypot(dx, dz) < this.game.engine.camera.far + 250) { this._gpuFree = false; return; }
+    if (this._gpuFree) return;
+    this._gpuFree = true;
+    const texOf = (o, out) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) for (const v of Object.values(m)) if (v && v.isTexture) out.add(v); };
+    const own = new Set(), others = new Set(), root = this.base.group;
+    root.traverse((o) => texOf(o, own));
+    const walk = (o) => { if (o === root) return; texOf(o, others); for (const c of o.children) walk(c); };
+    walk(this.game.engine.scene);
+    // anything the rest of the world shows as well stays (it would flicker in the city while it reloads)
+    const shared = new Set([...others].map((t) => t.source));
+    for (const t of own) if (!shared.has(t.source) && !t.isRenderTargetTexture) t.dispose();
+  }
+
   // ------------------------------------------------------------------ per frame
   update(dt) {
     const g = this.game, p = g.player.position;
     this.t += dt;
     if (!this.base) { if (!this._loading && Math.hypot(p.x - BASE_CENTER.x, p.z - BASE_CENTER.z) < LOAD_DIST) this.ensureBase(); this._reticle(null); return; }
     this.base.update(dt, this.t, g.sky.nightFactor, g.engine.camera.position);
+    this._gpuStream(g.engine.camera.position);
     this.reload = Math.max(0, this.reload - dt); this.gunT -= dt; this._sndT -= dt;
     // idle aircraft: rotors run down
     for (const c of this.parked) if (c.kind === 'heli' && c.rotor > 0) c.update(dt, { fwd: 0, turn: 0, lift: 0 }, false);

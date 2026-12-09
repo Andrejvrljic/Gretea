@@ -299,15 +299,17 @@ export class HouseInteriors {
       const orig = rr.compileAsync.bind(rr); rr.__countCompiles = true; rr.__compiling = 0;
       rr.compileAsync = (...a) => { rr.__compiling++; const p = orig(...a); p.then(() => rr.__compiling--, () => rr.__compiling--); return p; };
     }
-    this.cur = null;
+    this.refs = new Map(); // texture set / model -> number of interiors (built or being built) using it
     this._box = new Map(); // model name -> bounding box of the scan
   }
 
   get lite() { return !!this.game.assets.maxTexSize; }
 
+  /** Tablets/phones: 1K surface sets like the city outside (2K interiors took ~700 MB of video memory on an iPad). */
+  get small() { return this.lite || this.game.assets.texDir === 'tex1k'; }
+  _texDir(name) { return ONLY_1K.has(name) || this.small ? 'tex1k' : 'tex'; }
   _tex(name) {
-    const a = this.game.assets, k = ONLY_1K.has(name) || this.lite ? 'tex1k' : 'tex';
-    return a.pbr(name, { dir: k, arm: !NO_ARM.has(name) && !this.lite });
+    return this.game.assets.pbr(name, { dir: this._texDir(name), arm: !NO_ARM.has(name) && !this.lite, transient: true });
   }
 
   /** Builds the interior of a lot. Returns the interior record (group, colliders, doors, lights). */
@@ -328,6 +330,7 @@ export class HouseInteriors {
     const accentSet = P.brick ? 'red_brick_03' : P.kind === 'tower' ? 'marble_01' : P.kind === 'industrial' ? 'red_brick_03' : ch.wall;
     // ---- textures
     const sets = [...new Set([ch.floor, ch.floorB, ch.kfloor, ch.wall, ch.counter, ch.rug, ch.rugB, accentSet, P.kind === 'industrial' ? 'concrete_wall_008' : 'plastered_wall_04', 'kitchen_wood', 'dark_wooden_planks'])];
+    for (const n of sets) this._use('s:' + n);
     const texArr = await Promise.all(sets.map((n) => this._tex(n).catch(() => null)));
     const TX = Object.fromEntries(sets.map((n, i) => [n, texArr[i]]));
     // ---- models
@@ -335,7 +338,8 @@ export class HouseInteriors {
       'electric_stove', 'vintage_microwave', 'vintage_electric_kettle', 'desk_lamp_arm_01', 'metal_office_desk', 'modern_arm_chair_01', 'wall_clock', 'wooden_bookshelf_worn', 'ornate_mirror_01', 'old_bed_frame']);
     if (P.kind === 'industrial') for (const n of ['metal_stool_02', 'steel_frame_shelves_03', 'steel_frame_shelves_01', 'dartboard', 'industrial_wall_lamp', 'wooden_crate_01', 'Barrel_01']) names.add(n);
     const nameArr = [...names];
-    const gl = await Promise.all(nameArr.map((n) => g.assets.model(`props/${n}.glb`).catch(() => null)));
+    for (const n of nameArr) this._use('m:' + n);
+    const gl = await Promise.all(nameArr.map((n) => g.assets.model(`props/${n}.glb`, { transient: true }).catch(() => null)));
     const MODELS = Object.fromEntries(nameArr.map((n, i) => [n, gl[i]]));
 
     // ---- materials
@@ -1109,10 +1113,14 @@ export class HouseInteriors {
     // spawn point: inside the exit door
     const ex = exit || { x: (inner.x0 + inner.x1) / 2, z: (inner.z0 + inner.z1) / 2, y: levels[0].fy, nx: 0, nz: 1 };
     const spawn = { x: ex.x + ex.nx * 0.9, y: ex.y + 0.05, z: ex.z + ex.nz * 0.9, h: Math.atan2(ex.nx, ex.nz) };
-    return { lot, plan: P, group, colliders, mats, room, lamps, exit: ex, spawn, bed: bedSpot, seats: seats.filter((q) => !q.off), stoves, debug: { zones: zones.map((z) => ({ type: z.type, li: z.li, x0: +z.x0.toFixed(2), x1: +z.x1.toFixed(2), z0: +z.z0.toFixed(2), z1: +z.z1.toFixed(2) })), partitions: partitions.map((q) => ({ axis: q.axis, c: +q.c.toFixed(2), door: q.door })) }, bounds: { x0: U.x0 - 0.5, x1: U.x1 + 0.5, z0: U.z0 - 0.5, z1: U.z1 + 0.5, y0: yBot - 1, y1: yTop + 1 } };
+    return { lot, plan: P, group, colliders, mats, room, lamps, uses: { sets, models: nameArr }, exit: ex, spawn, bed: bedSpot, seats: seats.filter((q) => !q.off), stoves, debug: { zones: zones.map((z) => ({ type: z.type, li: z.li, x0: +z.x0.toFixed(2), x1: +z.x1.toFixed(2), z0: +z.z0.toFixed(2), z1: +z.z1.toFixed(2) })), partitions: partitions.map((q) => ({ axis: q.axis, c: +q.c.toFixed(2), door: q.door })) }, bounds: { x0: U.x0 - 0.5, x1: U.x1 + 0.5, z0: U.z0 - 0.5, z1: U.z1 + 0.5, y0: yBot - 1, y1: yTop + 1 } };
   }
 
-  /** Removes an interior (meshes, materials, colliders). Cached models and textures stay loaded. */
+  _use(k) { this.refs.set(k, (this.refs.get(k) || 0) + 1); }
+  /** true when nothing uses it any more */
+  _unuse(k) { const n = (this.refs.get(k) || 1) - 1; if (n > 0) { this.refs.set(k, n); return false; } this.refs.delete(k); return true; }
+
+  /** Removes an interior (meshes, materials, colliders). On tablets/phones its textures and models are freed as well. */
   dispose(cur) {
     if (!cur) return;
     cur.group.removeFromParent();
@@ -1124,6 +1132,13 @@ export class HouseInteriors {
       if ((rr.__compiling || 0) > 0 && performance.now() - t0 < 20000) { setTimeout(free, 400); return; }
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
+      // tablets/phones: textures and furniture of this house leave the video memory too (otherwise every visited house
+      // adds its sets and models until iOS resets the graphics)
+      if (cur.uses && this.game.settings?.mobile) {
+        const A = this.game.assets;
+        for (const n of cur.uses.sets) if (this._unuse('s:' + n)) A.evictPbr(n, this._texDir(n));
+        for (const n of cur.uses.models) if (this._unuse('m:' + n)) A.evictModel(`props/${n}.glb`);
+      } else if (cur.uses) { for (const n of cur.uses.sets) this._unuse('s:' + n); for (const n of cur.uses.models) this._unuse('m:' + n); }
     };
     free();
     const ph = this.game.physics;

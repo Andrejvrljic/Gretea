@@ -92,6 +92,7 @@ export class Assets {
     this.tex = new THREE.TextureLoader(this.manager);
     this.rgbe = new RGBELoader(this.manager).setDataType(THREE.HalfFloatType);
     this.cache = new Map();
+    this.pinned = new Set(); // cache keys a lasting user asked for (never evicted, see _evict)
     // phones: every loaded image is scaled down to this size (0 = off). iOS closes a tab that uses too much memory,
     // and 1K textures alone took ~650 MB of video memory; on a phone screen 512 px look the same.
     this.maxTexSize = 0;
@@ -204,8 +205,9 @@ export class Assets {
     if (c !== im) { t.image = c; t.needsUpdate = true; }
   }
 
-  texture(path, { srgb = true, repeat = true, aniso = 16 } = {}) {
+  texture(path, { srgb = true, repeat = true, aniso = 16, transient = false } = {}) {
     const key = 'tex:' + path + srgb;
+    if (!transient) this.pinned.add(key);
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(new Promise((res, rej) => this.tex.load(BASE + path, res, undefined, rej)).then((t) => {
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -218,16 +220,17 @@ export class Assets {
   }
 
   /** Loads a Poly Haven style PBR set: diff (sRGB), nor (GL), arm (AO/Rough/Metal). */
-  async pbr(name, { arm: withArm = true, dir = this.texDir } = {}) {
+  async pbr(name, { arm: withArm = true, dir = this.texDir, transient = false } = {}) {
     const [map, normalMap, arm] = await Promise.all([
-      this.texture(`${dir}/${name}_diff.jpg`), this.texture(`${dir}/${name}_nor.jpg`, { srgb: false }),
-      withArm ? this.texture(`${dir}/${name}_arm.jpg`, { srgb: false }) : Promise.resolve(null),
+      this.texture(`${dir}/${name}_diff.jpg`, { transient }), this.texture(`${dir}/${name}_nor.jpg`, { srgb: false, transient }),
+      withArm ? this.texture(`${dir}/${name}_arm.jpg`, { srgb: false, transient }) : Promise.resolve(null),
     ]);
     return arm ? { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm } : { map, normalMap };
   }
 
-  model(path) {
+  model(path, { transient = false } = {}) {
     const key = 'glb:' + path;
+    if (!transient) this.pinned.add(key);
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(this.gltf.loadAsync(BASE + path).then((gltf) => {
       if (this.noTransmission) gltf.scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(clearGlass) : clearGlass(o.material); });
@@ -238,6 +241,33 @@ export class Assets {
       return gltf;
     }), 3);
     this.cache.set(key, p); return p;
+  }
+
+  /**
+   * Frees what only a short-lived user (a house interior) loaded: the GPU copies of the textures, models' geometry,
+   * materials and textures, and the cache entry (a later request loads it again, from the browser cache).
+   * Anything that was also requested by a lasting user (city, weapons, ...) is pinned and stays.
+   */
+  evictPbr(name, dir = this.texDir) {
+    for (const [f, srgb] of [['diff', true], ['nor', false], ['arm', false]]) this._evict('tex:' + `${dir}/${name}_${f}.jpg` + srgb);
+  }
+  evictModel(path) { this._evict('glb:' + path); }
+  _evict(key) {
+    if (this.pinned.has(key)) return;
+    const p = this.cache.get(key); if (!p) return;
+    this.cache.delete(key);
+    p.then((r) => {
+      if (r?.isTexture) { r.dispose(); return; }
+      const seen = new Set();
+      r?.scene?.traverse((o) => {
+        o.geometry?.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+          if (seen.has(m)) continue; seen.add(m);
+          for (const v of Object.values(m)) if (v && v.isTexture) v.dispose();
+          m.dispose();
+        }
+      });
+    }).catch(() => { /* never loaded */ });
   }
 
   hdr(path) {

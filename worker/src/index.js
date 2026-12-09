@@ -104,6 +104,7 @@ export class GameRoom extends DurableObject {
       const s = { x: num(m.x), y: num(m.y), z: num(m.z), h: num(m.h, 10), sp: num(m.sp, 200), f: num(m.f, 1024) | 0 };
       if (Array.isArray(m.q) && m.q.length === 4) s.q = m.q.map((v) => num(v, 2));
       if (typeof m.v === 'string' && /^[a-z]{3,10}$/.test(m.v)) { s.v = m.v; s.c = num(m.c, 0x1000000) | 0; }
+      if (typeof m.ts === 'number') s.ts = num(m.ts); // sender clock (s, modulo 10000): receivers play the snapshots back evenly
       s.w = num(m.w, 16) | 0; // weapon in hand (0 fist, 1 pistol, 2 grenade, 3 rifle, 4 sniper, 5 rocket launcher, 6 minigun)
       a.s = s; ws.serializeAttachment(a);
       this.broadcast(JSON.stringify({ t: 's', id: a.id, ...s }), ws);

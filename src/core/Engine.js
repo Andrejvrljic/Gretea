@@ -167,6 +167,18 @@ export class Engine {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.info.autoReset = false;
+    // compileAsync that tolerates materials disposed while their shaders compile (three's own version then throws in
+    // a timer and never resolves: a house interior, a meal or a crater removed during a compile)
+    renderer.compileAsync = function (scene, camera, target = null) {
+      const mats = renderer.compile(scene, camera, target), parallel = renderer.extensions.get('KHR_parallel_shader_compile') !== null;
+      return new Promise((resolve) => {
+        const check = () => {
+          for (const m of mats) { const p = renderer.properties.get(m).currentProgram; if (!p || p.isReady()) mats.delete(m); }
+          if (mats.size) setTimeout(check, 10); else resolve(scene);
+        };
+        if (parallel) check(); else setTimeout(check, 10);
+      });
+    };
     container.appendChild(renderer.domElement);
     // graphics chip as reported by the browser (shown in the FPS overlay; a software renderer means no GPU is used)
     try { const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'); this.gpuName = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch { this.gpuName = '?'; }

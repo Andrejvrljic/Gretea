@@ -11,7 +11,9 @@ import { buildHeliMesh, buildJetMesh } from '../entities/MilitaryVehicles.js';
 import { buildSubMesh } from '../gameplay/Submarines.js';
 
 const SEND_HZ = 10;
-const DELAY = 0.12;          // interpolation delay (s)
+const DELAY = 0.13;          // minimum interpolation delay (s); grows with the measured network/frame jitter (max. DELAY_MAX)
+const DELAY_MAX = 0.45;
+const TS_WRAP = 10000;       // the sender clock (s) runs modulo this (the relay only passes numbers < 1e5)
 const F_BRAKE = 1, F_SIREN = 2, F_LIGHTS = 4, F_REVERSE = 8, F_AIM = 16;
 export const SERVERS = [{ id: 'neon1', name: 'Neon 1' }, { id: 'neon2', name: 'Neon 2' }, { id: 'neon3', name: 'Neon 3' }];
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -31,7 +33,7 @@ function nameTag(text) {
 class Remote {
   constructor(mp, id, name, charKey) {
     this.mp = mp; this.id = id; this.name = name; this.charKey = charKey;
-    this.buf = []; this.pos = new THREE.Vector3(); this.heading = 0; this.speed = 0; this.vel = new THREE.Vector3();
+    this.buf = []; this.delay = this.dTarget = DELAY; this.jit = 0; this.off = null; this.lastTs = null; this.pos = new THREE.Vector3(); this.heading = 0; this.speed = 0; this.vel = new THREE.Vector3();
     this.tag = nameTag(name); mp.game.engine.scene.add(this.tag);
     this.avatar = null; this.car = null; this.wheelSpin = 0;
   }
@@ -75,14 +77,35 @@ class Remote {
     this.car = null;
   }
 
+  /**
+   * t = receive time. Snapshots carry the sender's clock (ts): they are played back on that time line (mapped to the
+   * local clock with the smallest seen offset), not by when they arrived. A short hitch on either device (iPad under
+   * load, a busy tab) delivers several snapshots at once: by receive time they would pile up at one instant and the
+   * figure would stop and jump; by send time they stay evenly spaced. The playback delay follows the measured jitter.
+   */
   push(s, t) {
-    this.buf.push({ ...s, t }); // t = receive time (the message also has a type field "t")
-    if (this.buf.length > 30) this.buf.shift();
+    let at = t;
+    if (typeof s.ts === 'number') {
+      let ts = s.ts;
+      if (this.lastTs !== null) { while (ts < this.lastTs - TS_WRAP / 2) ts += TS_WRAP; if (ts <= this.lastTs - 2) this.off = null; } // wrap / sender restarted
+      this.lastTs = ts;
+      const o = t - ts;
+      if (this.off === null || o < this.off) this.off = o; // fastest delivery = true clock offset + minimal latency
+      else this.off += (o - this.off) * 0.01; // follows clock drift / a slower route slowly
+      const late = t - (ts + this.off); // how late this one came compared with the fastest
+      this.jit += (Math.min(0.5, late) - this.jit) * (late > this.jit ? 0.25 : 0.03);
+      at = ts + this.off;
+    }
+    this.dTarget = clamp(DELAY + this.jit * 1.6, DELAY, DELAY_MAX);
+    const b = this.buf, last = b[b.length - 1];
+    if (last && at <= last.t) { if (typeof s.ts === 'number') return; at = last.t + 0.001; } // out of order / duplicate
+    b.push({ ...s, t: at }); // (the message also has a type field "t")
+    if (b.length > 30) b.shift();
   }
 
-  /** Interpolated state at render time (t - DELAY). */
+  /** Interpolated state at render time (t - delay). */
   _sample(now) {
-    const tt = now - DELAY, b = this.buf;
+    const tt = now - this.delay, b = this.buf;
     if (!b.length) return null;
     if (tt <= b[0].t) return b[0];
     for (let i = b.length - 1; i >= 0; i--) {
@@ -105,6 +128,8 @@ class Remote {
   }
 
   update(dt, now, camPos) {
+    // the delay glides to its target (a jump would make the figure stop or skip ahead)
+    this.delay += clamp(this.dTarget - this.delay, -0.25 * dt, 0.35 * dt);
     const s = this._sample(now);
     if (!s) { this.tag.visible = false; return; }
     const prev = this.pos.clone();
@@ -340,7 +365,7 @@ export class Multiplayer {
     this.sendT = 1 / SEND_HZ;
     const p = this.game.player, v = p.vehicle, pl = this.game.plane;
     const r2 = (x) => Math.round(x * 100) / 100;
-    const s = { t: 's' };
+    const s = { t: 's', ts: Math.round((performance.now() / 1000 % TS_WRAP) * 100) / 100 }; // sender clock (see Remote.push)
     if (pl) {
       s.x = r2(pl.position.x); s.y = r2(pl.position.y); s.z = r2(pl.position.z); s.h = 0; s.sp = r2(pl.speed); s.v = pl.kind || 'plane'; s.c = 0; s.f = 0;
       s.q = [pl.quaternion.x, pl.quaternion.y, pl.quaternion.z, pl.quaternion.w].map((x) => Math.round(x * 1000) / 1000);
@@ -355,10 +380,10 @@ export class Multiplayer {
       s.x = r2(pp.x); s.y = r2(pp.y); s.z = r2(pp.z); s.h = r2(p.heading); s.sp = r2(p.speed || 0);
       const cb = this.game.combat; s.w = cb ? cb.weapon : 0; s.f = cb?.aiming ? F_AIM : 0;
     }
-    const key = JSON.stringify(s);
+    const { ts, ...rest } = s, key = JSON.stringify(rest);
     if (key === this.lastSent && (this._idleT = (this._idleT || 0) + 1 / SEND_HZ) < 1) return;
     this._idleT = 0; this.lastSent = key;
-    try { this.ws.send(key); } catch { /* reconnect handles it */ }
+    try { this.ws.send(JSON.stringify(s)); } catch { /* reconnect handles it */ }
   }
 
   blips() {

@@ -82,7 +82,7 @@ export class Cooking {
       return `<div class="row shop-row"><label><b>${r.star ? '★ ' : ''}${r.name}</b><br><small>${this.needsText(r)} · ${this.effectText(r)} · ${r.time} s</small></label>${btn}</div>`;
     }).join('');
     const p = g.shops._panel(`<h2>Küche</h2><p class="shop-sub">Vorrat: <b>${this.pantryText()}</b></p><h3>Rezepte</h3>${rows}
-      <p class="shop-note">Zutaten gibt es im Supermarkt <b>Corner 24/7</b> in Midtown (grünes Quadrat auf der Karte). Selbst gekocht macht satter als gekauftes Essen.</p>`);
+      <p class="shop-note">Zutaten gibt es im Supermarkt <b>Corner 24/7</b> in Midtown (gelbes Quadrat auf der Karte, grün wenn dir der Laden gehört). Selbst gekocht macht satter als gekauftes Essen.</p>`);
     p.querySelector('[data-close]')?.addEventListener('click', () => this.close());
     p.querySelectorAll('[data-cook]').forEach((b) => b.addEventListener('click', () => {
       const r = RECIPES.find((x) => x.id === b.dataset.cook); if (!r || this.missing(r).length) return;

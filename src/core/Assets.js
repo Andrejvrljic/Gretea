@@ -129,7 +129,7 @@ export class Assets {
   }
 
   _releaseState(src, reload) {
-    const st = { restoring: false, reload, small: null, avg: null, used: new WeakSet(), pending: null, timer: 0 };
+    const st = { src, restoring: false, reload, small: null, avg: null, used: new WeakSet(), pending: null, timer: 0, seen: 0 };
     // onUpdate runs only when three.js really uploaded pixels of this source
     st.onUp = (tex) => {
       st.used.add(tex);
@@ -143,6 +143,59 @@ export class Assets {
     st.isReleased = () => !!st.small && src.data === st.small;
     SRC.set(src, st); STATES.add(st);
     return st;
+  }
+
+  /**
+   * GPU streaming for tablets/phones: images that were not drawn for `idle` seconds leave the GPU (only those that
+   * can be loaded again from their file / glb – see the reversible release). three.js uploads them again as soon as
+   * something shows them; far-away city props, pedestrians' clothes etc. then do not take memory while you are at the
+   * base, in a house or on the other side of the map. "Drawn" = bound by WebGL (catches every way a texture is used:
+   * material maps, shader uniforms, injected shader code).
+   */
+  gpuTrim(now, scene, idle = 30) {
+    const r = this.renderer, gl = r?.getContext?.();
+    if (!gl || !this.releaseImages) return 0;
+    if (!this._bound) { // record every texture WebGL binds between two trims
+      this._bound = new Set();
+      const bind = gl.bindTexture.bind(gl), bound = this._bound;
+      gl.bindTexture = (t, x) => { if (x) bound.add(x); return bind(t, x); };
+      return 0;
+    }
+    if (gl.isContextLost()) return 0;
+    const bound = this._bound;
+    // still bound in a texture unit (three.js skips redundant binds): in use as well
+    const active = gl.getParameter(gl.ACTIVE_TEXTURE), units = Math.min(32, gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
+    for (let i = 0; i < units; i++) {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      for (const b of [gl.TEXTURE_BINDING_2D, gl.TEXTURE_BINDING_CUBE_MAP, gl.TEXTURE_BINDING_2D_ARRAY, gl.TEXTURE_BINDING_3D]) { const x = gl.getParameter(b); if (x) bound.add(x); }
+    }
+    gl.activeTexture(active);
+    // everything a visible object could show (also behind the camera: turning around must never flash)
+    const keep = this._keep || (this._keep = new Set()); keep.clear();
+    const addM = (m) => {
+      for (const k in m) { const v = m[k]; if (v && v.isTexture) keep.add(v.source); }
+      if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k]?.value; if (v && v.isTexture) keep.add(v.source); }
+    };
+    const walk = (o) => {
+      if (!o.visible) return;
+      const m = o.material; if (m) { if (Array.isArray(m)) m.forEach(addM); else addM(m); }
+      if (o.customDepthMaterial) addM(o.customDepthMaterial);
+      for (const c of o.children) walk(c);
+    };
+    if (scene) { walk(scene); if (scene.environment?.isTexture) keep.add(scene.environment.source); if (scene.background?.isTexture) keep.add(scene.background.source); }
+    let freed = 0;
+    for (const st of STATES) {
+      if (!st.reload || st.restoring || st.pending) continue;
+      const users = liveUsers(st.src);
+      let onGpu = false, used = false;
+      for (const u of users) { const w = r.properties.get(u).__webglTexture; if (w) { onGpu = true; if (bound.has(w)) used = true; } }
+      if (!onGpu || used || keep.has(st.src) || !st.seen) { st.seen = now; continue; }
+      if (now - st.seen < idle) continue;
+      for (const u of users) if (r.properties.get(u).__webglTexture) { u.dispose(); freed++; }
+      st.seen = 0;
+    }
+    bound.clear();
+    return freed;
   }
 
   /** Frees the CPU pixels of a source (they are on the GPU now). */

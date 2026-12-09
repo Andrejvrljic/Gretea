@@ -63,6 +63,8 @@ async function boot() {
     // the browser then delivers only 30 frames per second, whatever the game does
     if (!lpmTold && mobile && perf.menuHz && perf.menuHz < 40) {
       lpmTold = true;
+      let seen = false; try { seen = !!sessionStorage.getItem('neoncoast.lpm'); sessionStorage.setItem('neoncoast.lpm', '1'); } catch { /* ignore */ }
+      if (!seen) // once per tab, not again after every reload
       game.hud?.notify?.(`<b>Dein Gerät liefert nur ${Math.round(perf.menuHz)} Bilder pro Sekunde.</b> Meist ist der <b>Stromsparmodus</b> an (Einstellungen → Batterie → Stromsparmodus aus) oder das Gerät ist sehr warm.`, 12000, true);
     }
     win.push(rawDt); wsum += rawDt;

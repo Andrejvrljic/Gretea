@@ -139,7 +139,7 @@ class Remote {
     if (s.v === 'plane' || s.v === 'heli' || s.v === 'jet' || s.v === 'sub') {
       // another player flies the jumbo jet / a helicopter / a fighter jet from Fort Solana
       this._disposeCar(); if (this.avatar) this.avatar.root.visible = false;
-      if (this.plane && this.planeKind !== s.v) { this.plane.removeFromParent(); this.plane = null; }
+      if (this.plane && this.planeKind !== s.v) this._disposePlane();
       if (!this.plane) { const e = this.mp.game.engine; this.plane = s.v === 'heli' ? buildHeliMesh(e) : s.v === 'jet' ? buildJetMesh(e) : s.v === 'sub' ? buildSubMesh(e) : buildPlaneMesh(e); this.planeKind = s.v; e.scene.add(this.plane); }
       if (s.v === 'heli') this.plane.userData.spin(dt, 1);
       if (s.v === 'sub') this.plane.userData.prop.rotation.z += (s.sp || 0) * dt * 2.2;
@@ -236,7 +236,9 @@ class Remote {
     } else if (m.k === 'punch') { this.punchT = 0; if (d < 25) g.audio.play('punch', { vol: vol * 0.7 }); }
   }
 
-  dispose() { this._disposeCar(); this._disposeAvatar(); this.gun?.removeFromParent(); this.plane?.removeFromParent(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
+  /** The aircraft / sub meshes are built per remote player: their geometry goes back to the GPU pool (materials are shared). */
+  _disposePlane() { if (!this.plane) return; this.plane.removeFromParent(); this.plane.traverse((o) => o.geometry?.dispose()); this.plane = null; this.planeKind = null; }
+  dispose() { this._disposeCar(); this._disposeAvatar(); this.gun?.removeFromParent(); this._disposePlane(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
 }
 
 /** Client side of the multiplayer room. */

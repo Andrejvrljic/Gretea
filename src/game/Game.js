@@ -35,7 +35,7 @@ import { PAINTS } from '../entities/VehicleModels.js';
 import { culling } from '../world/Culling.js';
 import { atmosphere } from '../core/Atmosphere.js';
 import { CURB_H, BEACH, roadPos, SEA_LEVEL } from '../world/CityLayout.js';
-import { RAPIER } from '../physics/Physics.js';
+import { RAPIER, GROUP, groups } from '../physics/Physics.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
 const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
@@ -356,7 +356,8 @@ export class Game {
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
       if (this.player.vehicle) this.exitVehicle(true);
-      this.player.teleport(p.x, p.y + 0.3, p.z, p.heading || 0);
+      // older saves may hold a point in the air (flying, moon jumps): start on the ground below it
+      this.player.teleport(p.x, this._landY(p.x, p.y, p.z) + 0.3, p.z, p.heading || 0);
       this.player.health = clamp(s.health ?? 100, 1, 100); this.player.armor = clamp(s.armor ?? 0, 0, 100);
       this.combat.load(s);
       if (this.combat.grenades > 0) this.grenades.prepare();
@@ -674,10 +675,18 @@ export class Game {
   /** Last save when the tab/window is closed or hidden (mobile browsers may kill hidden tabs). */
   _saveOnExit() { if (this.mode === 'playing' || this.mode === 'paused') this.api.saveOnExit(this._saveData(), this.server); }
 
+  /** Height to stand at below a point: the ground (or the sea surface) when the point is in the air, else y. */
+  _landY(x, y, z) {
+    const h = this.physics.raycast({ x, y: y + 1, z }, { x: 0, y: -1, z: 0 }, 4000, groups(0xffff, GROUP.STATIC));
+    const ty = Math.max(h ? h.point.y : -Infinity, SEA_LEVEL);
+    return y - ty > 1.2 ? ty : y;
+  }
+
   _saveData() {
     const p = this.player, v = p.vehicle;
     // never save a position in the air or inside a house (the flat is only built while you are in it)
-    const pos = this.plane || p.parachute ? SPAWN : v ? v.position : this.houses?.savePosition() || p.position;
+    let pos = this.plane || p.parachute ? SPAWN : v ? v.position : this.houses?.savePosition() || p.position;
+    if (pos === p.position && !p.seat) pos = { x: pos.x, y: this._landY(pos.x, pos.y, pos.z), z: pos.z }; // flying / mid-jump: the ground below
     const heading = v ? Math.atan2(v.forward().x, v.forward().z) : p.heading;
     return {
       ...this.state, hour: this.sky.hour, position: { x: pos.x, y: Math.max(pos.y, 0.2), z: pos.z, heading }, character: this.settings.get('character'),
@@ -935,6 +944,8 @@ export class Game {
       this.peds.update(dt);
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);
+      // tablets/phones: images nothing has shown for a while leave the GPU (clock runs only while playing)
+      if (this.settings.mobile && (this._trimClock = (this._trimClock || 0) + dt) - (this._trimLast || 0) > 3) { this._trimLast = this._trimClock; this.assets.gpuTrim(this._trimClock, this.engine.scene); }
       this._checkPlayerHit();
       this.player.update(dt);
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);

@@ -99,6 +99,7 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
 #speedo .dmg { font-size: 11px; color: var(--muted); margin-top: 6px; letter-spacing: .1em; }
 #hud .hint { position: absolute; left: 50%; bottom: 14vh; transform: translateX(-50%); background: rgba(0,0,0,.6); padding: 10px 18px; border-radius: 10px; font-size: 15px; border: 1px solid var(--line); transition: opacity .25s; }
 #hud .notify { position: absolute; left: 2.2vw; top: 2.4vh; width: min(360px, 60vw); display: flex; flex-direction: column; gap: 8px; }
+body.touch-on #hud .notify { top: 82px; left: 16px; } /* below the touch buttons in the top row */
 #hud .notify div { background: rgba(10,6,20,.82); border-left: 3px solid var(--pink); padding: 10px 14px; border-radius: 6px; font-size: 14px; line-height: 1.4; animation: slidein .3s ease; }
 @keyframes slidein { from { transform: translateX(-20px); opacity: 0; } }
 #hud .objective { position: absolute; left: 50%; bottom: 6vh; transform: translateX(-50%); text-align: center; font-size: 18px; font-weight: 600; text-shadow: 0 2px 4px #000, 0 0 2px #000; max-width: 70vw; }

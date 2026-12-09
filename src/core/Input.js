@@ -110,6 +110,7 @@ export class Input {
       case 'fireHeld': return (this.mouse.left && this.locked) || this.down('Mouse0') || (p?.buttons[7]?.value || 0) > 0.4;
       case 'aim': return this.mouse.right || (p?.buttons[6]?.value || 0) > 0.4;
       case 'reload': return this.hit('KeyR') || padHit(2);
+      case 'eat': return this.hit('KeyX') || padHit(4); // on foot only (in a car X looks back)
       case 'lookBehind': return this.down('KeyX') || !!p?.buttons[4]?.pressed;
       default: return false;
     }

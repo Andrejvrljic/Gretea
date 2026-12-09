@@ -407,7 +407,7 @@ export class Houses {
     const row = (title, desc, btn) => `<div class="row shop-row"><label><b>${title}</b><br><small>${desc}</small></label>${btn}</div>`;
     let body = `<p class="shop-note">${esc(this.info(lot))}</p>`;
     if (mine) {
-      body += row('Schlafen', 'Bis 8 Uhr morgens · volle Gesundheit · Spiel wird gespeichert', '<button class="btn" data-a="sleep">Schlafen</button>');
+      body += row('Schlafen', 'Bis 8 Uhr morgens · Spiel wird gespeichert', '<button class="btn" data-a="sleep">Schlafen</button>');
       if (!o.inside) body += row('Reingehen', 'Dein Haus betreten', '<button class="btn" data-a="enter">Reingehen</button>');
       body += row('Verkaufen', `Du bekommst ${$(price * SELL_BACK)} zurück (${Math.round(SELL_BACK * 100)} % des Preises)`, '<button class="btn ghost" data-a="sell">Verkaufen</button>');
     } else if (owner) {

@@ -30,6 +30,7 @@ import { TouchControls } from '../ui/Touch.js';
 import { Rain } from '../world/Weather.js';
 import { Smoke } from '../world/Particles.js';
 import { Houses } from '../gameplay/Houses.js';
+import { Eating } from '../gameplay/Eating.js';
 import { PAINTS } from '../entities/VehicleModels.js';
 import { culling } from '../world/Culling.js';
 import { atmosphere } from '../core/Atmosphere.js';
@@ -106,6 +107,7 @@ export class Game {
     this.shops = new Shops(this);
     await this.shops.build();
     this.houses = new Houses(this);
+    this.eating = new Eating(this);
     this.policeEnabled = true;
     this.server = null; // 'neon1' | 'neon2' | 'neon3' while playing on a server, null = single player
     this._smokeLight = new THREE.Color();
@@ -349,7 +351,8 @@ export class Game {
       Object.assign(this.state, { money: s.money ?? 1500, collected: s.collected || [], cars: Array.isArray(s.cars) ? s.cars : [], stats: { ...this.state.stats, ...(s.stats || {}) },
         biz: s.biz && typeof s.biz === 'object' ? s.biz : {}, homes: Array.isArray(s.homes) ? s.homes : [], houses: Array.isArray(s.houses) ? s.houses : [], upgrades: s.upgrades || {}, tuning: s.tuning || {},
         outfits: Array.isArray(s.outfits) ? s.outfits : ['default'], outfit: s.outfit || 'default', military: s.military && typeof s.military === 'object' ? s.military : {},
-        pantry: s.pantry && typeof s.pantry === 'object' && !Array.isArray(s.pantry) ? s.pantry : {} });
+        pantry: s.pantry && typeof s.pantry === 'object' && !Array.isArray(s.pantry) ? s.pantry : {},
+        meals: s.meals && typeof s.meals === 'object' && !Array.isArray(s.meals) ? s.meals : {} });
       this.sky.setHour(s.hour ?? 12);
       const p = s.position || SPAWN;
       if (this.player.vehicle) this.exitVehicle(true);
@@ -372,7 +375,7 @@ export class Game {
       if (this.player.vehicle) this.exitVehicle(true);
       this.player.teleport(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.heading);
       this.state.money = 1500; this.state.collected = []; this.state.cars = []; this.player.health = 100; this.player.armor = 0;
-      Object.assign(this.state, { biz: {}, homes: [], houses: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {}, pantry: {} });
+      Object.assign(this.state, { biz: {}, homes: [], houses: [], upgrades: {}, tuning: {}, outfits: ['default'], outfit: 'default', military: {}, pantry: {}, meals: {} });
       this.combat.load({ weapon: 0, ammo: 12 });
     }
     // apply selected character
@@ -965,7 +968,8 @@ export class Game {
       if (input.action('admin')) { this.openAdmin(); return; }
     }
     if (input.action('chat') && this.mp.status === 'online') { this.hud.openChat((t) => this.mp.sendChat(t)); return; }
-    if (this.plane) return; // flying the jumbo jet: handled in _updatePlane
+    if (this.plane) return;
+    if (!p.vehicle && input.action('eat')) this.eating.tryEat(); // packed food from the backpack (the only way to heal) // flying the jumbo jet: handled in _updatePlane
     if (!p.vehicle && input.action('camera')) this.hud.notify(this.cameraRig.toggleFirstPerson() ? '<b>Ego-Perspektive</b> · <kbd>V</kbd> zurück zur Schulteransicht' : '<b>Schulteransicht</b>', 1600);
     if (this.parkedPlane && !p.vehicle && p.position.distanceTo(this.parkedPlane.position) < 22 && input.action('enter')) {
       this.plane = this.parkedPlane; this.parkedPlane = null; this.freezeControls = true; this._boardLock = true; this.audio.play('door'); return;

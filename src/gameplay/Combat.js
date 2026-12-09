@@ -30,7 +30,7 @@ export function armRig(char) {
 }
 
 /** Rotates `bone` (in world space) so that the direction bone→child points along `dir`, blended by w. */
-function pointBone(bone, child, dir, w) {
+export function pointBone(bone, child, dir, w) {
   if (w <= 0.001) return;
   bone.updateWorldMatrix(true, false); child.updateWorldMatrix(false, false);
   _v.setFromMatrixPosition(bone.matrixWorld); _v2.setFromMatrixPosition(child.matrixWorld).sub(_v).normalize();
@@ -333,12 +333,12 @@ export class Combat {
       if (this.pumpT > 0.7) this.pumpT = -1;
     }
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.ammo = this.magazine; } }
-    const able = !p.vehicle && !p.seat && !g.plane && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
+    const able = !p.vehicle && !p.seat && !g.eating?.active && !g.plane && !p.dead && !p.ragdoll && !p.swimming && p.knockTimer <= 0 && g.mode === 'playing' && !g.hud.chatOpen && !g.dialogue?.open;
     if (!able) {
       this.aiming = false; p.aiming = false; this.punchT = -1; this.tossT = -1; this.spinK = 0;
       g.grenades?.preview(false); g.cameraRig.scope = 0;
       // the pose (and with it the weapon placement) is not updated in a car / as ragdoll: hide the gun
-      if (p.vehicle || p.seat || p.ragdoll || p.dead || p.swimming || g.mode !== 'playing') this.hideGuns();
+      if (p.vehicle || p.seat || g.eating?.active || p.ragdoll || p.dead || p.swimming || g.mode !== 'playing') this.hideGuns();
       return;
     }
     for (let k = 0; k < WEAPON_ORDER.length; k++) if (input.action('weapon' + (k + 1))) this.setWeapon(WEAPON_ORDER[k]);

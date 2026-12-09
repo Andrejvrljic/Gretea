@@ -154,6 +154,14 @@ export class Audio {
       case 'sit': noiseHit(140, 1, 0.22, 0.22, 'lowpass'); noiseHit(700, 0.7, 0.03, 0.18); break; // cushion
       case 'sizzle': for (let i = 0; i < 5; i++) setTimeout(() => noiseHit(4200 + Math.random() * 2500, 0.9, 0.025 + Math.random() * 0.02, 0.09 + Math.random() * 0.1), i * 110); break; // frying pan
       case 'simmer': for (let i = 0; i < 4; i++) setTimeout(() => noiseHit(320 + Math.random() * 260, 4, 0.05, 0.06, 'lowpass'), i * 260 + Math.random() * 120); break; // bubbling pot
+      case 'chew': for (let i = 0; i < 4; i++) setTimeout(() => noiseHit(260 + Math.random() * 120, 2.5, 0.07, 0.07, 'lowpass'), i * 150); break; // chewing
+      case 'crunch': noiseHit(2600, 1.2, 0.16, 0.06); setTimeout(() => noiseHit(1900, 1.5, 0.12, 0.05), 60); setTimeout(() => { for (let i = 0; i < 3; i++) setTimeout(() => noiseHit(280, 2.5, 0.06, 0.06, 'lowpass'), i * 160); }, 260); break; // toast
+      case 'scoop': noiseHit(900, 3, 0.04, 0.05); break; // spoon in the bowl
+      case 'snap': noiseHit(1400, 4, 0.05, 0.04); break; // cheese string
+      case 'unwrap': noiseHit(3800, 0.8, 0.06, 0.18); setTimeout(() => noiseHit(5200, 0.8, 0.05, 0.14), 140); break; // food comes out
+      case 'yum': { // happy little two-note jingle
+        [[660, 0], [880, 0.12], [1175, 0.24]].forEach(([fq, d]) => { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = fq; const g = ctx.createGain(); o.connect(g); g.connect(this.sfx); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.07, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35); o.start(t + d); o.stop(t + d + 0.4); });
+        break; }
       case 'chop': for (let i = 0; i < 3; i++) setTimeout(() => { noiseHit(1500, 2, 0.08, 0.03); noiseHit(260, 2, 0.08, 0.04, 'lowpass'); }, i * 170); break; // knife on the board
       case 'explosion': { // grenade: sharp crack, deep boom, long rumble + falling debris; sound arrives later from far away
         const v = clamp(opts.vol ?? 1, 0, 1); if (v < 0.02) break;

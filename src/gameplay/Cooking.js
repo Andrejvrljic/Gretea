@@ -3,7 +3,8 @@ import * as THREE from 'three';
 /*
  * Cooking at home: ingredients are bought in the supermarket (Corner 24/7) and kept in the pantry (save game).
  * At the stove of one of your own houses press E: pick a recipe, the pot or the pan goes on the hob, it steams and
- * sizzles for a few seconds and then you eat – more health than ready-made food, some dishes give energy too.
+ * sizzles for a few seconds; then you eat it right there or pack it for the way (gameplay/Eating.js – cooked food
+ * is the only thing that heals you). Some dishes give energy too.
  * Pot, pan, cutting board and the vegetables on it are Poly Haven models (CC0).
  */
 
@@ -78,23 +79,27 @@ export class Cooking {
     const g = this.game;
     const rows = RECIPES.map((r) => {
       const miss = this.missing(r);
-      const btn = miss.length ? `<button class="btn ghost" disabled>Fehlt: ${miss.join(', ')}</button>` : `<button class="btn" data-cook="${r.id}">Kochen</button>`;
+      const E = this.game.eating, full = E.full;
+      const btn = miss.length ? `<button class="btn ghost" disabled>Fehlt: ${miss.join(', ')}</button>`
+        : `<span class="btn-pair"><button class="btn" data-cook="${r.id}" data-mode="eat">Essen</button><button class="btn ${full ? 'ghost' : ''}" data-cook="${r.id}" data-mode="pack" ${full ? 'disabled' : ''}>${full ? 'Rucksack voll' : 'Mitnehmen'}</button></span>`;
       return `<div class="row shop-row"><label><b>${r.star ? '★ ' : ''}${r.name}</b><br><small>${this.needsText(r)} · ${this.effectText(r)} · ${r.time} s</small></label>${btn}</div>`;
     }).join('');
-    const p = g.shops._panel(`<h2>Küche</h2><p class="shop-sub">Vorrat: <b>${this.pantryText()}</b></p><h3>Rezepte</h3>${rows}
-      <p class="shop-note">Zutaten gibt es im Supermarkt <b>Corner 24/7</b> in Midtown (gelbes Quadrat auf der Karte, grün wenn dir der Laden gehört). Selbst gekocht macht satter als gekauftes Essen.</p>`);
+    const E = g.eating;
+    const p = g.shops._panel(`<h2>Küche</h2><p class="shop-sub">Vorrat: <b>${this.pantryText()}</b><br>Im Rucksack (${E.count} / ${E.maxMeals}): <b>${E.packedText()}</b></p><h3>Rezepte</h3>${rows}
+      <p class="shop-note"><b>Nur selbst gekochtes Essen heilt dich.</b> <b>Essen</b> = gleich hier essen, <b>Mitnehmen</b> = in den Rucksack (max. ${E.maxMeals} Portionen), unterwegs mit <kbd>X</kbd> bzw. dem Knopf <b>ESSEN</b> essen. Zutaten gibt es im Supermarkt <b>Corner 24/7</b> in Midtown, Fisch und Obst auch in der Strandbar <b>Sunset Shack</b> (gelbe Quadrate auf der Karte).</p>`);
     p.querySelector('[data-close]')?.addEventListener('click', () => this.close());
     p.querySelectorAll('[data-cook]').forEach((b) => b.addEventListener('click', () => {
       const r = RECIPES.find((x) => x.id === b.dataset.cook); if (!r || this.missing(r).length) return;
-      this.close(); this.start(r, this._stove);
+      this.close(); this.start(r, this._stove, b.dataset.mode === 'pack' ? 'pack' : 'eat');
     }));
   }
 
   // ------------------------------------------------------------------ cooking
-  start(r, stove) {
+  start(r, stove, mode = 'eat') {
     const g = this.game, I = g.houses.inside; if (!I || this.job) return;
+    if (mode === 'pack' && g.eating.full) return;
     for (const [id, n] of Object.entries(r.needs)) this.pantry[id] = this.have(id) - n;
-    this.job = { r, t: 0, stove, I, sizzle: 0, steam: 0 };
+    this.job = { r, t: 0, stove, I, sizzle: 0, steam: 0, mode };
     // face the stove
     const p = g.player, f = { x: Math.sin(stove.ry), z: Math.cos(stove.ry) };
     p.heading = Math.atan2(-f.x, -f.z);
@@ -129,13 +134,16 @@ export class Cooking {
     if (j.t >= j.r.time) this._done(j);
   }
   _done(j) {
-    const g = this.game, p = g.player, r = j.r;
+    const g = this.game, r = j.r, E = g.eating;
     this.job = null;
-    p.health = Math.min(100, p.health + r.heal);
-    if (r.energy) g.shops.energyT = Math.max(g.shops.energyT, r.energy);
     const st = g.state.stats; st.cooked = (st.cooked || 0) + 1;
     g.audio.play('checkpoint');
-    g.hud.big(r.name, 'passed', `Selbst gekocht · ${this.effectText(r)}`, 2800);
+    if (j.mode === 'pack' && E.pack(r.id)) {
+      g.hud.big(r.name, 'passed', `In den Rucksack gepackt · ${E.count} / ${E.maxMeals} · unterwegs ${document.body.classList.contains('touch-on') ? 'ESSEN' : 'X'} zum Essen`, 2800);
+    } else {
+      g.hud.big(r.name, 'passed', `Fertig! Guten Appetit · ${this.effectText(r)}`, 2200);
+      E.start(r.id);
+    }
     g.save(false);
   }
 

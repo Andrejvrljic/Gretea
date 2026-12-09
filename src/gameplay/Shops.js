@@ -20,14 +20,11 @@ const $ = (n) => '$' + Math.round(n).toLocaleString('de-DE');
 
 /** Everything that can be bought in a shop. */
 export const ITEMS = {
-  cocktail: { name: 'Mango-Cocktail', desc: '+20 Gesundheit', price: 15, heal: 20 },
-  smoothie: { name: 'Kokos-Smoothie', desc: '+30 Gesundheit', price: 22, heal: 30 },
-  tacos: { name: 'Fisch-Tacos', desc: '+50 Gesundheit', price: 30, heal: 50 },
+  // drinks give energy (faster running); health only comes back with food you cooked yourself (Cooking.js, Eating.js)
+  cocktail: { name: 'Mango-Cocktail', desc: 'Erfrischt: 40 s schneller laufen', price: 15, energy: 40 },
+  smoothie: { name: 'Kokos-Smoothie', desc: 'Erfrischt: 70 s schneller laufen', price: 22, energy: 70 },
   energy: { name: 'Neon Energy Drink', desc: '2 Minuten lang 25 % schneller laufen und sprinten', price: 35, energy: 120 },
-  water: { name: 'Wasserflasche', desc: '+10 Gesundheit', price: 4, heal: 10 },
-  coffee: { name: 'Kaffee to go', desc: '+10 Gesundheit · 45 s schneller', price: 6, heal: 10, energy: 45 },
-  sandwich: { name: 'Club-Sandwich', desc: '+30 Gesundheit', price: 12, heal: 30 },
-  medkit: { name: 'Erste-Hilfe-Kasten', desc: 'Volle Gesundheit', price: 150, heal: 100 },
+  coffee: { name: 'Kaffee to go', desc: '45 s schneller laufen', price: 6, energy: 45 },
   grenade: { name: 'Splittergranate', desc: 'Einzeln oder 10er-Pack · max. 100 · Taste 3 (Touch: WAFFE) wählen, rechte Maustaste zielt, Klick wirft · 3 s Zünder, Radius 9 m', price: 300, grenade: 1 },
   vest: { name: 'Schutzweste', desc: 'Volle Panzerung (fängt 70 % des Schadens ab)', price: 450, armor: 100 },
   mag: { name: 'Erweitertes Magazin', desc: 'Pistole: 20 statt 12 Schuss', price: 3500, upgrade: 'mag' },
@@ -41,8 +38,8 @@ export const ITEMS = {
   tyres: { name: 'Sportreifen', desc: '+12 % Grip in Kurven', price: 6500, tune: ['tyres', 1] },
   plating: { name: 'Panzerung', desc: 'Autos nehmen bei Unfällen nur halben Schaden', price: 15000, tune: ['armor', 1] },
   wash: { name: 'Waschen & Reparieren', desc: 'Repariert das Auto, in dem du sitzt, komplett', price: 120, repair: true },
-  room: { name: 'Zimmer für eine Nacht', desc: 'Schlafen bis 8 Uhr morgens, volle Gesundheit, Spiel wird gespeichert', price: 150, sleep: true },
-  vip: { name: 'VIP-Eintritt', desc: 'Volle Gesundheit und 3 Minuten Energie – die Nacht ist jung', price: 80, heal: 100, energy: 180 },
+  room: { name: 'Zimmer für eine Nacht', desc: 'Schlafen bis 8 Uhr morgens, Spiel wird gespeichert', price: 150, sleep: true },
+  vip: { name: 'VIP-Eintritt', desc: '3 Minuten Energie – die Nacht ist jung', price: 80, energy: 180 },
   // ingredients for cooking at home (gameplay/Cooking.js), kept in the pantry
   ...Object.fromEntries(Object.entries(INGREDIENTS).map(([id, d]) => ['ing_' + id, { name: d.name, desc: d.unit, price: d.price, ingredient: id }])),
 };
@@ -63,9 +60,9 @@ export const OUTFITS = [
  * `district`/`near`: where the shop front is placed (on a real building facade facing a road).
  */
 export const SHOPS = [
-  { id: 'beachbar', name: 'Sunset Shack', kind: 'Beach Bar', color: '#ffb347', items: ['cocktail', 'smoothie', 'tacos', 'energy'], biz: { price: 18000, income: 300 }, beach: true },
-  { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['water', 'coffee', 'sandwich', 'energy', 'medkit'], ingredients: true, biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
-  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['w_shotgun', 'w_rifle', 'w_sniper', 'w_rocket', 'w_minigun', 'grenade', 'vest', 'medkit', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
+  { id: 'beachbar', name: 'Sunset Shack', kind: 'Beach Bar', color: '#ffb347', items: ['cocktail', 'smoothie', 'energy'], ingredients: ['fish', 'fruit', 'veg'], biz: { price: 18000, income: 300 }, beach: true },
+  { id: 'market', name: 'Corner 24/7', kind: 'Supermarkt', color: '#7cff9b', items: ['coffee', 'energy'], ingredients: true, biz: { price: 12000, income: 200 }, district: 'midtown', near: [330, 140] },
+  { id: 'defense', name: 'Coast Defense', kind: 'Sicherheitsladen', color: '#ff5a5a', items: ['w_shotgun', 'w_rifle', 'w_sniper', 'w_rocket', 'w_minigun', 'grenade', 'vest', 'mag', 'reload'], biz: { price: 40000, income: 620 }, district: 'midtown', near: [120, -120] },
   { id: 'threads', name: 'Neon Threads', kind: 'Modegeschäft', color: '#ff3d8b', outfits: true, biz: { price: 30000, income: 460 }, district: 'downtown', near: [60, -300] },
   { id: 'customs', name: 'Coast Customs', kind: 'Tuning-Werkstatt', color: '#3de0ff', items: ['eng1', 'eng2', 'eng3', 'brakes', 'tyres', 'plating'], biz: { price: 60000, income: 900 }, district: 'industrial', near: [-470, -430], drive: true },
   { id: 'carwash', name: 'Bubble Wash', kind: 'Autowaschanlage', color: '#6fb8ff', items: ['wash'], biz: { price: 22000, income: 340 }, district: 'midtown', near: [240, 280], drive: true },
@@ -355,7 +352,8 @@ export class Shops {
     }
     if (def.ingredients && g.houses) {
       const C = g.houses.cooking, max = C.maxEach;
-      body += '<h3>Zutaten zum Kochen</h3><p class="shop-note">Kommen in deinen Vorrat. Gekocht wird zu Hause am Herd: in deinem Haus zur Küche gehen und <kbd>E</kbd> drücken.</p>' + Object.keys(INGREDIENTS).map((id) => {
+      const ids = Array.isArray(def.ingredients) ? def.ingredients : Object.keys(INGREDIENTS);
+      body += '<h3>Zutaten zum Kochen</h3><p class="shop-note">Kommen in deinen Vorrat. <b>Nur selbst gekochtes Essen heilt dich:</b> zu Hause in der Küche am Herd <kbd>E</kbd> drücken, gleich essen oder für unterwegs mitnehmen.</p>' + ids.map((id) => {
         const it = ITEMS['ing_' + id], n = C.have(id), full = n >= max, k = Math.min(5, max - n);
         const used = RECIPES.filter((r) => r.needs[id]).map((r) => r.name);
         const pack = !full && k > 1 ? `<button class="btn ${money >= it.price * k ? '' : 'ghost'}" data-buy="ing_${id}" data-n="${k}">${k}× ${$(it.price * k)}</button>` : '';
@@ -460,9 +458,8 @@ export class Shops {
     const g = this.game;
     if (g.server && g.worldClock && g.mp.status === 'online') g.hud.notify('Auf dem Server läuft die Uhr für alle gleich – du ruhst dich nur aus.');
     else g.sky.setHour(8);
-    g.player.health = 100;
     g.engine.finish.uniforms.flash.value = 1; g.engine.finish.uniforms.flashColor.value.setRGB(0, 0, 0);
-    g.hud.big('Ausgeschlafen', 'passed', 'Volle Gesundheit · Spiel gespeichert', 2500);
+    g.hud.big('Ausgeschlafen', 'passed', 'Spiel gespeichert · Gesundheit gibt es nur durch Essen', 2500);
     g.save(false);
   }
 

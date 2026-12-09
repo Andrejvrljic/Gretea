@@ -63,6 +63,10 @@ export class Player {
       if (Math.hypot(a.x, a.y) > 0.5 || input.action('jump')) this.standUp(); else { this.speed = 0; this.velocity.set(0, 0, 0); this.vy = 0; }
       return;
     }
+    if (this.game.eating?.active && this.grounded) { // eating: standing still; moving stops it
+      const a = input.moveAxis();
+      if (Math.hypot(a.x, a.y) > 0.5 || input.action('jump')) this.game.eating.cancel(); else { this.speed = 0; this.velocity.set(0, 0, 0); this.vy = 0; return; }
+    }
     if (this.flying) { this._fly(dt, input, camYaw); return; }
     const ax = input.moveAxis();
     const len = Math.min(1, Math.hypot(ax.x, ax.y));
@@ -161,6 +165,7 @@ export class Player {
       this.position.set(s.cam.x, s.cam.y, s.cam.z);
       this.heading = s.yaw; this.speed = 0;
       this.char.mixer.update(dt);
+      this.game.eating?.pose(dt); // eating at the table
       return;
     }
     if (this.vehicle) {
@@ -173,6 +178,7 @@ export class Player {
       this.anim.play('drive', 0.1);
       this.position.copy(v.position);
       this.char.mixer.update(dt);
+      this.game.eating?.pose(dt); // (backpack counter, particles)
       return;
     }
     this.char.root.visible = true;
@@ -212,6 +218,7 @@ export class Player {
       if (!this.diving && amp > 0.3 && this.swimSplash > 0.55) { this.swimSplash = 0; this.game.audio?.play('step', { speed: 0.4 }); }
     }
     this.game.combat?.pose(dt);
+    this.game.eating?.pose(dt);
     // parachute canopy
     if (this.parachute && !this._canopy) {
       const g = new THREE.SphereGeometry(4, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2.6); g.scale(1, 0.5, 1.3);

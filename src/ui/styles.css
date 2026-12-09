@@ -82,6 +82,8 @@ kbd { font-family: var(--font-ui); font-size: 11px; padding: 3px 7px; border-rad
 #hud .health { margin-top: 6px; display: flex; gap: 6px; justify-content: flex-end; }
 #hud .health i { display: block; width: 120px; height: 7px; border-radius: 4px; background: rgba(0,0,0,.45); overflow: hidden; border: 1px solid rgba(255,255,255,.2); }
 #hud .health i b { display: block; height: 100%; background: linear-gradient(90deg, #39d36a, #8cff6b); }
+#hud .meals { margin-top: 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; color: #8cff6b; text-shadow: 0 1px 3px #000; }
+#hud .meals kbd { font-size: 10px; padding: 1px 5px; margin-right: 3px; }
 #hud .health i.armor b { background: linear-gradient(90deg, #3d9bff, #7ad0ff); }
 @keyframes blink { 50% { opacity: .35; } }
 #minimap { position: absolute; left: 2.2vw; bottom: 3vh; width: min(240px, 34vw); height: min(240px, 34vw); border-radius: 50%; overflow: hidden; border: 3px solid rgba(0,0,0,.55); box-shadow: 0 6px 30px rgba(0,0,0,.5), inset 0 0 30px rgba(0,0,0,.5); background: #0d1820; }

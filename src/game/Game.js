@@ -17,7 +17,7 @@ import { Audio } from '../audio/Audio.js';
 import { Api } from '../net/Api.js';
 import { HUD, Menu, LoadingScreen, AuthScreen } from '../ui/UI.js';
 import { Multiplayer, SERVERS } from '../net/Multiplayer.js';
-import { Combat } from '../gameplay/Combat.js';
+import { Combat, GUNS, WEAPON, MAX_GRENADES } from '../gameplay/Combat.js';
 import { Grenades } from '../gameplay/Grenades.js';
 import { AdminFx, NO_BOOST } from '../gameplay/AdminFx.js';
 import { Military } from '../gameplay/Military.js';
@@ -494,6 +494,7 @@ export class Game {
     else if (cmd === 'announce') this.applyAdmin({ t: 'announce', m: String(extra.m || '').slice(0, 120), by: this.api.user?.username });
     else if (cmd === 'event') this.applyAdmin({ t: 'event', e: extra.e, amount: extra.amount, seed: Math.floor(Math.random() * 1e9) });
     else if (cmd === 'money') this.applyAdmin({ t: 'money', amount: extra.amount });
+    else if (cmd === 'weapon') this.applyAdmin({ t: 'gun', w: extra.w });
     else if (cmd === 'act' && extra.id === '*' && /heal|clearwanted/.test(extra.a)) this.applyAdmin({ t: 'adm', a: extra.a });
     else return false;
     return true;
@@ -516,6 +517,21 @@ export class Game {
         const n = Math.round(m.amount) || 0; if (!n) return;
         this.addMoney(n, true); this.audio.play('cash'); this.save(false);
         this.hud.notify(n > 0 ? 'Du hast <b>$' + n.toLocaleString('de-DE') + '</b>' + (by ? ' von Admin <b>' + by + '</b>' : '') + ' bekommen' : 'Dir wurden <b>$' + (-n).toLocaleString('de-DE') + '</b>' + from + ' abgezogen');
+        break;
+      }
+      case 'gun': {
+        const c = this.combat, list = (Array.isArray(m.w) ? m.w : [m.w]).filter((w) => w === WEAPON.GRENADE || GUNS[w]);
+        if (!list.length) return;
+        const names = [];
+        for (const w of list) {
+          if (w === WEAPON.GRENADE) { c.grenades = Math.min(MAX_GRENADES, c.grenades + 20); names.push('20 Granaten'); continue; }
+          c.owned.add(w); c.mags[w] = c.magOf(w); c.models.template(w); names.push(GUNS[w].name);
+        }
+        // a single weapon goes straight into the hand (not while driving, flying or dead)
+        const one = list.length === 1 ? list[0] : null;
+        if (one !== null && !p.dead && !p.vehicle && !this.plane && !p.seat) c.setWeapon(one);
+        this.audio.play('reload'); this.save(false);
+        this.hud.notify((list.length > 2 ? 'Du hast <b>alle Waffen</b>' : 'Du hast <b>' + names.join(' + ') + '</b>') + from + ' bekommen' + (one === null || one === WEAPON.GRENADE ? ' – mit Q / WAFFE durchschalten' : ''), 4500);
         break;
       }
       case 'adm':
@@ -594,7 +610,11 @@ export class Game {
       cam.position.copy(this._planeCam);
       cam.lookAt(pl.position.clone().addScaledVector(f, 25));
     } else this.military.aircraftCamera(dt, pl, this.input);
-    if (pl.landed) { pl.landed = false; if (pl.kind === 'plane') { this.addMoney(2000); this.hud.big('Gelandet!', 'passed', 'Port Solana International · +$2.000', 3000); this.audio.play('mission'); } }
+    if (pl.landed) {
+      const where = pl.landed; pl.landed = false;
+      if (pl.kind === 'plane' && where === 'field') { this.addMoney(2000); this.hud.big('Gelandet!', 'passed', 'Port Solana International · +$2.000', 3000); this.audio.play('mission'); }
+      else this.hud.big('Gelandet!', 'passed', where === 'field' ? 'Sauber aufgesetzt' : 'Außenlandung – mit S + Vollgas wieder starten', 2600);
+    }
     if (pl.kind === 'heli') this.hud.hint(st.rotor < 0.85 ? `Rotor läuft an … ${Math.round(st.rotor * 100)}% · <kbd>F</kbd> Aussteigen`
       : `${st.kmh} km/h · Höhe ${st.alt} m · ${this._heliKeys()} · Klick/SCHUSS Bordkanone · <kbd>F</kbd> ${st.ground ? 'Aussteigen' : 'Absprung'}`);
     else this.hud.hint(st.ground ? `${st.kmh} km/h · Am Boden · Schub ${st.thr}% · Lenken links/rechts · BREMSE bremsen · S + Vollgas = Start${st.kmh < 30 ? ' · <kbd>F</kbd> Aussteigen' : ''}`

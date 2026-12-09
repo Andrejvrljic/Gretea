@@ -3,6 +3,7 @@ import { makeCanvas, canvasTexture, rng } from '../core/utils.js';
 import { instanceModel } from './Vegetation.js';
 import { culling } from './Culling.js';
 import { buildInteriors } from './MilitaryInteriors.js';
+import { mergeGeometries as mergeGeos } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * Fort Solana – military base at the north-west edge of the city, in the flat valley between the west hills and
@@ -154,6 +155,161 @@ function mergeStatic(group, mergeGeometries, keep) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------- fence
+/** One chain-link panel (local: x along the fence, y up, faces z). a = distance from the side start (texture runs on). */
+function fenceWireGeo(len, a) {
+  const g = new THREE.PlaneGeometry(len, 2.4); g.translate(0, 1.32, 0);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (a + uv.getX(i) * len) / 1.1, uv.getY(i) * 2.4 / 1.1);
+  return g;
+}
+/** Top rail + three barbed strands on outward-leaning arms (outside = local -z). */
+function fenceBarbGeo(len) {
+  const parts = [[2.5, 0], [2.68, 0.16], [2.86, 0.32], [3.04, 0.48]].map(([h, o]) => {
+    const r = o ? 0.008 : 0.025, c = new THREE.CylinderGeometry(r, r, len, 4, 1, true); c.rotateZ(Math.PI / 2); c.translate(0, h, -o); return c;
+  });
+  const g = mergeGeos(parts); for (const c of parts) c.dispose(); return g;
+}
+
+const FALL = 1.47;      // a knocked-over panel lies almost flat (84°)
+const REPAIR = 150;     // seconds until the base crew has put a panel back up (only while nobody looks)
+const _fq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fax = new THREE.Vector3(), _fUP = new THREE.Vector3(0, 1, 0), _fp = new THREE.Vector3(), _fs = new THREE.Vector3(), _ff = new THREE.Vector3(), _fcd = new THREE.Vector3();
+
+/**
+ * Breakable perimeter fence: vehicles faster than walking pace (tanks at any speed) knock the panels in their way
+ * over before the physics would stop them – the panel's collider is switched off, its vertices in the merged mesh
+ * collapse, and a separate piece falls flat in the driving direction (posts in the gap fall along, the ones at the
+ * ends lean). Explosions next to the fence do the same. The crew repairs everything after a while, unseen.
+ */
+export class FenceControl {
+  constructor({ group, sides, panels, posts, postSet, wireMesh, barbMesh, wireMat, steelMat, Y, physics }) {
+    Object.assign(this, { group, sides, panels, posts, postSet, wireMesh, barbMesh, wireMat, steelMat, Y, physics });
+    this.runs = [];
+    this.wireOrig = wireMesh.geometry.attributes.position.array.slice();
+    this.barbOrig = barbMesh.geometry.attributes.position.array.slice();
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of posts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    this.box = { x0, x1, z0, z1 };
+  }
+  get broken() { let n = 0; for (const r of this.runs) n += r.panels.length; return n; }
+
+  _col(c, on) { if (!c) return; if (c.setEnabled) c.setEnabled(on); else this.physics?.setStaticEnabled(c, on); }
+  /** A panel's vertices collapse to one point (invisible) or get their positions back. */
+  _show(mesh, orig, [start, count], on) {
+    const at = mesh.geometry.attributes.position, a = at.array, e = (start + count) * 3;
+    for (let i = start * 3; i < e; i++) a[i] = on ? orig[i] : orig[start * 3 + (i % 3)];
+    at.addUpdateRange(start * 3, count * 3); at.needsUpdate = true;
+  }
+  _tiltPost(i, ang) {
+    const p = this.posts[i], m = this.postSet?.matrices[i]; if (!m) return;
+    _fq.setFromAxisAngle(_fax.set(p.dx, 0, p.dz), ang).multiply(_fq2.setFromAxisAngle(_fUP, p.rot));
+    m.compose(_fp.set(p.x, p.y, p.z), _fq, _fs.setScalar(1.1));
+  }
+
+  /** Knocks the panels over; dir = world push direction {x, z}, sp = impact speed (m/s). */
+  _break(run, dir, sp = 6) {
+    run.sort((p1, p2) => p1.a - p2.a);
+    for (const pn of run) { pn.broken = true; this._col(pn.col, false); this._show(this.wireMesh, this.wireOrig, pn.wire, false); this._show(this.barbMesh, this.barbOrig, pn.barb, false); }
+    const p0 = run[0], pN = run[run.length - 1], mid = (p0.a + pN.a + pN.len) / 2;
+    const ox = p0.cx - p0.dx * (p0.a + p0.len / 2), oz = p0.cz - p0.dz * (p0.a + p0.len / 2);
+    const wg = [], bg = [];
+    for (const pn of run) {
+      const off = pn.a + pn.len / 2 - mid;
+      wg.push(fenceWireGeo(pn.len, pn.a).translate(off, 0, 0)); bg.push(fenceBarbGeo(pn.len).translate(off, 0, 0));
+    }
+    const pivot = new THREE.Group(); pivot.rotation.order = 'YXZ'; pivot.rotation.y = p0.ry - Math.PI / 2;
+    pivot.position.set(ox + p0.dx * mid, this.Y + 0.03, oz + p0.dz * mid);
+    const wm = new THREE.Mesh(mergeGeos(wg), this.wireMat); wm.renderOrder = 1; wm.receiveShadow = true;
+    const bm = new THREE.Mesh(mergeGeos(bg), this.steelMat); bm.receiveShadow = true;
+    for (const g of [...wg, ...bg]) g.dispose();
+    pivot.add(wm, bm); this.group.add(pivot);
+    const cnt = new Map(); for (const pn of run) for (const i of pn.posts) if (i >= 0) cnt.set(i, (cnt.get(i) || 0) + 1);
+    const s = Math.sign(dir.x * -p0.dz + dir.z * p0.dx) || 1; // +1 = falls towards the panel's local +z
+    const r = { panels: run, pivot, s, ang: 0, vel: 1.4 + Math.min(sp, 25) * 0.12, done: false, t: REPAIR, posts: [...cnt].map(([i, c]) => [i, c > 1]), x: pivot.position.x, z: pivot.position.z };
+    this.runs.push(r);
+    if (this.runs.length > 40) this.runs[0].t = 0; // many gaps: the oldest is repaired first
+    return r;
+  }
+
+  _repair(r) {
+    for (const pn of r.panels) { pn.broken = false; this._col(pn.col, true); this._show(this.wireMesh, this.wireOrig, pn.wire, true); this._show(this.barbMesh, this.barbOrig, pn.barb, true); }
+    for (const [i] of r.posts) this._tiltPost(i, 0);
+    r.pivot.removeFromParent(); r.pivot.traverse((o) => o.geometry?.dispose());
+    this.runs.splice(this.runs.indexOf(r), 1);
+  }
+
+  /** Nobody near the gap and the camera does not look at it. */
+  _unseen(r, cam, blockers) {
+    const d = Math.hypot(cam.position.x - r.x, cam.position.z - r.z);
+    if (d < 40) return false;
+    if (d < 160) { cam.getWorldDirection(_fcd); if ((_fcd.x * (r.x - cam.position.x) + _fcd.z * (r.z - cam.position.z)) / d > 0.2) return false; }
+    for (const b of blockers) {
+      for (const pn of r.panels) {
+        const X = pn.side.axis === 'x', al = X ? b.x : b.z, pe = X ? b.z : b.x;
+        if (Math.abs(pe - pn.side.c) < 4 && al > pn.lo - 3 && al < pn.hi + 3) return false;
+      }
+    }
+    return true;
+  }
+
+  /** v: a vehicle (or a remote player's car facade). Returns the number of panels knocked over. */
+  check(v, dt) {
+    const p = v.position, B = this.box, Y = this.Y;
+    if (p.x < B.x0 - 10 || p.x > B.x1 + 10 || p.z < B.z0 - 10 || p.z > B.z1 + 10) return 0;
+    if (p.x > B.x0 + 10 && p.x < B.x1 - 10 && p.z > B.z0 + 10 && p.z < B.z1 - 10) return 0;
+    if (p.y > Y + 3.6 || p.y < Y - 2) return 0;
+    const lv = v.body.linvel(), sp = Math.hypot(lv.x, lv.z), heavy = v.type === 'tank' || v.spec?.tracked;
+    if (sp < (heavy ? 0.9 : 2.2)) return 0;
+    v.forward(_ff);
+    const he = v.spec?.halfExtents || [1, 0.7, 2.3], look = Math.max(0.15, dt * 2.5);
+    let n = 0;
+    for (const S of this.sides) {
+      const X = S.axis === 'x', al = X ? p.x : p.z, pe = X ? p.z : p.x, vA = X ? lv.x : lv.z, vP = X ? lv.z : lv.x;
+      if (al < S.lo - 6 || al > S.hi + 6) continue;
+      const fA = Math.abs(X ? _ff.x : _ff.z), fP = Math.abs(X ? _ff.z : _ff.x);
+      const extP = fP * he[2] + fA * he[0], extA = fA * he[2] + fP * he[0], d = S.c - pe;
+      if (Math.abs(d) > extP + 0.35 + Math.abs(vP) * look) continue;
+      if (vP * d <= 0 || Math.abs(vP) < (heavy ? 0.5 : 0.8)) continue; // only when driving at the fence
+      const a0 = al - extA - 0.4 + Math.min(0, vA * look), a1 = al + extA + 0.4 + Math.max(0, vA * look);
+      const run = S.panels.filter((pn) => !pn.broken && pn.lo < a1 && pn.hi > a0);
+      if (!run.length) continue;
+      this._break(run, X ? { x: 0, z: Math.sign(vP) } : { x: Math.sign(vP), z: 0 }, sp);
+      n += run.length;
+    }
+    return n;
+  }
+
+  /** Explosion: panels within ~0.75 R fall away from it. Returns the number knocked over. */
+  blast(pos, R) {
+    if (pos.y > this.Y + 8) return 0;
+    const r = R * 0.75; let n = 0;
+    for (const S of this.sides) {
+      const X = S.axis === 'x', al = X ? pos.x : pos.z, d = S.c - (X ? pos.z : pos.x);
+      if (Math.abs(d) > r) continue;
+      const w = Math.sqrt(r * r - d * d), run = S.panels.filter((pn) => !pn.broken && pn.lo < al + w && pn.hi > al - w);
+      if (!run.length) continue;
+      const sg = Math.sign(d) || 1;
+      this._break(run, X ? { x: 0, z: sg } : { x: sg, z: 0 }, 14); n += run.length;
+    }
+    return n;
+  }
+
+  /** Falling animation and repairs. blockers = positions of players / vehicles (no repair under somebody). */
+  update(dt, cam, blockers) {
+    if (!this.runs.length) return;
+    let dirty = false;
+    for (const r of [...this.runs]) {
+      if (!r.done) {
+        r.vel += (5 + 9 * Math.sin(r.ang + 0.1)) * dt; r.ang += r.vel * dt;
+        if (r.ang >= FALL) { r.ang = FALL; if (r.vel > 2) r.vel *= -0.22; else { r.vel = 0; r.done = true; } }
+        r.pivot.rotation.x = r.s * r.ang;
+        for (const [i, inner] of r.posts) this._tiltPost(i, r.s * (inner ? r.ang : Math.min(r.ang, 0.24)));
+        dirty = true;
+      } else if ((r.t -= dt) <= 0 && this._unseen(r, cam, blockers)) { this._repair(r); dirty = true; }
+    }
+    if (dirty) this.postSet?.refresh();
+  }
+}
+
 // ---------------------------------------------------------------------------------------------- build
 /**
  * Builds the base meshes and colliders. Returns { group, barrier, flag, cones, windows, update(dt, night) }.
@@ -237,39 +393,53 @@ export async function buildMilitaryBase(engine, physics, assets) {
   flat(HQ.x0 - 6, HQ.x1 + 6, HQ.z1, HQ.z1 + 10, M.apron, 3, Y + 0.04);
   for (const b of BARRACKS) flat(b.x0 - 4, b.x1 + 4, b.z - b.d / 2 - 4, b.z + b.d / 2 + 4, M.gravel, 2);
 
-  // ---- perimeter fence: photo-scanned posts every 3 m, chain-link wire, outriggers with barbed wire
-  const posts = [], wireGeo = [], barb = [];
+  // ---- perimeter fence: photo-scanned posts every 3 m, chain-link wire, outriggers with barbed wire.
+  // Every panel between two posts is its own piece (own collider, own vertex range in the merged meshes), so
+  // vehicles can knock single panels over (FenceControl) – the meshes stay one draw call each.
+  const posts = [], wireGeo = [], barb = [], panels = [], sides = [];
+  let wireV = 0, barbV = 0;
   const side = (ax, az, bx, bz, gapA = null) => {
     const L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L, ry = Math.atan2(dx, dz);
-    const n = Math.round(L / 3);
+    const n = Math.round(L / 3), axis = Math.abs(dx) > 0.5 ? 'x' : 'z';
+    const S = { axis, c: axis === 'x' ? az : ax, lo: Math.min(axis === 'x' ? ax : az, axis === 'x' ? bx : bz), hi: Math.max(axis === 'x' ? ax : az, axis === 'x' ? bx : bz), panels: [] };
+    sides.push(S);
+    const ps = [];
     for (let i = 0; i <= n; i++) {
       const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
       if (gapA && Math.abs(x - gapA.x) < gapA.w / 2 - 0.5 && Math.abs(z - gapA.z) < 1) continue;
-      posts.push({ x, y: Y, z, rot: ry });
+      ps.push({ s: L * t, i: posts.length }); posts.push({ x, y: Y, z, rot: ry, dx, dz });
     }
     const pieces = gapA ? [[0, Math.abs(gapA.x - ax) - gapA.w / 2], [Math.abs(gapA.x - ax) + gapA.w / 2, L]] : [[0, L]];
+    const postAt = (sv) => ps.find((q) => Math.abs(q.s - sv) < 0.05)?.i ?? -1;
     for (const [s0, s1] of pieces) {
-      const len = s1 - s0, cx = ax + dx * (s0 + len / 2), cz = az + dz * (s0 + len / 2);
-      const g = new THREE.PlaneGeometry(len, 2.4); g.translate(0, 1.32, 0);
-      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / 1.1, uv.getY(i) * 2.4 / 1.1);
-      g.rotateY(ry - Math.PI / 2); g.translate(cx, Y, cz); wireGeo.push(g);
-      // top rail + three barbed strands on outward-leaning arms
-      const nx = dz, nz = -dx; // outward normal (the rectangle is walked counter-clockwise seen from above)
-      for (const [h, o] of [[2.5, 0], [2.68, 0.16], [2.86, 0.32], [3.04, 0.48]]) {
-        const r = o ? 0.008 : 0.025, c = new THREE.CylinderGeometry(r, r, len, 4, 1, true); c.rotateZ(Math.PI / 2); c.rotateY(ry - Math.PI / 2);
-        c.translate(cx + nx * o, Y + h, cz + nz * o); barb.push(c);
+      const cuts = [s0, ...ps.filter((q) => q.s > s0 + 0.3 && q.s < s1 - 0.3).map((q) => q.s), s1];
+      for (let k = 0; k < cuts.length - 1; k++) {
+        const a = cuts[k], len = cuts[k + 1] - a, cx = ax + dx * (a + len / 2), cz = az + dz * (a + len / 2);
+        const g = fenceWireGeo(len, a); g.rotateY(ry - Math.PI / 2); g.translate(cx, Y, cz); wireGeo.push(g);
+        const bg = fenceBarbGeo(len); bg.rotateY(ry - Math.PI / 2); bg.translate(cx, Y, cz); barb.push(bg);
+        const col = collide(cx, Y + 1.6, cz, Math.abs(dx) * len / 2 + 0.12, 1.6, Math.abs(dz) * len / 2 + 0.12);
+        const e0 = axis === 'x' ? ax + dx * a : az + dz * a, e1 = axis === 'x' ? ax + dx * (a + len) : az + dz * (a + len);
+        const pn = {
+          cx, cz, len, a, ry, dx, dz, lo: Math.min(e0, e1), hi: Math.max(e0, e1), col, side: S, broken: false,
+          wire: [wireV, g.attributes.position.count], barb: [barbV, bg.attributes.position.count], posts: [postAt(a), postAt(a + len)],
+        };
+        wireV += g.attributes.position.count; barbV += bg.attributes.position.count;
+        panels.push(pn); S.panels.push(pn);
       }
-      collide(cx, Y + 1.6, cz, Math.abs(dx) * len / 2 + 0.12, 1.6, Math.abs(dz) * len / 2 + 0.12);
     }
+    S.panels.sort((p1, p2) => p1.lo - p2.lo);
   };
   const { x0, x1, z0, z1 } = BASE;
   side(x0, z1, x1, z1, GATE); side(x1, z1, x1, z0); side(x1, z0, x0, z0); side(x0, z0, x0, z1);
   const { mergeGeometries } = await import('three/addons/utils/BufferGeometryUtils.js');
   const wm = add(mergeGeometries(wireGeo), wire, 0, 0, 0, { cast: false }); wm.renderOrder = 1;
-  add(mergeGeometries(barb), M.steel, 0, 0, 0, { cast: false });
+  const bm = add(mergeGeometries(barb), M.steel, 0, 0, 0, { cast: false });
+  for (const g of [...wireGeo, ...barb]) g.dispose();
   // the post model stands 1 m off its origin: centre it
   postG.scene.traverse((o) => { if (o.isMesh) { o.geometry = o.geometry.clone(); o.geometry.translate(1.005, 0, 1.0); } });
-  group.add(instanceModel(postG, posts.map((p) => ({ ...p, scale: 1.1 })), engine, { cast: true, maxDist: 260 }));
+  const postGroup = instanceModel(postG, posts.map((p) => ({ ...p, scale: 1.1 })), engine, { cast: true, maxDist: 260 });
+  group.add(postGroup);
+  const fence = new FenceControl({ group, sides, panels, posts, postSet: postGroup.userData.culled, wireMesh: wm, barbMesh: bm, wireMat: wire, steelMat: M.steel, Y, physics });
 
   // ---- gate: guard house, barrier boom, jersey barriers, signs
   const gh = GATEHOUSE;
@@ -497,13 +667,13 @@ export async function buildMilitaryBase(engine, physics, assets) {
     for (const [gl, list, cast, md] of [[crateG, crates, true, 160], [mcrateG, mcr, true, 160], [ammoG, ammo, false, 70], [canG, cans, false, 80], [barrelG, barrels, true, 140], [genG, gens, true, 120], [comprG, comps, true, 120], [floodG, floods, true, 220]]) group.add(instanceModel(gl, list, engine, { cast, maxDist: md }));
   }
 
-  mergeStatic(group, mergeGeometries, new Set([flag, pools, ...cones.map((c) => c.mesh)]));
+  mergeStatic(group, mergeGeometries, new Set([flag, pools, wm, bm, ...cones.map((c) => c.mesh)]));
   engine.scene.add(group);
   // big structures stay visible from far away; the compound as a whole drops out beyond 2.4 km
   culling.register(group, 2400);
   const _night = { v: -1 };
   return {
-    group, barrier: boomPivot, flag, cones, windows,
+    group, barrier: boomPivot, flag, cones, windows, fence,
     /** Gate barrier 0 = closed, 1 = open. */
     setBarrier(k) { boomPivot.rotation.z = k * 1.35; },
     update(dt, t, night, camPos) {

@@ -227,6 +227,6 @@ export function instanceModel(gltf, placements, engine, { cast = false, receive 
     group.add(im);
     return im;
   });
-  new CulledInstances(ims, mats, { maxDist, radius: 4, shadowPad: cast ? 40 : 8 });
+  group.userData.culled = new CulledInstances(ims, mats, { maxDist, radius: 4, shadowPad: cast ? 40 : 8 }); // matrices can be changed + refresh()
   return group;
 }

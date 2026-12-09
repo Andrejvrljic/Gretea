@@ -323,7 +323,9 @@ export class Helicopter {
     const agl = this.position.y - this.groundY;
     const vyT = lift ? Math.max(ctl.lift * 11, ctl.lift < 0 ? -(1.2 + agl * 0.7) : -11) : -30;
     this.vel.y += (vyT - this.vel.y) * Math.min(1, dt * (lift ? 2.2 : 0.6));
-    if (this.onGround && lift && ctl.lift > 0.2) this.onGround = false;
+    // lift-off: a clean first climb (otherwise the touchdown check below caught the first centimetre every frame and
+    // the helicopter could never leave the ground at 60 fps)
+    if (this.onGround && lift && ctl.lift > 0.2) { this.onGround = false; this.vel.y = Math.max(this.vel.y, 2.5); }
     if (this.onGround) this.vel.y = Math.max(0, this.vel.y);
     // attitude follows the controls (visual + where the gun points)
     const vf = this.vel.x * f.x + this.vel.z * f.z;
@@ -342,8 +344,8 @@ export class Helicopter {
       }
     }
     this.position.addScaledVector(this.vel, dt);
-    // touchdown
-    if (this.position.y <= Math.max(this.groundY, SEA_LEVEL - 0.4) + 0.02) {
+    // touchdown (only while sinking or standing: never during the climb)
+    if (this.vel.y <= 0.05 && this.position.y <= Math.max(this.groundY, SEA_LEVEL - 0.4) + 0.02) {
       if (this.groundY < SEA_LEVEL + 0.2 && !this.game?.grenades?.inCrater(this.position.x, this.position.z)) { this.crashed = true; this.crashWhy = 'Wasser'; return this.stats(); }
       if (!this.onGround && (this.vel.y < -8 || Math.hypot(this.vel.x, this.vel.z) > 22)) { this.crashed = true; this.crashWhy = 'Harte Landung'; return this.stats(); }
       this.position.y = this.groundY; if (!this.onGround) this.vel.y = 0;
@@ -369,10 +371,10 @@ export class Helicopter {
 /** Player controls for the helicopter (keyboard / touch / pad). */
 export function heliControls(input) {
   const ax = input.moveAxis();
-  // Space (touch SPRUNG / GAS, pad A) climbs, Shift (touch SPRINT / BREMSE, pad X) sinks
-  const pad = input._pad?.();
-  const up = input.down('Space') || input.touch.buttons.has('gas') || !!pad?.buttons[0]?.pressed;
-  const down = input.down('ShiftLeft') || input.down('ShiftRight') || input.down('ControlLeft') || input.touch.buttons.has('brake') || !!pad?.buttons[2]?.pressed;
+  // Space (touch SPRUNG or GAS, pad A) climbs, Shift (touch SPRINT or BREMSE, pad X) sinks
+  const pad = input._pad?.(), tb = input.touch.buttons;
+  const up = input.down('Space') || tb.has('jump') || tb.has('gas') || !!pad?.buttons[0]?.pressed;
+  const down = input.down('ShiftLeft') || input.down('ShiftRight') || input.down('ControlLeft') || tb.has('sprint') || tb.has('brake') || !!pad?.buttons[2]?.pressed;
   const side = (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0);
   return { fwd: ax.y, turn: ax.x, lift: (up ? 1 : 0) - (down ? 1 : 0), side };
 }

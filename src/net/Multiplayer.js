@@ -336,7 +336,7 @@ export class Multiplayer {
         const r = this.remotes.get(m.id); if (r) r.fx(m, this.game.engine.camera.position); break;
       }
       case 'hurt': this.game.combat?.onHurt(m); break;
-      case 'tp': case 'money': case 'adm': case 'boost': case 'announce': case 'event': this.game.applyAdmin(m); break;
+      case 'tp': case 'money': case 'gun': case 'adm': case 'boost': case 'announce': case 'event': this.game.applyAdmin(m); break;
       case 'boosted': this.boosts.set(m.id, m.b); break; // admin: confirmation with the player's current multipliers
       case 'kicked': this._kicked(m); break;
       case 'kill': this.game.hud?.killFeed(m.killer, m.victim); break;

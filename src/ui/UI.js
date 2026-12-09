@@ -468,6 +468,9 @@ export class Menu {
         + `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">Unverwundbar</span>${b(`data-bk="god" data-bv="0" data-bt="${esc(target)}"`, 'Aus', !cur.god)}${b(`data-bk="god" data-bv="1" data-bt="${esc(target)}"`, 'An', cur.god)}</div>`
         + `<div class="adm-grid"><span style="min-width:92px;align-self:center;font-size:13px">Unendlich Munition</span>${b(`data-bk="ammo" data-bv="0" data-bt="${esc(target)}"`, 'Aus', !cur.ammo)}${b(`data-bk="ammo" data-bv="1" data-bt="${esc(target)}"`, 'An', cur.ammo)}${b(`data-breset="${esc(target)}"`, 'Alles normal', false)}</div>`;
     };
+    // weapons to hand out: one button per gun, grenades and everything at once (target = player id, '*' or 'me')
+    const gunsUI = (target) => grid(...[[1, 'Pistole'], [7, 'Schrotflinte'], [3, 'Sturmgewehr'], [4, 'Scharfschütze'], [5, 'Raketenwerfer'], [6, 'Minigun'], [2, '+20 Granaten']]
+      .map(([w, l]) => b(`data-gun="${w}" data-gt="${esc(target)}"`, l, false)), b(`data-gun="all" data-gt="${esc(target)}"`, 'Alle Waffen'));
     const tabs = `<div class="adm-tabs">${[['players', 'Spieler'], ['server', 'Server'], ['bans', 'Banns'], ['me', 'Ich']].map(([k, l]) => b(`data-atab="${k}"`, l, k === tab)).join('')}</div>`;
     let body = '';
     if (tab === 'players') {
@@ -481,6 +484,7 @@ export class Menu {
           + H('Geld') + `<div class="adm-grid"><input class="adm-in" data-amount type="number" inputmode="numeric" min="1" max="10000000" value="${this._admAmount || 10000}" style="flex:1 1 120px">${b('data-pa="give"', 'Geben')}${b('data-pa="take"', 'Abziehen', false)}</div>`
           + grid(...[1000, 10000, 100000, 1000000].map((v) => b(`data-amt="${v}"`, '$' + v.toLocaleString('de-DE'), false)))
           + H('Aktionen') + grid(b('data-act="heal"', 'Heilen'), b('data-act="kill"', 'Töten'), b('data-act="freeze"', 'Einfrieren'), b('data-act="unfreeze"', 'Auftauen', false), b('data-act="fling"', 'Hochschleudern'), b('data-act="clearwanted"', 'Fahndung weg', false))
+          + H(all ? 'Waffen an alle geben' : 'Waffen geben') + gunsUI(who)
           + H(all ? 'Boni für alle' : 'Boni für diesen Spieler') + boostUI(who, all ? g.adminFx.all : mp.boosts.get(who))
           + (all ? '' : H('Moderation') + `<div class="adm-grid"><select class="adm-sel" data-bandur>${[[60, '1 Stunde'], [1440, '1 Tag'], [10080, '7 Tage'], [43200, '30 Tage'], [0, 'Für immer']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select><input class="adm-in" data-banwhy maxlength="120" placeholder="Grund (optional)" style="flex:1 1 140px"></div>`
             + grid(b('data-pa="kick"', 'Kicken', false), b('data-pa="ban"', 'Bannen')));
@@ -497,6 +501,7 @@ export class Menu {
         + H('Gebannte Spieler') + '<div data-banlist><p style="font-size:13px;color:var(--muted)">Lade …</p></div>';
     } else {
       body = grid(b('data-adm="fly"', p.flying ? 'Fliegen aus' : 'Fliegen an (K)'), b('data-adm="god"', g.adminFx.me?.god ? 'Unverwundbar aus' : 'Unverwundbar an'), b('data-adm="money"', '+ $100.000'), b('data-adm="heal"', 'Heilen + Rüstung'), b('data-adm="wanted"', 'Fahndung löschen'), b('data-adm="spawn"', 'Zum Spawnpunkt'))
+        + H('Mir Waffen geben') + gunsUI(online ? mp.me : 'me')
         + H('Meine Boni') + boostUI(online ? mp.me : 'me', g.adminFx.me)
         + H('Zu Spieler teleportieren') + (remotes.map((r) => `<button class="btn ghost" data-tp="${esc(r.id)}" style="margin:4px 4px 0 0">${esc(r.name)}</button>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine anderen Spieler online.</p>');
     }
@@ -537,6 +542,12 @@ export class Menu {
     });
     panel.querySelector('[data-ann]')?.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') panel.querySelector('[data-pa="announce"]').click(); });
     on('[data-act]', (el) => { const a = el.dataset.act; if (a === 'kill' && !confirm((who === '*' ? 'Alle Spieler' : name(who)) + ' töten?')) return; send('act', { id: who, a }); g.hud.notify('Aktion für ' + esc(name(who)) + ': ' + el.textContent); });
+    on('[data-gun]', (el) => {
+      const t = el.dataset.gt, w = el.dataset.gun === 'all' ? [1, 2, 3, 4, 5, 6, 7] : [+el.dataset.gun];
+      const self = t === 'me' || (online && t === mp.me);
+      if (!g.admin('weapon', { id: t === 'me' ? undefined : t, w })) { g.hud.notify('Geht nur online auf einem Server'); return; }
+      if (!self) g.hud.notify(el.textContent + ' → ' + esc(name(t)));
+    });
     on('[data-all]', (el) => {
       const a = el.dataset.all, pp = p.vehicle ? p.vehicle.position : p.position;
       if (a === 'bring') send('tp', { id: '*', to: 'me', x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), z: +pp.z.toFixed(2) });

@@ -282,6 +282,32 @@ export class Military {
     for (const t of own) if (!shared.has(t.source) && !t.isRenderTargetTexture) t.dispose();
   }
 
+  /** Breakable perimeter fence: every car (own, traffic, police, other players) can knock panels over. */
+  _fence(dt) {
+    const f = this.base.fence; if (!f) return;
+    const g = this.game, pv = g.player.vehicle, blockers = this._fenceBlk || (this._fenceBlk = []);
+    blockers.length = 0; blockers.push(g.player.position);
+    for (const v of g.allVehicles()) {
+      if (!v.root.visible && v !== pv) continue;
+      const n = f.check(v, dt);
+      if (n) {
+        const heavy = v.type === 'tank', lv = v.body.linvel(), k = heavy ? 0.97 : Math.max(0.72, 1 - 0.09 * n);
+        v.body.setLinvel({ x: lv.x * k, y: lv.y, z: lv.z * k }, true);
+        if (!heavy && v.phys) v.phys.health = Math.max(0, v.phys.health - 10 * n);
+        if (v === pv) g.cameraRig.addShake(heavy ? 0.2 : 0.45);
+        if (v.position.distanceTo(g.engine.camera.position) < 90) g.audio.play('crash', { intensity: heavy ? 0.8 : 1.3 });
+      }
+      if (f.runs.length) blockers.push(v.position);
+    }
+    for (const r of g.mp?.remotes?.values() || []) {
+      if (!r.car) continue;
+      const v = r.asVehicle;
+      if (v && f.check(v, dt) && r.pos.distanceTo(g.engine.camera.position) < 90) g.audio.play('crash', { intensity: 1.2 });
+      if (f.runs.length) blockers.push(r.pos);
+    }
+    f.update(dt, g.engine.camera, blockers);
+  }
+
   // ------------------------------------------------------------------ per frame
   update(dt) {
     const g = this.game, p = g.player.position;
@@ -289,6 +315,7 @@ export class Military {
     if (!this.base) { if (!this._loading && Math.hypot(p.x - BASE_CENTER.x, p.z - BASE_CENTER.z) < LOAD_DIST) this.ensureBase(); this._reticle(null); return; }
     this.base.update(dt, this.t, g.sky.nightFactor, g.engine.camera.position);
     this._gpuStream(g.engine.camera.position);
+    this._fence(dt);
     this.reload = Math.max(0, this.reload - dt); this.gunT -= dt; this._sndT -= dt;
     // idle aircraft: rotors run down
     for (const c of this.parked) if (c.kind === 'heli' && c.rotor > 0) c.update(dt, { fwd: 0, turn: 0, lift: 0 }, false);

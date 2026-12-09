@@ -21,7 +21,9 @@ const WEAPONS = {
   cannon: { dmg: 34, range: 600, rate: 6, from: ['heli', 'jet', 'tank'] },
 };
 // admin tools (only accounts the Pages API marked as admin): player actions, multipliers, announcements, server events
-const ADMIN_CMDS = new Set(['tp', 'money', 'act', 'kick', 'boost', 'announce', 'event']);
+const ADMIN_CMDS = new Set(['tp', 'money', 'act', 'kick', 'boost', 'announce', 'event', 'weapon']);
+/** Weapon ids an admin may hand out (1 pistol, 2 grenades, 3 rifle, 4 sniper, 5 rocket launcher, 6 minigun, 7 shotgun). */
+const GIVE_WEAPONS = new Set([1, 2, 3, 4, 5, 6, 7]);
 const ACTS = new Set(['heal', 'kill', 'freeze', 'unfreeze', 'fling', 'clearwanted']);
 const EVENTS = new Set(['moneyrain', 'disco', 'meteor', 'fireworks']);
 // multipliers: [min, max] (1 = normal); grav < 1 = moon gravity
@@ -186,6 +188,11 @@ export class GameRoom extends DurableObject {
         if (!Number.isFinite(m.amount)) return;
         const amount = Math.max(-1e7, Math.min(1e7, Math.round(m.amount)));
         if (amount) for (const w of this.targets(m.id, ws, true)) send(w, { t: 'money', amount, by });
+        return;
+      }
+      case 'weapon': {
+        const list = [...new Set((Array.isArray(m.w) ? m.w : [m.w]).filter((w) => GIVE_WEAPONS.has(w)))];
+        if (list.length) for (const w of this.targets(m.id, ws, true)) send(w, { t: 'gun', w: list, by });
         return;
       }
       case 'act':

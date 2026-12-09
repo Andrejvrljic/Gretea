@@ -296,6 +296,7 @@ export class Grenades {
     const groundY = gh ? gh.point.y : SEA_LEVEL;
     const water = !this.inCrater(pos.x, pos.z) && (!gh && pos.y < SEA_LEVEL + 0.6 || (gh && gh.point.y < SEA_LEVEL - 0.05 && pos.y < SEA_LEVEL + 0.5));
     const air = pos.y - groundY;
+    g.military?.base?.fence?.blast(pos, BLAST_R); // the base fence falls over
     // --- visuals
     _v.copy(pos); _v.y += 0.4;
     this._emit('flash', _v, 0.14, 2, 13, _v2.set(0, 0, 0));

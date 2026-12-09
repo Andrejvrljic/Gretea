@@ -110,9 +110,10 @@ export function buildPlaneMesh(engine) {
 }
 
 /** Airliner flight data (the defaults); fighter jets pass their own (see MilitaryVehicles / Military). */
+const _down = { x: 0, y: -1, z: 0 };
 const AIRLINER = {
   kind: 'plane', name: 'Jumbojet', gear: GEAR_HEIGHT, thrust: 14, groundThrust: 12, maxSpeed: 260, groundMax: 120, takeoff: 78, liftV: [40, 25],
-  pitchRate: 0.6, rollRate: 1.1, turn: 0.45, landMax: 120, camDist: 52, camH: 11, exitSide: 9, taxiSteer: 25,
+  pitchRate: 0.6, rollRate: 1.1, turn: 0.45, landMax: 120, camDist: 52, camH: 11, exitSide: 9, taxiSteer: 25, span: 31,
   /** Ground height where the plane may roll / land (null = not here). */
   ground: (x, z, pad = 5) => (onRunway(x, z, pad) ? 0 : null),
 };
@@ -130,6 +131,17 @@ export class Airplane {
     this._sync();
   }
   get forward() { return new THREE.Vector3(0, 0, 1).applyQuaternion(this.quaternion); }
+  /**
+   * Height of ground the plane can land and roll on at (x, z): its airfield / runway, or else any flat solid surface
+   * (road, square, beach, field, flat roof). null = water, a slope or nothing below.
+   */
+  _groundAt(x, z, pad, fromY, minNy = 0.97) {
+    const gy = this.o.ground(x, z, pad);
+    if (gy !== null) return gy;
+    const h = this.game.physics.raycast({ x, y: fromY, z }, _down, 120, groups(0xffff, GROUP.STATIC));
+    if (!h || h.normal.y < minNy || h.point.y < SEA_LEVEL + 0.25) return null;
+    return h.point.y;
+  }
   _sync() { this.mesh.position.copy(this.position); this.mesh.quaternion.copy(this.quaternion); }
 
   /** Controls: joystick/WASD = pitch (W nose down) + roll, Shift/GAS = more thrust, Space/BREMSE = less. */
@@ -165,18 +177,20 @@ export class Airplane {
     const step = vel.length() * dt;
     const hit = this.game.physics.raycast(this.position, vel.clone().normalize(), step + 8, groups(0xffff, GROUP.STATIC | GROUP.VEHICLE));
     this.position.addScaledVector(vel, dt);
-    // touchdown on a runway: flat enough, gentle sink rate, not too fast -> roll out; otherwise crash
-    const gy = o.ground(this.position.x, this.position.z);
+    // touchdown: on the runway / airfield or any other flat ground (road, beach, field) with a gentle sink rate,
+    // wings level and not too fast -> roll out; walls, slopes, water and steep descents are a crash
+    const r2 = new THREE.Vector3(1, 0, 0).applyQuaternion(q), fw = this.forward;
+    const gentle = Math.abs(r2.y) < 0.4 && vel.y > -11 && fw.y > -0.25; // forgiving limits: playable with a joystick
+    const gy = this._groundAt(this.position.x, this.position.z, 0, this.position.y + 2);
     if (gy !== null && this.position.y < gy + o.gear + 0.5) {
-      const r2 = new THREE.Vector3(1, 0, 0).applyQuaternion(q), fw = this.forward;
-      // forgiving limits: playable with a joystick
-      if (Math.abs(r2.y) < 0.4 && vel.y > -11 && fw.y > -0.25 && this.speed < o.landMax) { this.onGround = true; this.groundY = gy; this.position.y = gy + o.gear; this.landed = true; }
+      if (gentle && this.speed < o.landMax) { this.onGround = true; this.groundY = gy; this.position.y = gy + o.gear; this.landed = o.ground(this.position.x, this.position.z) !== null ? 'field' : 'off'; }
       else this.crashed = true;
-    } else if ((hit && (gy === null || hit.point.y > gy + 1.5) && (hit.point.y > 1.5 || o.ground(this.position.x, this.position.z, 40) === null)) || (gy === null && this.position.y < Math.max(SEA_LEVEL, 0) + 3)) this.crashed = true;
+    } else if (hit && !(hit.normal.y > 0.9 && gentle)) this.crashed = true; // a wall, a building, a slope ahead
+    else if (gy === null && this.position.y < Math.max(SEA_LEVEL, 0) + 3) this.crashed = true; // into the sea
     this._sync();
     return { kmh: Math.round(this.speed * 3.6), alt: Math.round(this.position.y), thr: Math.round(this.throttle * 100) };
   }
-  /** On the runway: roll, brake (less thrust / BREMSE), steer with left/right, pull up (S) above ~280 km/h to take off. */
+  /** On the ground: roll, brake (less thrust / BREMSE), steer with left/right, pull up (S) above ~280 km/h to take off. */
   _ground(dt, input, ax) {
     const more = input.down('ShiftLeft') || input.down('ShiftRight') || input.touch.buttons.has('gas');
     const less = input.down('Space') || input.down('ControlLeft') || input.touch.buttons.has('brake');
@@ -187,15 +201,25 @@ export class Airplane {
     this.speed += (this.throttle * o.groundThrust - 0.0011 * this.speed * this.speed - (less ? 6 : 0.6)) * dt;
     this.speed = clamp(this.speed, 0, o.groundMax);
     const next = this.position.clone().addScaledVector(this.forward, this.speed * dt);
-    // something in the way (hangar wall, other plane parked, building): stop
-    const blk = this.speed > 0.3 && this.game.physics.raycast({ x: this.position.x, y: this.position.y - o.gear + 1.2, z: this.position.z }, this.forward, this.speed * dt + o.gear * 1.6, groups(0xffff, GROUP.STATIC | GROUP.VEHICLE));
-    if (blk && blk.point.y > (this.groundY ?? 0) + 0.6) { if (this.speed > 18) this.crashed = true; this.speed = 0; } else this.position.copy(next);
-    const gy = o.ground(this.position.x, this.position.z, 60);
+    // something in the way (hangar wall, parked plane, building, lamp post): stop, or crash when fast.
+    // Checked from the nose and from both wing tips (an airliner on a street hits the houses with its wings)
+    const gY = this.groundY ?? 0, right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quaternion);
+    let blk = null;
+    if (this.speed > 0.3) {
+      const reach = this.speed * dt + o.gear * 1.6;
+      for (const [sx, y] of [[0, gY + 1.2], [-1, gY + Math.max(1.2, o.gear - 1.2)], [1, gY + Math.max(1.2, o.gear - 1.2)]]) {
+        const ox = this.position.x + right.x * sx * (o.span || 6), oz = this.position.z + right.z * sx * (o.span || 6);
+        const h = this.game.physics.raycast({ x: ox, y, z: oz }, this.forward, sx ? this.speed * dt + 2 : reach, groups(0xffff, GROUP.STATIC | GROUP.VEHICLE));
+        if (h && h.point.y > gY + 0.6 && !(h.normal.y > 0.9)) { blk = h; break; }
+      }
+    }
+    if (blk) { if (this.speed > 18) this.crashed = true; this.speed = 0; } else this.position.copy(next);
+    const gy = this._groundAt(this.position.x, this.position.z, 60, this.position.y - o.gear + 3, 0.93);
     this.groundY = gy ?? this.groundY ?? 0; this.position.y = this.groundY + o.gear;
     if (ax.y < -0.3 && this.speed > o.takeoff) { // rotate and lift off
       this.onGround = false; this.position.y += 1;
       this.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12));
-    } else if (gy === null && this.speed > 25) this.crashed = true; // rolled off into the suburbs
+    } else if (gy === null && this.speed > 25) this.crashed = true; // rolled into the water / down a slope
     this.sink = 0; this._sync();
     return { kmh: Math.round(this.speed * 3.6), alt: 0, thr: Math.round(this.throttle * 100), ground: true };
   }

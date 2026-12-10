@@ -196,7 +196,7 @@ export class Military {
     this.camYaw = 0; this.camPitch = 0.22;
     g.hud.notify(c.kind === 'heli'
       ? `<b>Kampfhubschrauber Kestrel</b> · Rotor läuft an.<br>${document.body.classList.contains('touch-on') ? 'Joystick vor/zurück/links/rechts · SPRUNG hoch · SPRINT runter' : 'W vor · S zurück · A links · D rechts · Leertaste hoch · Shift runter · Q/E seitlich'} · Maus zielen · Klick/SCHUSS Bordkanone`
-      : '<b>Kampfjet Falke</b> · Rollen: Shift/GAS Schub, A/D lenken – auf der Startbahn ab 220 km/h mit S hochziehen.<br>Flug: W/S Nase, A/D rollen · Klick/SCHUSS Bordkanone', 9000);
+      : '<b>Kampfjet Falke</b> · Rollen: Shift/GAS Schub, A/D lenken – auf der Startbahn ab 220 km/h mit W abheben.<br>Flug: W/Joystick hoch steigen, S/runter sinken, A/D rollen · Klick/SCHUSS Bordkanone', 9000);
     this.onVehicleUse(c.kind);
     return true;
   }

@@ -144,7 +144,7 @@ export class Airplane {
   }
   _sync() { this.mesh.position.copy(this.position); this.mesh.quaternion.copy(this.quaternion); }
 
-  /** Controls: joystick/WASD = pitch (W nose down) + roll, Shift/GAS = more thrust, Space/BREMSE = less. */
+  /** Controls: joystick/WASD = pitch (W / stick up = climb, S / stick down = descend) + roll, Shift/GAS = more thrust, Space/BREMSE = less. */
   update(dt, input) {
     const ax = input.moveAxis();
     this.t = (this.t || 0) + dt;
@@ -158,7 +158,7 @@ export class Airplane {
     this.throttle = clamp(this.throttle + ((more ? 0.45 : 0) - (less ? 0.45 : 0)) * dt, 0, 1);
     const ctrl = clamp(this.speed / (o.takeoff * 0.9), 0.2, 1.2);
     const q = this.quaternion, tmp = new THREE.Quaternion();
-    tmp.setFromAxisAngle(new THREE.Vector3(1, 0, 0), ax.y * o.pitchRate * ctrl * dt); q.multiply(tmp);        // pitch
+    tmp.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -ax.y * o.pitchRate * ctrl * dt); q.multiply(tmp);       // pitch: up = nose up
     tmp.setFromAxisAngle(new THREE.Vector3(0, 0, 1), ax.x * o.rollRate * ctrl * dt); q.multiply(tmp);        // roll
     // banked turn: yaw around world up from the bank angle
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
@@ -216,7 +216,7 @@ export class Airplane {
     if (blk) { if (this.speed > 18) this.crashed = true; this.speed = 0; } else this.position.copy(next);
     const gy = this._groundAt(this.position.x, this.position.z, 60, this.position.y - o.gear + 3, 0.93);
     this.groundY = gy ?? this.groundY ?? 0; this.position.y = this.groundY + o.gear;
-    if (ax.y < -0.3 && this.speed > o.takeoff) { // rotate and lift off
+    if (ax.y > 0.3 && this.speed > o.takeoff) { // W / stick up: rotate and lift off
       this.onGround = false; this.position.y += 1;
       this.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12));
     } else if (gy === null && this.speed > 25) this.crashed = true; // rolled into the water / down a slope

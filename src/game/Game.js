@@ -589,7 +589,7 @@ export class Game {
     this.plane = new Airplane(this, { x: p.position.x, y: Math.max(450, p.position.y + 300), z: p.position.z }, h);
     p.flying = false; p.parachute = false;
     this.freezeControls = true;
-    this.hud.notify('<b>Jumbojet</b> · Joystick/WASD: Nase + Rollen · Shift/GAS: mehr Schub · Leertaste/BREMSE: weniger · <kbd>F</kbd> Fallschirm-Absprung', 3000);
+    this.hud.notify('<b>Jumbojet</b> · W/Joystick hoch: steigen · S/runter: sinken · A/D: rollen · Shift/GAS: mehr Schub · Leertaste/BREMSE: weniger · <kbd>F</kbd> Fallschirm-Absprung', 3000);
   }
   /** Helicopter control legend (keyboard or touch). */
   _heliKeys() {

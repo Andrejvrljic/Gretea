@@ -29,6 +29,70 @@ function nameTag(text) {
   return s;
 }
 
+/** Head/tail/siren lights of a remote car from its state flags. */
+function carLights(L, f, now, night) {
+  const lit = (f & F_LIGHTS) || night > 0.4;
+  L.head.color.setRGB(lit ? 12 : 0.85, lit ? 11.5 : 0.85, lit ? 10 : 0.8);
+  const brake = f & F_BRAKE, tb = lit ? 1.4 : 0.35;
+  L.tail.color.setRGB(brake ? 9 : tb, brake ? 0.2 : tb * 0.05, brake ? 0.15 : tb * 0.04);
+  const ph = Math.floor(now * 6) % 2, sir = f & F_SIREN;
+  L.sirenR?.color.setRGB(sir && ph ? 14 : 0.3, 0.05, 0.05); L.sirenB?.color.setRGB(0.05, 0.05, sir && !ph ? 14 : 0.3);
+}
+
+/** Builds a remote car (model + kinematic collider, so local cars and the player bump into it). */
+function remoteCar(g, type, color, pos) {
+  const spec = VEHICLE_SPECS[type]; if (!spec) return null;
+  const model = g.vehicles.build(type, color);
+  const root = new THREE.Group(); root.name = 'remote-' + type;
+  const rideOffset = -(spec.wheelRadius + spec.susp.rest * 0.62 - 0.05);
+  model.shell.position.y = rideOffset; root.add(model.shell);
+  const wb = spec.wheelBase / 2, tr = spec.track / 2, wy = 0.05 - spec.susp.rest * 0.62;
+  const wpos = [[tr, wy, wb], [-tr, wy, wb], [tr, wy, -wb], [-tr, wy, -wb]];
+  model.wheels.forEach((w, i) => { w.position.set(...wpos[i]); root.add(w); });
+  g.engine.scene.add(root);
+  const W = g.physics.world;
+  const body = W.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(pos.x, pos.y, pos.z));
+  const [hx, hy, hz] = spec.halfExtents;
+  W.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(0, hy * 0.6, 0).setCollisionGroups(groups(GROUP.VEHICLE, 0xffff)), body);
+  return { type, color, model, root, body, spec };
+}
+function disposeRemoteCar(g, c) {
+  c.root.removeFromParent();
+  c.model.paint?.dispose(); c.model.lights?.material?.dispose();
+  g.physics.world.removeRigidBody(c.body);
+}
+
+/**
+ * A police car that chases another player (simulated on that player's device): everybody sees the same pursuit.
+ * Played back on the sender's time line like the players themselves (push / _sample are shared with Remote).
+ */
+class PoliceGhost {
+  constructor(mp) { this.mp = mp; this.buf = []; this.delay = this.dTarget = DELAY; this.jit = 0; this.off = null; this.lastTs = null; this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.speed = 0; this.siren = false; this.car = null; this.spin = 0; this.seen = 0; }
+  update(dt, now, camPos) {
+    this.delay += clamp(this.dTarget - this.delay, -0.25 * dt, 0.35 * dt);
+    const s = this._sample(now); if (!s) return;
+    const g = this.mp.game;
+    if (!this.car) this.car = remoteCar(g, 'police', 0x0d0d10, s);
+    const c = this.car; if (!c) return;
+    const prev = this.pos.clone(); this.pos.set(s.x, s.y, s.z); this.vel.copy(this.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
+    this.speed = s.sp || 0; this.siren = !!(s.f & F_SIREN);
+    c.root.position.copy(this.pos); if (s.q) c.root.quaternion.fromArray(s.q);
+    c.body.setNextKinematicTranslation(this.pos); c.body.setNextKinematicRotation(c.root.quaternion);
+    this.spin += (this.speed / c.spec.wheelRadius) * dt * (s.f & F_REVERSE ? -1 : 1);
+    c.model.wheels.forEach((w) => { _e.set(this.spin, 0, 0, 'YXZ'); w.quaternion.setFromEuler(_e); });
+    carLights(c.model.lights, s.f, now, g.sky.nightFactor);
+    c.root.visible = this.pos.distanceTo(camPos) < 520;
+  }
+  get asVehicle() {
+    if (!this.car) return null;
+    const self = this, c = this.car;
+    return { position: this.pos, spec: c.spec, root: c.root, siren: this.siren, police: true, get speed() { return self.speed; },
+      forward: (out = new THREE.Vector3()) => out.set(0, 0, 1).applyQuaternion(c.root.quaternion),
+      body: { linvel: () => ({ x: self.vel.x, y: self.vel.y, z: self.vel.z }) } };
+  }
+  dispose() { if (this.car) disposeRemoteCar(this.mp.game, this.car); this.car = null; }
+}
+
 /** A remote player: animated character on foot, or a (kinematic) car. */
 class Remote {
   constructor(mp, id, name, charKey) {
@@ -53,28 +117,31 @@ class Remote {
   _ensureCar(type, color) {
     if (this.car && this.car.type === type) { if (this.car.color !== color && this.car.model.paint) { this.car.model.paint.color.set(color); this.car.color = color; } return; }
     this._disposeCar();
-    const spec = VEHICLE_SPECS[type]; if (!spec) return;
-    const g = this.mp.game, model = g.vehicles.build(type, color);
-    const root = new THREE.Group(); root.name = 'remote-' + type;
-    const rideOffset = -(spec.wheelRadius + spec.susp.rest * 0.62 - 0.05);
-    model.shell.position.y = rideOffset; root.add(model.shell);
-    const wb = spec.wheelBase / 2, tr = spec.track / 2, wy = 0.05 - spec.susp.rest * 0.62;
-    const wpos = [[tr, wy, wb], [-tr, wy, wb], [tr, wy, -wb], [-tr, wy, -wb]];
-    model.wheels.forEach((w, i) => { w.position.set(...wpos[i]); root.add(w); });
-    g.engine.scene.add(root);
-    // kinematic stand-in so local cars and the local player collide with remote cars
-    const W = g.physics.world;
-    const body = W.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(this.pos.x, this.pos.y, this.pos.z));
-    const [hx, hy, hz] = spec.halfExtents;
-    W.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(0, hy * 0.6, 0).setCollisionGroups(groups(GROUP.VEHICLE, 0xffff)), body);
-    this.car = { type, color, model, root, body, spec };
+    this.car = remoteCar(this.mp.game, type, color, this.pos); // kinematic stand-in: local cars and the player collide with it
   }
   _disposeCar() {
     if (!this.car) return;
-    this.car.root.removeFromParent();
-    this.car.model.paint?.dispose(); this.car.model.lights?.material?.dispose();
-    this.mp.game.physics.world.removeRigidBody(this.car.body);
+    disposeRemoteCar(this.mp.game, this.car);
     this.car = null;
+  }
+
+  /** The police cars chasing this player (their device simulates them): created, moved, removed as they report. */
+  pushPolice(m, now) {
+    const pol = this.pol || (this.pol = new Map()), seen = new Set();
+    for (const c of Array.isArray(m.c) ? m.c : []) {
+      if (!Array.isArray(c) || c.length < 10) continue;
+      const [id, x, y, z, qx, qy, qz, qw, sp, f] = c;
+      let gh = pol.get(id); if (!gh) { gh = new PoliceGhost(this.mp); pol.set(id, gh); }
+      gh.push({ ts: m.ts, x, y, z, h: 0, q: [qx, qy, qz, qw], sp, f }, now); gh.seen = now; seen.add(id);
+    }
+    for (const [id, gh] of pol) if (!seen.has(id)) { gh.dispose(); pol.delete(id); }
+  }
+  _updatePolice(dt, now, camPos) {
+    if (!this.pol) return;
+    for (const [id, gh] of this.pol) {
+      if (now - gh.seen > 3) { gh.dispose(); this.pol.delete(id); continue; } // sender stopped reporting (tab hidden, lag)
+      gh.update(dt, now, camPos);
+    }
   }
 
   /**
@@ -128,6 +195,7 @@ class Remote {
   }
 
   update(dt, now, camPos) {
+    this._updatePolice(dt, now, camPos);
     // the delay glides to its target (a jump would make the figure stop or skip ahead)
     this.delay += clamp(this.dTarget - this.delay, -0.25 * dt, 0.35 * dt);
     const s = this._sample(now);
@@ -159,13 +227,7 @@ class Remote {
       // wheels spin with speed
       this.wheelSpin += (this.speed / c.spec.wheelRadius) * dt * (s.f & F_REVERSE ? -1 : 1);
       c.model.wheels.forEach((w, i) => { _e.set(this.wheelSpin, 0, 0, 'YXZ'); w.quaternion.setFromEuler(_e); });
-      const L = c.model.lights, night = this.mp.game.sky.nightFactor;
-      const lit = (s.f & F_LIGHTS) || night > 0.4;
-      L.head.color.setRGB(lit ? 12 : 0.85, lit ? 11.5 : 0.85, lit ? 10 : 0.8);
-      const brake = s.f & F_BRAKE, tb = lit ? 1.4 : 0.35;
-      L.tail.color.setRGB(brake ? 9 : tb, brake ? 0.2 : tb * 0.05, brake ? 0.15 : tb * 0.04);
-      const ph = Math.floor(now * 6) % 2, sir = s.f & F_SIREN;
-      L.sirenR.color.setRGB(sir && ph ? 14 : 0.3, 0.05, 0.05); L.sirenB.color.setRGB(0.05, 0.05, sir && !ph ? 14 : 0.3);
+      carLights(c.model.lights, s.f, now, this.mp.game.sky.nightFactor);
       c.root.visible = dist < 520;
       if (this.avatar) this.avatar.root.visible = false;
       this.tag.position.set(this.pos.x, this.pos.y + c.spec.halfExtents[1] * 2 + 1.4, this.pos.z);
@@ -238,8 +300,12 @@ class Remote {
 
   /** The aircraft / sub meshes are built per remote player: their geometry goes back to the GPU pool (materials are shared). */
   _disposePlane() { if (!this.plane) return; this.plane.removeFromParent(); this.plane.traverse((o) => o.geometry?.dispose()); this.plane = null; this.planeKind = null; }
-  dispose() { this._disposeCar(); this._disposeAvatar(); this.gun?.removeFromParent(); this._disposePlane(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
+  dispose() { if (this.pol) { for (const gh of this.pol.values()) gh.dispose(); this.pol = null; } this._disposeCar(); this._disposeAvatar(); this.gun?.removeFromParent(); this._disposePlane(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
 }
+
+// police ghosts use the same jitter-tolerant playback as the players
+PoliceGhost.prototype.push = Remote.prototype.push;
+PoliceGhost.prototype._sample = Remote.prototype._sample;
 
 /** Client side of the multiplayer room. */
 export class Multiplayer {
@@ -332,6 +398,7 @@ export class Multiplayer {
         break;
       }
       case 's': { const r = this.remotes.get(m.id) || this._remote(m.id, '…', 'man_beard'); r.push(m, now); break; }
+      case 'pol': { const r = this.remotes.get(m.id); if (r) r.pushPolice(m, now); break; }
       case 'chat': this.game.hud?.chatMessage(m.name, m.m, m.id === this.me); break;
       case 'fx': {
         if (m.k === 'nade' || m.k === 'rocket') { if ([m.x, m.y, m.z].every(Number.isFinite)) this.game.grenades?.explode(new THREE.Vector3(m.x, m.y, m.z), false, { kind: m.k }); break; }
@@ -361,6 +428,7 @@ export class Multiplayer {
     const camPos = this.game.engine.camera.position;
     for (const r of this.remotes.values()) r.update(dt, now, camPos);
     if (this.ws?.readyState !== 1) return;
+    this._sendPolice(dt);
     // own state ~10 Hz (and at least once per second while idle)
     this.sendT -= dt;
     if (this.sendT > 0) return;
@@ -388,14 +456,40 @@ export class Multiplayer {
     try { this.ws.send(JSON.stringify(s)); } catch { /* reconnect handles it */ }
   }
 
+  /**
+   * The police cars chasing us (simulated here) go to the room ~8 times a second, so every player sees the same
+   * pursuit; one empty message when the last one is gone.
+   */
+  _sendPolice(dt) {
+    if ((this._polT = (this._polT || 0) - dt) > 0) return;
+    this._polT = 0.125;
+    const cars = this.game.police?.cars || [], me = this.game.player.position, out = [];
+    const r2 = (x) => Math.round(x * 100) / 100, r3 = (x) => Math.round(x * 1000) / 1000;
+    for (const c of cars) {
+      if (out.length >= 8 || c.position.distanceTo(me) > 600) continue;
+      if (c._polId === undefined) c._polId = this._polNext = ((this._polNext || 0) + 1) % 1000;
+      const q = c.quaternion, ph = c.phys;
+      const f = (ph.input?.brake > 0.1 && !ph.reverse ? F_BRAKE : 0) | (c.siren ? F_SIREN : 0) | (c.lightsOn ? F_LIGHTS : 0) | (ph.reverse ? F_REVERSE : 0);
+      out.push([c._polId, r2(c.position.x), r2(c.position.y), r2(c.position.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w), r2(Math.abs(c.forwardSpeed)), f]);
+    }
+    if (!out.length && !this._polSent) return;
+    this._polSent = out.length > 0;
+    this._send({ t: 'pol', ts: Math.round((performance.now() / 1000 % TS_WRAP) * 100) / 100, c: out });
+  }
+
+  /** Police cars of other players' pursuits (for the siren light/sound, minimap and pedestrians). */
+  policeCars() { const out = []; for (const r of this.remotes.values()) if (r.pol) for (const gh of r.pol.values()) { const v = gh.asVehicle; if (v) out.push(v); } return out; }
+
   blips() {
     const out = [];
     for (const r of this.remotes.values()) if (r.buf.length) out.push({ x: r.pos.x, z: r.pos.z, color: '#3de0ff', size: 6, edge: true, name: r.name });
+    const blink = Math.floor(performance.now() / 250) % 2;
+    for (const v of this.policeCars()) out.push({ x: v.position.x, z: v.position.z, color: blink ? '#e33' : '#36f', size: 5 });
     return out;
   }
 
   /** Remote cars as vehicle-like objects (for pedestrian reactions). */
-  vehicles() { const out = []; for (const r of this.remotes.values()) { const v = r.asVehicle; if (v) out.push(v); } return out; }
+  vehicles() { const out = this.policeCars(); for (const r of this.remotes.values()) { const v = r.asVehicle; if (v) out.push(v); } return out; }
 
   playerNames() { return [...this.remotes.values()].map((r) => r.name); }
 }

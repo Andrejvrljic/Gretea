@@ -168,7 +168,7 @@ const BUSY = ['So, ich muss jetzt aber wirklich weiter. Tschüss!', 'Oh, so spä
 
 const SCARED_GUN = ['Wow, wow! Nimm die Waffe runter! Ich will keinen Ärger!', 'Bitte tu mir nichts!', 'Hilfe! Der hat eine Waffe!'];
 const SCARED_WANTED = ['Dich suchen sie doch überall! Lass mich da raus!', 'Bleib weg von mir! Die Polizei ist hinter dir her!', 'Ich habe nichts gesehen, okay? Gar nichts!'];
-const HURT = ['Du blutest ja! Geh lieber zum Arzt.', 'Meine Güte, du siehst übel aus. Alles okay?'];
+const HURT = ['Du siehst ja ganz schön mitgenommen aus! Iss lieber was.', 'Meine Güte, du siehst übel aus. Alles okay?'];
 const WANTED_LOW = ['Moment … dich haben sie doch eben im Polizeifunk erwähnt. Na gut, aber mach schnell.', 'Du siehst aus, als wärst du auf der Flucht. Was willst du?'];
 
 /** Short lines when the player walks or runs right past someone (subtitle only, no menu). */

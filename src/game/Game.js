@@ -1159,6 +1159,7 @@ export class Game {
     // siren light of the nearest police car
     let nearest = null, nd = 70;
     for (const c of this.police.cars) { const d = c.position.distanceTo(cam); if (c.siren && d < nd) { nd = d; nearest = c; } }
+    for (const c of this.mp?.policeCars?.() || []) { const d = c.position.distanceTo(cam); if (c.siren && d < nd) { nd = d; nearest = c; } } // other players' pursuits
     if (v?.siren) nearest = v;
     this.sirenLight.distance = 30;
     if (this.grenades?.applyFlash(this.sirenLight)) { this._sirenVol = nearest ? clamp(1 - nd / 70, 0, 1) : 0; } // explosion light has priority

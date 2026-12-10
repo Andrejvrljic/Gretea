@@ -280,20 +280,20 @@ export class Military {
         if (v) { v.phys.health = Math.max(0, v.phys.health - dmg * (v.type === 'tank' ? 0.25 : 2.2)); try { v.phys.body.applyImpulseAtPoint({ x: _d.x * 300, y: _d.y * 300, z: _d.z * 300 }, hit.point, true); } catch { /* ignore */ } if (v === g.player.vehicle && npc) g.player.damage(dmg * (v.type === 'tank' ? 0.05 : 0.35), 'military'); }
       }
     } else if (hit.kind === 'ped') {
-      fx.impact(hit.point, true); fx.blood(hit.point, _d, hit.ped.y, 1);
+      fx.impact(hit.point, true);
       g.peds.knockDown(hit.ped, { body: { linvel: () => ({ x: _d.x * 9, y: 0, z: _d.z * 9 }) }, speed: 14, position: new THREE.Vector3(), forward: () => _d });
       if (!npc) { g.police.report(2, 'Schüsse auf Passanten'); g.hud.hitMarker?.(); }
     } else if (hit.kind === 'soldier') {
-      fx.impact(hit.point, true); fx.blood(hit.point, _d, hit.soldier.pos.y, 1);
+      fx.impact(hit.point, true);
       this.hurtSoldier(hit.soldier, dmg * 2, _d, !npc);
       if (!npc) g.hud.hitMarker?.();
     } else if (hit.kind === 'gunship') {
       fx.impact(hit.point); this.garrison.hurtGunship(hit.heli, dmg * 0.5, !npc); if (!npc) g.hud.hitMarker?.();
     } else if (hit.kind === 'player') {
-      fx.impact(hit.point, true); fx.blood(hit.point, _d, hit.remote.pos.y, 1);
+      fx.impact(hit.point, true);
       g.mp.sendHit(hit.remote.id, 'cannon'); g.hud.hitMarker?.();
     } else if (hit.kind === 'me') {
-      fx.impact(hit.point, true); fx.blood(hit.point, _d, g.player.position.y, 0.8);
+      fx.impact(hit.point, true);
       g.player.damage(dmg, 'military');
     }
     return hit;

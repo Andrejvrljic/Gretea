@@ -110,6 +110,18 @@ export class GameRoom extends DurableObject {
       s.w = num(m.w, 16) | 0; // weapon in hand (0 fist, 1 pistol, 2 grenade, 3 rifle, 4 sniper, 5 rocket launcher, 6 minigun)
       a.s = s; ws.serializeAttachment(a);
       this.broadcast(JSON.stringify({ t: 's', id: a.id, ...s }), ws);
+    } else if (m.t === 'pol' && Array.isArray(m.c) && m.c.length <= 8) {
+      // the police cars chasing this player (simulated on their device): relayed so everybody sees the same pursuit.
+      // Only plain numbers, and only cars near the sender's own position.
+      const num = (v, lim = 1e5, k = 100) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < lim ? Math.round(v * k) / k : 0);
+      const cars = [];
+      for (const c of m.c) {
+        if (!Array.isArray(c) || c.length !== 10) continue;
+        const car = [num(c[0], 1000, 1), num(c[1]), num(c[2]), num(c[3]), num(c[4], 1.01, 1000), num(c[5], 1.01, 1000), num(c[6], 1.01, 1000), num(c[7], 1.01, 1000), num(c[8], 200), num(c[9], 1024, 1)];
+        if (a.s && Math.hypot(car[1] - a.s.x, car[3] - a.s.z) > 700) continue;
+        cars.push(car);
+      }
+      this.broadcast(JSON.stringify({ t: 'pol', id: a.id, ts: num(m.ts), c: cars }), ws);
     } else if (m.t === 'chat' && typeof m.m === 'string') {
       const text = m.m.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140);
       if (text) this.broadcast({ t: 'chat', id: a.id, name: a.name, m: text, at: Date.now() }); // incl. sender (echo)

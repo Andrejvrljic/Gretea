@@ -340,7 +340,6 @@ export class Grenades {
       const d = Math.hypot(ped.x - pos.x, ped.y + 1 - pos.y, ped.z - pos.z); if (d > BLAST_R) continue;
       const f = 1 - d / BLAST_R; _v2.set(ped.x - pos.x, 0, ped.z - pos.z).normalize();
       g.peds.knockDown(ped, { body: { linvel: () => ({ x: _v2.x * (6 + 16 * f), y: 0, z: _v2.z * (6 + 16 * f) }) }, speed: 10 + 28 * f, position: new THREE.Vector3(), forward: () => _v2 });
-      if (f > 0.35) g.combat?.fx.blood(new THREE.Vector3(ped.x, ped.y + 1.1, ped.z), _v2, ped.y, 0.8);
     }
     for (const v of g.allVehicles()) {
       const d = v.position.distanceTo(pos); if (d > BLAST_R + 2) continue;

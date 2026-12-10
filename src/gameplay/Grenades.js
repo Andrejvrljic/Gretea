@@ -346,7 +346,14 @@ export class Grenades {
       const d = v.position.distanceTo(pos); if (d > BLAST_R + 2) continue;
       const f = Math.max(0, 1 - d / (BLAST_R + 2));
       if (own || !g.mp) v.phys.health = Math.max(0, v.phys.health - (1100 * f * f + 120 * f) * (v.type === 'tank' ? 0.3 : 1)); // armour
+      if (v.type === 'tank' && own && !opts.chain) g.military?.tankHit(v);
       _v2.subVectors(v.position, pos).setY(0).normalize();
+      if (v.type === 'tank') {
+        // a 9-tonne tank only rocks (pushed at its centre: no flip), it is never thrown through the air
+        const m = v.spec.mass * (0.15 + 0.6 * f);
+        try { v.phys.body.wakeUp(); v.phys.body.applyImpulse({ x: _v2.x * m, y: m * 0.25, z: _v2.z * m }, true); } catch { /* ignore */ }
+        continue;
+      }
       const m = v.spec.mass * (2 + 9 * f);
       try { v.phys.body.wakeUp(); v.phys.body.applyImpulseAtPoint({ x: _v2.x * m, y: m * 0.9, z: _v2.z * m }, { x: pos.x + _v2.x * 0.5, y: v.position.y - 0.3, z: pos.z + _v2.z * 0.5 }, true); } catch { /* ignore */ }
     }

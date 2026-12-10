@@ -48,6 +48,9 @@ export class Military {
     const r = document.createElement('div'); r.id = 'milret';
     r.innerHTML = '<i></i><b></b><s></s>';
     document.getElementById('ui-root')?.appendChild(r); this.ret = r; this._retOn = false;
+    // armour bar of the tank the player is shooting at
+    const tb = document.createElement('div'); tb.id = 'tankbar'; tb.innerHTML = '<b>PANZER</b><span><i></i></span>';
+    document.getElementById('ui-root')?.appendChild(tb); this.tankBar = tb; this._barT = 0;
     this.garrison = new Garrison(this); this.jobs = new MilitaryJobs(this); this.barrier = 0;
   }
 
@@ -56,6 +59,67 @@ export class Military {
   traceSoldiers(start, dir, maxT) { return this.garrison.trace(start, dir, maxT); }
   hurtSoldier(s, dmg, dir, byPlayer) { this.garrison.hurt(s, dmg, dir, byPlayer); }
   onBlast(pos, R, own) { this.garrison.blast(pos, R, own); }
+  /** A bullet / blast of the player hit tank `v`: shows its remaining armour for a moment. */
+  tankHit(v) {
+    if (v.wrecked) return;
+    v._hitByPlayer = this.t;
+    const k = Math.max(0, v.phys.health) / 1000;
+    this.tankBar.querySelector('i').style.width = (k * 100).toFixed(1) + '%';
+    this.tankBar.classList.toggle('low', k < 0.3);
+    this.tankBar.style.display = 'flex'; this._barT = 2.2;
+  }
+  /**
+   * A tank without armour left blows up: big explosion (the ammunition cooks off a moment later), the crew bails
+   * out, the hull burns out black with the turret knocked askew, and it smokes for a while. The wreck stays until
+   * nobody is near, then a new tank replaces it.
+   */
+  _wreckTank(v) {
+    const g = this.game, ph = v.phys;
+    v.wrecked = true; v.wreckT = 0; ph.health = 0; ph.engineOn = false; v.lightsOn = false; v.siren = false;
+    if (this.garrison.aiTanks.has(v)) this.garrison._releaseTank(v);
+    v.setInput(0, 1, 0, 1);
+    if (v === g.player.vehicle) { g.exitVehicle(true); g.player.damage(45, 'explosion'); }
+    // burnt: every material of this tank becomes charred steel (own copies; the other tanks keep their paint)
+    const burnt = new Map();
+    const char = (m) => {
+      if (!burnt.has(m)) {
+        const c = m.clone(); c.userData = {};
+        c.color?.multiplyScalar(0.13); if (c.emissive) c.emissive.setRGB(0, 0, 0); if ('roughness' in c) { c.roughness = 1; c.metalness = 0.25; }
+        g.engine.prepMaterial(c); burnt.set(m, c);
+      }
+      return burnt.get(m);
+    };
+    v.root.traverse((o) => { if (o.isMesh && o.material) o.material = Array.isArray(o.material) ? o.material.map(char) : char(o.material); });
+    v._burnt = [...burnt.values()];
+    const tk = v.tank;
+    if (tk) { tk.turret.position.y += 0.32; tk.turret.rotation.x = -0.1; tk.turret.rotation.z = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.12); tk.gun.rotation.x = 0.3; }
+    const at = v.position.clone(); at.y += 1.7;
+    g.grenades.explode(at, false, { r: 1.5, police: false, chain: true });
+    setTimeout(() => { if (v.wrecked && v.root.parent) g.grenades.explode(v.position.clone().setY(v.position.y + 2.2), false, { r: 0.8, police: false, chain: true }); }, 650);
+    if (v._hitByPlayer !== undefined && this.t - v._hitByPlayer < 8) g.hud.notify('<b>Panzer zerstört!</b>', 3500);
+    this.tankBar.style.display = 'none'; this._barT = 0;
+  }
+  /** Burning wreck: flames and a black smoke column for a while (only near the camera). */
+  _burn(v, dt) {
+    v.wreckT += dt;
+    const g = this.game, cam = g.engine.camera.position;
+    if (v.wreckT > 75 || v.position.distanceToSquared(cam) > 260 * 260) return;
+    const k = v.wreckT < 40 ? 1 : 1 - (v.wreckT - 40) / 35;
+    const top = v.tank ? v.tank.turret.getWorldPosition(_p) : _p.copy(v.position).setY(v.position.y + 1.6);
+    if (Math.random() < dt * 26 * k) g.smoke?.emit(top.x + (Math.random() - 0.5) * 1.6, top.y + 0.8, top.z + (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 0.8, 2.4 + Math.random() * 1.5, (Math.random() - 0.5) * 0.8, 4 + Math.random() * 2, 1.6 + Math.random(), 0.12);
+    if (Math.random() < dt * 14 * k) { _v.set(top.x + (Math.random() - 0.5) * 1.4, top.y + 0.5, top.z + (Math.random() - 0.5) * 1.4); _d.set((Math.random() - 0.5) * 0.6, 1.5 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6); g.grenades?._emit('fire', _v, 0.5 + Math.random() * 0.4, 0.5, 1.3 + Math.random() * 0.8, _d, 0.9); }
+  }
+  /**
+   * Tanks are heavy: blasts may rock them but never throw them through the air. While no track touches the ground
+   * the upward speed and the tumbling are capped (a tank can still drive down a slope or fall off an edge normally).
+   */
+  _heavy(v) {
+    const c = v.phys.ctrl; if (!c) return;
+    for (let i = 0; i < 4; i++) if (c.wheelIsInContact(i)) return;
+    const b = v.phys.body, lv = b.linvel(), av = b.angvel();
+    if (lv.y > 1.5) b.setLinvel({ x: lv.x, y: 1.5, z: lv.z }, true);
+    if (Math.abs(av.x) > 0.8 || Math.abs(av.z) > 0.8) b.setAngvel({ x: clamp(av.x, -0.8, 0.8), y: av.y, z: clamp(av.z, -0.8, 0.8) }, true);
+  }
   onPlayerDown() { this.garrison.onPlayerDown(); }
   /** Unauthorised use of a military vehicle / firing its weapons on the compound. */
   onVehicleUse(kind) { if (!this.authorized()) this.garrison.raise(2, 'Diebstahl eines Militärfahrzeugs'); }
@@ -243,7 +307,7 @@ export class Military {
     const dist = g.engine.camera.position.distanceTo(from);
     g.audio.play('explosion', { vol: Math.max(0.05, 0.7 - dist / 600), far: dist });
     if (!npc) g.cameraRig.addShake(0.5);
-    if (shooter) try { shooter.phys.body.applyImpulse({ x: -dir.x * 26000, y: 0, z: -dir.z * 26000 }, true); } catch { /* ignore */ }
+    if (shooter) try { shooter.phys.body.applyImpulse({ x: -dir.x * 14000, y: 0, z: -dir.z * 14000 }, true); } catch { /* ignore */ }
     const at = hit.point.clone().addScaledVector(dir, -0.4);
     if (hit.kind === 'soldier') this.hurtSoldier(hit.soldier, 500, dir, !npc);
     if (hit.kind === 'gunship') this.garrison.hurtGunship(hit.heli, 200, !npc);
@@ -320,7 +384,13 @@ export class Military {
     // idle aircraft: rotors run down
     for (const c of this.parked) if (c.kind === 'heli' && c.rotor > 0) c.update(dt, { fwd: 0, turn: 0, lift: 0 }, false);
     // tanks: tracks roll with the speed; the player's tank aims with the camera
-    for (const v of this.tanks) if (v.tank && v.root.visible) v.tank.roll(v.forwardSpeed * dt);
+    for (const v of this.tanks) {
+      if (v.tank && v.root.visible && !v.wrecked) v.tank.roll(v.forwardSpeed * dt);
+      if (!v.wrecked && v.phys.health <= 0 && !v.sunk) this._wreckTank(v);
+      if (v.wrecked) this._burn(v, dt);
+      this._heavy(v);
+    }
+    if (this._barT > 0 && (this._barT -= dt) <= 0) this.tankBar.style.display = 'none';
     let aim = null;
     const pv = g.player.vehicle, input = g.input;
     if (pv !== this._lastPV) { this._lastPV = pv; if (pv?.type === 'tank') { this.onVehicleUse('tank'); this.garrison._releaseTank(pv); g.hud.notify('<b>Kampfpanzer Bison</b> · W/S fahren, A/D drehen (auch auf der Stelle)<br>Maus/Kamera richtet den Turm · Klick/SCHUSS feuert (3 s Nachladen)', 7000); } }
@@ -362,8 +432,9 @@ export class Military {
     for (const v of [...this.tanks]) {
       if (v === g.player.vehicle) continue;
       const gone = !g.allVehicles().includes(v);
-      if (gone || (v.phys.health <= 0 && v.position.distanceTo(p) > 120)) {
+      if (gone || (v.phys.health <= 0 && v.position.distanceTo(p) > 120 && !(v.wreckT < 20))) {
         this.tanks.splice(this.tanks.indexOf(v), 1); if (!gone) g.removeVehicle(v);
+        v._burnt?.forEach((m) => m.dispose()); v._burnt = null;
         this.respawn.push({ kind: 'tank', i: v.milSpot, t: RESPAWN_S });
       }
     }

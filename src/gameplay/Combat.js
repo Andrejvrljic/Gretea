@@ -483,7 +483,7 @@ export class Combat {
       if (best.kind === 'world') {
         this.fx.impact(hit.clone().addScaledVector(dir, -0.05));
         const v = g.allVehicles().find((veh) => veh.phys.body.handle === best.collider.parent()?.handle);
-        if (v) { v.phys.health = Math.max(0, v.phys.health - def.veh); try { const k = def.veh * 1.5; v.phys.body.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, hit, true); } catch { /* ignore */ } }
+        if (v) { v.phys.health = Math.max(0, v.phys.health - def.veh); if (v.type === 'tank') g.military?.tankHit(v); try { const k = def.veh * 1.5; v.phys.body.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, hit, true); } catch { /* ignore */ } }
       } else if (best.kind === 'ped') {
         const h = hurt.peds.get(best.ped); if (h) h.n++; else hurt.peds.set(best.ped, { n: 1, hit, dir });
       } else if (best.kind === 'soldier') {

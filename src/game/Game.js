@@ -760,7 +760,7 @@ export class Game {
     for (const v of this.allVehicles()) {
       if (v.police && this.police.wanted > 0) continue;
       const d = v.position.distanceTo(p);
-      if (d < bd && !v.sunk && !v.phys.isUpsideDown()) { bd = d; best = v; }
+      if (d < bd && !v.sunk && !v.wrecked && !v.phys.isUpsideDown()) { bd = d; best = v; }
     }
     return best;
   }

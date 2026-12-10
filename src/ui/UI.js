@@ -643,11 +643,14 @@ export class Menu {
     const chk = (k) => `<input type="checkbox" data-k="${k}" ${s.get(k) ? 'checked' : ''}>`;
     const p = this._panel(`<h2>Einstellungen</h2>
       <h3>Grafik</h3>
-      <div class="row"><label>Qualitätsstufe</label>${sel('preset', [['low', 'Niedrig'], ['medium', 'Mittel'], ['high', 'Hoch'], ['ultra', 'Ultra']])}</div>
+      <div class="row"><label>Qualitätsstufe</label>${sel('preset', [['eco', 'Stromsparen (Standard)'], ['low', 'Niedrig'], ['medium', 'Mittel'], ['high', 'Hoch'], ['ultra', 'Ultra']])}</div>
+      <p style="font-size:12px;color:var(--muted);margin:-2px 0 6px">${s.get('preset') === 'eco' ? '<b>Stromsparen</b> braucht am wenigsten Leistung und Akku (ideal für iPad und Handy). Für schönere Grafik eine höhere Stufe wählen.' : 'Höhere Stufen sehen schöner aus, brauchen aber mehr Leistung und Akku. <b>Stromsparen</b> ist am flüssigsten auf iPad und Handy.'}</p>
       <div class="row"><label>Auflösung</label>${sel('renderScale', [['0.5', '50 %'], ['0.75', '75 %'], ['1', '100 % (nativ)'], ['1.5', '150 % Supersampling'], ['uhd', '4K (3840×2160)']])}</div>
       <div class="row"><label>Schattenqualität</label>${sel('shadowRes', [['1024', '1024'], ['2048', '2048'], ['4096', '4096 (Ultra)']])}</div>
       <div class="row"><label>Ambient Occlusion (GTAO)</label>${chk('ao')}</div>
       <div class="row"><label>Bloom</label>${chk('bloom')}</div>
+      <div class="row"><label>Kantenglättung</label>${chk('aa')}</div>
+      <div class="row"><label>Scharfe Bildausgabe (volle Auflösung)</label>${chk('nativeCanvas')}</div>
       <div class="row"><label>Sichtweite</label>${rng('viewDistance', 700, 3500, 100)}</div>
       <div class="row"><label>Sichtfeld (FOV)</label>${rng('fov', 50, 90, 1)}</div>
       <div class="row"><label>Fußgänger-Dichte</label>${rng('pedDensity', 0.2, 1.5, 0.1)}</div>
@@ -667,7 +670,7 @@ export class Menu {
       <h3>Steuerung</h3>
       <div class="row"><label>Mausempfindlichkeit</label>${rng('mouseSensitivity', 0.2, 3, 0.1)}</div>
       <div class="row"><label>Y-Achse invertieren</label>${chk('invertY')}</div>
-      <p style="font-size:12px;color:var(--muted)">Dichte-Einstellungen gelten nach einem Neustart vollständig.</p>`);
+      <p style="font-size:12px;color:var(--muted)">Qualitätsstufe und Dichte-Einstellungen gelten nach einem Neustart vollständig.</p>`);
     const out = p.querySelector('.perf-out'), copyBtn = p.querySelector('[data-perfcopy]');
     p.querySelector('[data-perf]').addEventListener('click', async (ev) => {
       const b = ev.currentTarget; b.disabled = true; out.classList.remove('hidden'); out.textContent = 'Test läuft … bitte ca. 10 Sekunden warten.';

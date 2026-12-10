@@ -162,7 +162,7 @@ export class Game {
     // the number of real lamp lights scales with the quality preset (every light is evaluated for every pixel);
     // the glowing lamp heads and light pools on the ground stay everywhere
     this.lampLights = [];
-    const nLamps = { low: 2, medium: 4, high: 6, ultra: 8 }[this.settings.get('preset')] ?? 4;
+    const nLamps = { eco: 1, low: 2, medium: 4, high: 6, ultra: 8 }[this.settings.get('preset')] ?? 4;
     for (let i = 0; i < nLamps; i++) {
       const l = new THREE.PointLight(0xffc98a, 0, 26, 1.6); l.castShadow = false;
       this.engine.scene.add(l); this.lampLights.push(l);

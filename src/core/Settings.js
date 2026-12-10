@@ -2,15 +2,19 @@
 const KEY = 'neoncoast.settings.v1';
 
 export const PRESETS = {
-  low:    { pixelRatio: 0.75, shadows: 1, shadowRes: 1024, ao: false, bloom: true,  msaa: 0, viewDistance: 900,  pedDensity: 0.5, trafficDensity: 0.5, foliage: 0.5, reflections: false, motionBlur: false },
-  medium: { pixelRatio: 1.0,  shadows: 2, shadowRes: 2048, ao: false, bloom: true,  msaa: 4, viewDistance: 1400, pedDensity: 0.75, trafficDensity: 0.75, foliage: 0.75, reflections: true, motionBlur: false },
-  high:   { pixelRatio: 1.0,  shadows: 3, shadowRes: 2048, ao: true,  bloom: true,  msaa: 4, viewDistance: 2200, pedDensity: 1.0, trafficDensity: 1.0, foliage: 1.0, reflections: true, motionBlur: true },
-  ultra:  { pixelRatio: 1.0,  shadows: 3, shadowRes: 4096, ao: true,  bloom: true,  msaa: 4, viewDistance: 3200, pedDensity: 1.3, trafficDensity: 1.25, foliage: 1.0, reflections: true, motionBlur: true },
+  // energy saver (the default on every device): fewer pixels, no bloom / AO / edge smoothing, one short sharp shadow
+  // cascade with cheap filtering, no extra street-light lights, 1K textures, shorter view distance, fewer people and cars
+  eco:    { pixelRatio: 0.6,  shadows: 1, shadowRes: 1024, shadowDist: 110, ao: false, bloom: false, aa: false, nativeCanvas: false, msaa: 0, renderScale: 1, viewDistance: 800, pedDensity: 0.35, trafficDensity: 0.35, foliage: 0.4, reflections: false, motionBlur: false },
+  low:    { shadowDist: 0, aa: true, nativeCanvas: true, pixelRatio: 0.75, shadows: 1, shadowRes: 1024, ao: false, bloom: true,  msaa: 0, viewDistance: 900,  pedDensity: 0.5, trafficDensity: 0.5, foliage: 0.5, reflections: false, motionBlur: false },
+  medium: { shadowDist: 0, aa: true, nativeCanvas: true, pixelRatio: 1.0,  shadows: 2, shadowRes: 2048, ao: false, bloom: true,  msaa: 4, viewDistance: 1400, pedDensity: 0.75, trafficDensity: 0.75, foliage: 0.75, reflections: true, motionBlur: false },
+  high:   { shadowDist: 0, aa: true, nativeCanvas: true, pixelRatio: 1.0,  shadows: 3, shadowRes: 2048, ao: true,  bloom: true,  msaa: 4, viewDistance: 2200, pedDensity: 1.0, trafficDensity: 1.0, foliage: 1.0, reflections: true, motionBlur: true },
+  ultra:  { shadowDist: 0, aa: true, nativeCanvas: true, pixelRatio: 1.0,  shadows: 3, shadowRes: 4096, ao: true,  bloom: true,  msaa: 4, viewDistance: 3200, pedDensity: 1.3, trafficDensity: 1.25, foliage: 1.0, reflections: true, motionBlur: true },
 };
 
 const DEFAULTS = {
-  preset: 'high',
-  ...PRESETS.high,
+  preset: 'eco',
+  ...PRESETS.eco,
+  ecoDefault1: 1,
   fov: 62,
   renderScale: 1,
   masterVolume: 0.8, musicVolume: 0.55, sfxVolume: 0.9,
@@ -27,7 +31,11 @@ const DEFAULTS = {
 export class Settings {
   constructor() {
     this.data = { ...DEFAULTS };
-    try { Object.assign(this.data, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* storage unavailable */ }
+    let stored = {};
+    try { stored = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { /* storage unavailable */ }
+    Object.assign(this.data, stored);
+    // the energy saver is the default: switch every older save to it once (afterwards the player's own choice stays)
+    if (!stored.ecoDefault1) { Object.assign(this.data, PRESETS.eco, { preset: 'eco', ecoDefault1: 1 }); this.save(); }
     this.listeners = new Set();
   }
   get(k) { return this.data[k]; }

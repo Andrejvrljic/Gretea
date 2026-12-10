@@ -1,4 +1,4 @@
-import { Settings, autoDetectPreset } from './core/Settings.js';
+import { Settings } from './core/Settings.js';
 import { Engine } from './core/Engine.js';
 import { Assets } from './core/Assets.js';
 import { Physics } from './physics/Physics.js';
@@ -8,13 +8,12 @@ const q = new URLSearchParams(location.search);
 
 async function boot() {
   const settings = new Settings();
-  const firstRun = !localStorage.getItem('neoncoast.settings.v1');
   if (q.get('preset')) settings.applyPreset(q.get('preset'));
   // crash guard: if the last start / server join never finished (the tab was killed, e.g. out of memory
   // on an iPad), start this time with the lightest graphics
   const GUARD = 'neoncoast.crashguard';
   let crashed = false; try { crashed = !!localStorage.getItem(GUARD); localStorage.setItem(GUARD, 'loading'); } catch { /* ignore */ }
-  if (crashed && !q.get('preset')) settings.applyPreset('low');
+  if (crashed && !q.get('preset') && settings.get('preset') !== 'eco') settings.applyPreset('eco');
   // older versions also cut the resolution to 75 % after a crash and kept it forever: undo that once
   // (the 'low' preset already renders fewer pixels, and the upscaler now restores the sharpness)
   if (!settings.get('rsFix1')) { if (settings.get('renderScale') === 0.75) settings.set('renderScale', 1); settings.set('rsFix1', 1); }
@@ -30,11 +29,12 @@ async function boot() {
   await Physics.init();
   const physics = new Physics();
   const engine = new Engine(document.getElementById('app'), settings);
-  if (firstRun && !q.get('preset')) settings.applyPreset(autoDetectPreset(engine.renderer));
+  // first start: the energy saver (Settings defaults); higher quality only when the player picks it in the settings
   if ('ontouchstart' in window) document.body.classList.add('touch-on');
   const assets = new Assets(engine.renderer);
-  if (mobile || settings.get('preset') === 'low') assets.texDir = 'tex1k';
-  assets.noTransmission = mobile; // tablets/phones: car glass without a second scene render (see Assets.clearGlass)
+  if (mobile || ['low', 'eco'].includes(settings.get('preset'))) assets.texDir = 'tex1k';
+  // tablets/phones and the energy saver: car glass without a second scene render (see Assets.clearGlass)
+  assets.noTransmission = mobile || settings.get('preset') === 'eco';
   if (mobile) { engine.maxPixelRatio = 1.5; engine.resize(); }
   // phones (not tablets) have the least memory per tab: smaller textures, after a crash even smaller
   const phone = /iPhone|iPod/i.test(navigator.userAgent) || (/Android/i.test(navigator.userAgent) && /Mobile/i.test(navigator.userAgent));
@@ -75,7 +75,7 @@ async function boot() {
       // still slow at the lowest resolution: suggest a lighter preset once per session (never changed silently)
       // tablets/phones: step down one quality level by itself (nobody looks for the settings there); saved for next time
       if (s <= (engine.minDyn ?? 0.6) + 0.01 && ++floorSlow >= (mobile ? 6 : 10)) {
-        const next = { ultra: ['high', 'Hoch'], high: ['medium', 'Mittel'], medium: ['low', 'Niedrig'] }[settings.get('preset')];
+        const next = { ultra: ['high', 'Hoch'], high: ['medium', 'Mittel'], medium: ['low', 'Niedrig'], low: ['eco', 'Stromsparen'] }[settings.get('preset')];
         if (next && mobile) {
           floorSlow = 0; settings.applyPreset(next[0]); engine.setDynamicScale(0.85);
           game.hud?.notify?.(`Grafik automatisch auf <b>${next[1]}</b> gesenkt – dein Gerät war zu langsam (${Math.round(1 / med)} FPS). Ändern: Einstellungen → Grafik.`, 8000, true);
@@ -147,7 +147,7 @@ async function boot() {
   };
   loop();
   setTimeout(() => window.__crashGuard.clear(), 15000);
-  if (window.__crashGuard.crashed) setTimeout(() => game.hud?.notify?.('Das Spiel ist zuletzt abgestürzt – Grafik wurde auf <b>Niedrig</b> gestellt (Einstellungen).', 8000), 3000);
+  if (window.__crashGuard.crashed) setTimeout(() => game.hud?.notify?.('Das Spiel ist zuletzt abgestürzt – Grafik läuft auf <b>Stromsparen</b> (Einstellungen).', 8000), 3000);
   if (maxFrames < 0) window.__ready = true;
 }
 

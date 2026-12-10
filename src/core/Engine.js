@@ -165,7 +165,8 @@ export class Engine {
     renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // energy saver: plain 3x3 PCF instead of the soft filter (a quarter of the shadow-map reads per pixel)
+    renderer.shadowMap.type = settings.get('preset') === 'eco' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.info.autoReset = false;
     // compileAsync that tolerates materials disposed while their shaders compile (three's own version then throws in
     // a timer and never resolves: a house interior, a meal or a crater removed during a compile)
@@ -203,7 +204,7 @@ export class Engine {
   _setupShadows() {
     const s = this.settings;
     this.csm = new CSM({
-      maxFar: Math.min(s.get('viewDistance') * 0.3, 700),
+      maxFar: this._shadowFar(),
       cascades: Math.max(1, s.get('shadows')),
       mode: 'practical',
       parent: this.scene,
@@ -219,6 +220,9 @@ export class Engine {
     this.csm.fade = true;
     this.csm.lights.forEach((l, i) => { l.shadow.normalBias = [0.14, 0.45, 1.1][i] ?? 1.1; l.castShadow = s.get('shadows') > 0; });
   }
+
+  /** Shadow range: the energy saver keeps one short cascade (sharp around the player, far fewer shadow casters). */
+  _shadowFar() { const s = this.settings; return Math.min(s.get('viewDistance') * 0.3, 700, +s.get('shadowDist') || Infinity); }
 
   /** Must be called for every lit material BEFORE any custom onBeforeCompile patch is applied. */
   prepMaterial(material) {
@@ -241,7 +245,7 @@ export class Engine {
     const size = r.getDrawingBufferSize(new THREE.Vector2());
     // the scene render target carries a depth texture so ambient occlusion can reuse the main depth
     // instead of rendering the whole city a second time
-    this.sceneRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings.get('msaa'), depthTexture: new THREE.DepthTexture(size.x, size.y) });
+    this.sceneRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings.get('aa') === false ? 0 : this.settings.get('msaa'), depthTexture: new THREE.DepthTexture(size.x, size.y) });
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType }); // post chain: no MSAA
     this.composer = new EffectComposer(r, rt);
     this.renderPass = new ScenePass(this.scene, this.camera, this.sceneRT);
@@ -280,15 +284,20 @@ export class Engine {
 
   applySettings(key) {
     const s = this.settings;
-    if (!key || key === 'preset' || key === 'pixelRatio') this.resize();
+    if (!key || key === 'preset' || key === 'pixelRatio' || key === 'nativeCanvas') this.resize();
     this.gtao.enabled = !!s.get('ao');
     this.bloom.enabled = !!s.get('bloom');
-    this.smaa.enabled = !s.get('msaa');
-    const ms = +s.get('msaa') || 0;
+    this.smaa.enabled = !s.get('msaa') && s.get('aa') !== false;
+    const st = s.get('preset') === 'eco' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    if (this.renderer.shadowMap.type !== st) { // quality switched in the settings: lit materials pick up the other filter
+      this.renderer.shadowMap.type = st;
+      this.scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
+    }
+    const ms = s.get('aa') === false ? 0 : (+s.get('msaa') || 0); // 'Kantenglättung' off: no MSAA either
     if (this.sceneRT.samples !== ms) { this.sceneRT.samples = ms; this.sceneRT.dispose(); } // reallocated on next use
     this.camera.far = s.get('viewDistance'); this.camera.fov = s.get('fov'); this.camera.updateProjectionMatrix();
     if (this.csm) {
-      this.csm.maxFar = Math.min(s.get('viewDistance') * 0.3, 700);
+      this.csm.maxFar = this._shadowFar();
       this.csm.lights.forEach((l) => {
         l.castShadow = s.get('shadows') > 0;
         if (l.shadow.mapSize.x !== s.get('shadowRes')) { l.shadow.mapSize.set(s.get('shadowRes'), s.get('shadowRes')); l.shadow.map?.dispose(); l.shadow.map = null; }
@@ -302,7 +311,10 @@ export class Engine {
     // renderScale: multiplier on the device pixel ratio, or 'uhd' = render internally at 3840x2160 (4K)
     const rs = this.settings.get('renderScale') ?? 1;
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    let pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * this.settings.get('pixelRatio');
+    const pxr = this.settings.get('pixelRatio');
+    let pr = rs === 'uhd' ? 2160 / Math.max(h, 1) : dpr * Number(rs) * pxr;
+    // energy saver on a plain (non-Retina) screen: never below one pixel per CSS pixel (otherwise just blurry)
+    if (rs !== 'uhd' && pxr < 0.75) pr = Math.max(pr, Math.min(dpr, 1) * Number(rs));
     // a scaled 4K/5K monitor (e.g. Mac "looks like 2560x1440" = 5120x2880) would render ~15 million pixels per frame:
     // at native resolution never render more than 4K internally; the upscaler restores the full sharpness
     if (rs !== 'uhd' && Number(rs) <= 1) pr = Math.min(pr, Math.sqrt((3840 * 2160) / Math.max(1, w * h)));
@@ -316,7 +328,8 @@ export class Engine {
     this.minDyn = Math.max(0.1, Math.min(floor, (floor * dpr) / Math.max(pr, 0.01))); // never above the old 0.6 floor
     const internal = Math.min(Math.max(pr * this.dynScale, 0.35), this.maxPixelRatio || 3);
     // phones: the canvas stays at the internal resolution (no native-resolution post pass: less memory per frame)
-    const out = this.composer && !this.lowMemory ? Math.max(dpr, internal) : internal;
+    // energy saver: the same, the browser scales the canvas up (saves the full-resolution final pass)
+    const out = this.composer && !this.lowMemory && this.settings.get('nativeCanvas') !== false ? Math.max(dpr, internal) : internal;
     this.renderer.setPixelRatio(out);
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();

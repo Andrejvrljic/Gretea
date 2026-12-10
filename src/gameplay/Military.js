@@ -78,7 +78,9 @@ export class Military {
     v.wrecked = true; v.wreckT = 0; ph.health = 0; ph.engineOn = false; v.lightsOn = false; v.siren = false;
     if (this.garrison.aiTanks.has(v)) this.garrison._releaseTank(v);
     v.setInput(0, 1, 0, 1);
-    if (v === g.player.vehicle) { g.exitVehicle(true); g.player.damage(45, 'explosion'); }
+    const at = v.position.clone(); at.y += 1.7;
+    g.grenades.explode(at, false, { r: 1.5, police: false, chain: true }); // the crew is still inside: the armour shields them
+    if (v === g.player.vehicle) { g.exitVehicle(true); if (!g.player.dead) g.player.damage(35, 'explosion'); } // bails out, hurt
     // burnt: every material of this tank becomes charred steel (own copies; the other tanks keep their paint)
     const burnt = new Map();
     const char = (m) => {
@@ -93,9 +95,8 @@ export class Military {
     v._burnt = [...burnt.values()];
     const tk = v.tank;
     if (tk) { tk.turret.position.y += 0.32; tk.turret.rotation.x = -0.1; tk.turret.rotation.z = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.12); tk.gun.rotation.x = 0.3; }
-    const at = v.position.clone(); at.y += 1.7;
-    g.grenades.explode(at, false, { r: 1.5, police: false, chain: true });
-    setTimeout(() => { if (v.wrecked && v.root.parent) g.grenades.explode(v.position.clone().setY(v.position.y + 2.2), false, { r: 0.8, police: false, chain: true }); }, 650);
+    // the ammunition cooks off a moment later (spectacle only: nobody is hurt twice)
+    setTimeout(() => { if (v.wrecked && v.root.parent) g.grenades.explode(v.position.clone().setY(v.position.y + 2.2), false, { r: 0.8, police: false, chain: true, harmless: true }); }, 650);
     if (v._hitByPlayer !== undefined && this.t - v._hitByPlayer < 8) g.hud.notify('<b>Panzer zerstört!</b>', 3500);
     this.tankBar.style.display = 'none'; this._barT = 0;
   }

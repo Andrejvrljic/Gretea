@@ -358,7 +358,7 @@ export class Grenades {
       try { v.phys.body.wakeUp(); v.phys.body.applyImpulseAtPoint({ x: _v2.x * m, y: m * 0.9, z: _v2.z * m }, { x: pos.x + _v2.x * 0.5, y: v.position.y - 0.3, z: pos.z + _v2.z * 0.5 }, true); } catch { /* ignore */ }
     }
     const p = g.player;
-    if (!p.dead) {
+    if (!p.dead && !opts.harmless) {
       const tgt = p.vehicle ? p.vehicle.position : p.position;
       const d = Math.hypot(tgt.x - pos.x, tgt.y + 1 - pos.y, tgt.z - pos.z);
       if (d < BLAST_R) {

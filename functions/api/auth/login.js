@@ -1,4 +1,4 @@
-import { isAdmin, json, error, readJson, hashPassword, safeEqual, createSession, banMessage } from '../_lib.js';
+import { isAdmin, isOwner, json, error, readJson, hashPassword, safeEqual, createSession, banMessage } from '../_lib.js';
 
 const MAX_FAILS = 5, LOCK_MS = 10 * 60 * 1000;
 
@@ -23,5 +23,5 @@ export async function onRequestPost({ request, env }) {
   const ban = banMessage(p, now); if (ban) return error(ban, 403); // right password, but banned: no session
   await env.DB.prepare('UPDATE players SET failed_logins = 0, locked_until = 0, updated_at = ? WHERE id = ?').bind(now, p.id).run();
   const token = await createSession(env, p.id);
-  return json({ token, user: { id: p.id, username: p.username, charKey: p.char_key, admin: await isAdmin(env, p) } });
+  return json({ token, user: { id: p.id, username: p.username, charKey: p.char_key, admin: await isAdmin(env, p), owner: isOwner(p) } });
 }

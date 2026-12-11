@@ -471,7 +471,9 @@ export class Menu {
     // weapons to hand out: one button per gun, grenades and everything at once (target = player id, '*' or 'me')
     const gunsUI = (target) => grid(...[[1, 'Pistole'], [7, 'Schrotflinte'], [3, 'Sturmgewehr'], [4, 'Scharfschütze'], [5, 'Raketenwerfer'], [6, 'Minigun'], [2, '+20 Granaten']]
       .map(([w, l]) => b(`data-gun="${w}" data-gt="${esc(target)}"`, l, false)), b(`data-gun="all" data-gt="${esc(target)}"`, 'Alle Waffen'));
-    const tabs = `<div class="adm-tabs">${[['players', 'Spieler'], ['server', 'Server'], ['bans', 'Banns'], ['me', 'Ich']].map(([k, l]) => b(`data-atab="${k}"`, l, k === tab)).join('')}</div>`;
+    const owner = !!g.api.user?.owner; // Dinnerboneagg: the only one who may give / take admin rights (checked on the server)
+    if (tab === 'roles' && !owner) tab = this._admTab = 'players';
+    const tabs = `<div class="adm-tabs">${[['players', 'Spieler'], ['server', 'Server'], ['bans', 'Banns'], ...(owner ? [['roles', 'Admins']] : []), ['me', 'Ich']].map(([k, l]) => b(`data-atab="${k}"`, l, k === tab)).join('')}</div>`;
     let body = '';
     if (tab === 'players') {
       if (!online) body = '<p style="font-size:13px;color:var(--muted)">Spieler-Werkzeuge gehen nur auf einem Server (Neon 1/2/3). Bannen per Name: Reiter <b>Banns</b>.</p>';
@@ -487,7 +489,8 @@ export class Menu {
           + H(all ? 'Waffen an alle geben' : 'Waffen geben') + gunsUI(who)
           + H(all ? 'Boni für alle' : 'Boni für diesen Spieler') + boostUI(who, all ? g.adminFx.all : mp.boosts.get(who))
           + (all ? '' : H('Moderation') + `<div class="adm-grid"><select class="adm-sel" data-bandur>${[[60, '1 Stunde'], [1440, '1 Tag'], [10080, '7 Tage'], [43200, '30 Tage'], [0, 'Für immer']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select><input class="adm-in" data-banwhy maxlength="120" placeholder="Grund (optional)" style="flex:1 1 140px"></div>`
-            + grid(b('data-pa="kick"', 'Kicken', false), b('data-pa="ban"', 'Bannen')));
+            + grid(b('data-pa="kick"', 'Kicken', false), b('data-pa="ban"', 'Bannen'))
+            + (owner ? H('Admin-Rechte (nur du)') + grid(b('data-role="1"', 'Zum Admin machen'), b('data-role="0"', 'Admin entfernen', false)) : ''));
       }
     } else if (tab === 'server') {
       body = H('Große Nachricht an alle') + `<div class="adm-grid"><input class="adm-in" data-ann maxlength="120" placeholder="z. B. Party am Strand!" style="flex:1 1 200px">${b('data-pa="announce"', 'Senden')}</div>`
@@ -499,6 +502,10 @@ export class Menu {
       body = H('Spieler per Name bannen') + `<div class="adm-grid"><input class="adm-in" data-banname maxlength="20" placeholder="Benutzername" autocapitalize="off" style="flex:1 1 140px"><select class="adm-sel" data-bandur>${[[60, '1 Stunde'], [1440, '1 Tag'], [10080, '7 Tage'], [43200, '30 Tage'], [0, 'Für immer']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select></div>`
         + `<div class="adm-grid"><input class="adm-in" data-banwhy maxlength="120" placeholder="Grund (optional)" style="flex:1 1 200px">${b('data-pa="banname"', 'Bannen')}${b('data-pa="unbanname"', 'Entbannen', false)}</div>`
         + H('Gebannte Spieler') + '<div data-banlist><p style="font-size:13px;color:var(--muted)">Lade …</p></div>';
+    } else if (tab === 'roles') {
+      body = '<p style="font-size:13px;color:var(--muted)">Nur du kannst Admin-Rechte vergeben und wegnehmen. Es wirkt sofort, auch wenn der Spieler gerade spielt.</p>'
+        + H('Spieler zum Admin machen') + `<div class="adm-grid"><input class="adm-in" data-rolename maxlength="20" placeholder="Benutzername" autocapitalize="off" style="flex:1 1 140px">${b('data-rolebyname="1"', 'Zum Admin machen')}${b('data-rolebyname="0"', 'Admin entfernen', false)}</div>`
+        + H('Aktuelle Admins') + '<div data-rolelist><p style="font-size:13px;color:var(--muted)">Lade …</p></div>';
     } else {
       body = grid(b('data-adm="fly"', p.flying ? 'Fliegen aus' : 'Fliegen an (K)'), b('data-adm="god"', g.adminFx.me?.god ? 'Unverwundbar aus' : 'Unverwundbar an'), b('data-adm="money"', '+ $100.000'), b('data-adm="heal"', 'Heilen + Rüstung'), b('data-adm="wanted"', 'Fahndung löschen'), b('data-adm="spawn"', 'Zum Spawnpunkt'))
         + H('Mir Waffen geben') + gunsUI(online ? mp.me : 'me')
@@ -583,8 +590,28 @@ export class Menu {
       if (a === 'spawn') { this.closePanel(); g.respawnAtSpawn(); return; }
       g.hud.notify('Erledigt: ' + el.textContent);
     });
+    // owner only: give / take admin rights (the server checks that it really is the owner)
+    const setRole = async (target, admin, label) => {
+      if (!label) { g.hud.notify('Bitte einen Benutzernamen eingeben'); return; }
+      if (!admin && !confirm(label + ' die Admin-Rechte wegnehmen?')) return;
+      try {
+        const r = await g.api.setAdminRole(target, admin);
+        g.hud.notify('<b>' + esc(r.username) + '</b> ' + (r.admin ? 'ist jetzt Admin' : 'ist kein Admin mehr'));
+        rerender(200);
+      } catch (e) { g.hud.notify('Fehler: ' + esc(e.offline ? 'Server nicht erreichbar' : e.message)); }
+    };
+    on('[data-role]', (el) => setRole({ id: who }, el.dataset.role === '1', name(who)));
+    on('[data-rolebyname]', (el) => { const u = panel.querySelector('[data-rolename]').value.trim(); setRole({ username: u }, el.dataset.rolebyname === '1', u); });
     // stop the game's keyboard shortcuts while typing in the panel
     panel.querySelectorAll('input').forEach((i) => i.addEventListener('keydown', (e) => e.stopPropagation()));
+    if (tab === 'roles') {
+      const list = panel.querySelector('[data-rolelist]');
+      g.api.adminRoles().then((admins) => {
+        if (this.panel !== panel) return;
+        list.innerHTML = admins.map((x) => `<div class="adm-ban"><span><b>${esc(x.username)}</b>${x.owner ? '<br><small style="color:var(--muted)">Besitzer · kann nicht entfernt werden</small>' : ''}</span>${x.owner ? '' : `<button class="btn ghost" data-unrole="${esc(x.id)}" data-uname="${esc(x.username)}">Admin entfernen</button>`}</div>`).join('') || '<p style="font-size:13px;color:var(--muted)">Keine Admins gefunden.</p>';
+        list.querySelectorAll('[data-unrole]').forEach((el) => el.addEventListener('click', () => { g.audio.play('ui'); setRole({ id: el.dataset.unrole }, false, el.dataset.uname); }));
+      }).catch((e) => { list.innerHTML = `<p style="font-size:13px;color:var(--muted)">Admin-Liste nicht erreichbar (${esc(e.offline ? 'offline' : e.message)}).</p>`; });
+    }
     if (tab === 'bans') {
       const list = panel.querySelector('[data-banlist]');
       g.api.adminBans().then((bans) => {

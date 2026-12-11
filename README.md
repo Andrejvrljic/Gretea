@@ -90,7 +90,7 @@ Die URL erscheint im Workflow-Log, z. B. `https://neon-coast.pages.dev`.
 
 Passwörter werden mit PBKDF2-SHA256 und Salt gehasht, Sitzungstokens nur als SHA-256-Hash gespeichert.
 
-Admin-Konten werden nur auf dem Server festgelegt (`ADMINS` in `functions/api/_lib.js`; `FIRST_ACCOUNT_ADMINS` gilt nur für das erste Konto, das es mit dem Namen gibt – dessen ID wird in `admin_pins` festgehalten). Jeder Admin-Befehl im Multiplayer-Raum (Teleport, Geld geben/abziehen, Heilen/Töten/Einfrieren/Hochschleudern, Kicken, Multiplikatoren, Durchsagen, Events wie Geldregen, Meteoriten, Feuerwerk, Disco) wird dort erneut auf das Admin-Recht geprüft.
+Admin-Konten werden nur auf dem Server festgelegt (`ADMINS` in `functions/api/_lib.js`; `FIRST_ACCOUNT_ADMINS` gilt nur für das erste Konto, das es mit dem Namen gibt – dessen ID wird in `admin_pins` festgehalten). Der Besitzer (`OWNER`, Dinnerboneagg) kann im Admin-Panel (Reiter **Admins**) Spielern Admin-Rechte geben und wegnehmen – auch den fest eingetragenen; das steht in `admin_roles`, gilt sofort (der Raum aktualisiert die Verbindung) und nur er darf das. Jeder Admin-Befehl im Multiplayer-Raum (Teleport, Geld geben/abziehen, Heilen/Töten/Einfrieren/Hochschleudern, Kicken, Multiplikatoren, Durchsagen, Events wie Geldregen, Meteoriten, Feuerwerk, Disco) wird dort erneut auf das Admin-Recht geprüft.
 
 ## Projektstruktur
 

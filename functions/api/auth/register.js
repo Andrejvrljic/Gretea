@@ -1,4 +1,4 @@
-import { isAdmin, json, error, readJson, USERNAME_RE, hashPassword, randomHex, createSession } from '../_lib.js';
+import { isAdmin, isOwner, json, error, readJson, USERNAME_RE, hashPassword, randomHex, createSession } from '../_lib.js';
 
 /** POST /api/auth/register { username, password, char? } -> { token, user } */
 export async function onRequestPost({ request, env }) {
@@ -23,5 +23,5 @@ export async function onRequestPost({ request, env }) {
     throw e;
   }
   const token = await createSession(env, id);
-  return json({ token, user: { id, username, charKey, admin: await isAdmin(env, { id, username }) } }, 201);
+  return json({ token, user: { id, username, charKey, admin: await isAdmin(env, { id, username }), owner: isOwner({ username }) } }, 201);
 }

@@ -57,6 +57,16 @@ export class GameRoom extends DurableObject {
       }
       return Response.json({ ok: true });
     }
+    if (url.pathname.endsWith('/role') && request.method === 'POST') {
+      // from the Pages API (owner gave or took admin rights): update the connection, tell the player's game
+      const b = await request.json().catch(() => ({}));
+      for (const w of this.ctx.getWebSockets(String(b.id || ''))) {
+        const a = w.deserializeAttachment(); if (!a || a.gone) continue;
+        a.admin = b.admin === true; w.serializeAttachment(a);
+        try { w.send(JSON.stringify({ t: 'role', admin: a.admin, by: String(b.by || '').slice(0, 24) })); } catch { /* closing */ }
+      }
+      return Response.json({ ok: true });
+    }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
     const id = request.headers.get('X-Player-Id');
     const name = (request.headers.get('X-Player-Name') || 'Player').slice(0, 24);

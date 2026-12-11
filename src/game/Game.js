@@ -572,6 +572,20 @@ export class Game {
     });
   }
 
+  /** The owner gave or took this player's admin rights (live, via the server room). */
+  onRole(m) {
+    if (!this.api.user) return;
+    const admin = m.admin === true, by = String(m.by || '').replace(/[<>&"]/g, '');
+    if (!!this.api.user.admin === admin) return;
+    this.api.user.admin = admin;
+    this.touch?.setAdmin?.(admin);
+    if (!admin) {
+      this.player.flying = false;
+      if (this.menu.panel?.classList.contains('adm-panel')) { this.menu.closePanel(); if (this.mode === 'paused') this.resume(); }
+    }
+    this.hud.notify(admin ? '<b>Du bist jetzt Admin!</b>' + (by ? ' (von ' + by + ')' : '') + '<br><kbd>O</kbd> öffnet das Admin-Panel.' : '<b>Deine Admin-Rechte wurden entfernt.</b>', 8000, true);
+  }
+
   openAdmin() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused'; this.input.unlock(); this.touch?.show(false);

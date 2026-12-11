@@ -70,6 +70,9 @@ export class Api {
   adminBan(target, minutes, reason) { return this._req('/admin/ban', { method: 'POST', body: JSON.stringify({ ...target, minutes, reason }) }); }
   adminUnban(target) { return this._req('/admin/unban', { method: 'POST', body: JSON.stringify(target) }); }
   async adminBans() { return (await this._req('/admin/bans')).bans || []; }
+  // owner only (Dinnerboneagg): who is admin, give / take admin rights
+  async adminRoles() { return (await this._req('/admin/roles')).admins || []; }
+  setAdminRole(target, admin) { return this._req('/admin/roles', { method: 'POST', body: JSON.stringify({ ...target, admin: !!admin }) }); }
 
   async setCharacter(char) {
     if (!this.loggedIn) return;

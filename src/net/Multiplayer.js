@@ -408,6 +408,7 @@ export class Multiplayer {
       case 'tp': case 'money': case 'gun': case 'adm': case 'boost': case 'announce': case 'event': this.game.applyAdmin(m); break;
       case 'boosted': this.boosts.set(m.id, m.b); break; // admin: confirmation with the player's current multipliers
       case 'kicked': this._kicked(m); break;
+      case 'role': this.game.onRole?.(m); break; // the owner gave or took this player's admin rights
       case 'kill': this.game.hud?.killFeed(m.killer, m.victim); break;
       case 'world': if ('police' in m) this.game.setPolice(m.police !== false, true, m.by); if ('hour' in m) this.game.setWorld(m, m.by); break;
       default: break;

@@ -44,12 +44,23 @@ export const ADMINS = ['dinnerboneagg', '3fach3'];
  * pinned in admin_pins (INSERT OR IGNORE – later accounts with the same name never become admin, even if the first
  * one is gone).
  */
-export const FIRST_ACCOUNT_ADMINS = ['entity_2806'];
+export const FIRST_ACCOUNT_ADMINS = ['entity_2806', 'boo'];
+/** The owner: always admin, and the only one who may give or take admin rights (admin panel -> admin_roles). */
+export const OWNER = 'dinnerboneagg';
+export const isOwner = (p) => String(p?.username || '').toLowerCase() === OWNER;
 
 /** Is this player (row with id + username) an admin? Decided here on the server only. */
 export async function isAdmin(env, p) {
   const u = String(p?.username || '').toLowerCase();
   if (!u) return false;
+  if (u === OWNER) return true;
+  // rights given or taken by the owner win over the built-in lists
+  if (env?.DB && p.id) {
+    try {
+      const r = await env.DB.prepare('SELECT active FROM admin_roles WHERE player_id = ?').bind(p.id).first();
+      if (r) return r.active === 1;
+    } catch { /* table not there yet */ }
+  }
   if (ADMINS.includes(u)) return true;
   if (!FIRST_ACCOUNT_ADMINS.includes(u) || !env?.DB || !p.id) return false;
   try {

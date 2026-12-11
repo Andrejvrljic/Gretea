@@ -56,9 +56,10 @@ export class Military {
 
   // ------------------------------------------------------------------ hooks used by weapons, game and HUD
   authorized() { return this.jobs.authorized(); }
-  traceSoldiers(start, dir, maxT) { return this.garrison.trace(start, dir, maxT); }
-  hurtSoldier(s, dmg, dir, byPlayer) { this.garrison.hurt(s, dmg, dir, byPlayer); }
-  onBlast(pos, R, own) { this.garrison.blast(pos, R, own); }
+  /** Soldiers and police officers on foot (an officer comes back as kind 'soldier' with soldier.cop = true). */
+  traceSoldiers(start, dir, maxT) { const a = this.garrison.trace(start, dir, maxT), b = this.game.cops?.trace(start, dir, a ? a.t : maxT); return b || a; }
+  hurtSoldier(s, dmg, dir, byPlayer) { if (s.cop) this.game.cops.hurt(s, dmg, dir, byPlayer); else this.garrison.hurt(s, dmg, dir, byPlayer); }
+  onBlast(pos, R, own) { this.garrison.blast(pos, R, own); this.game.cops?.blast(pos, R, own); }
   /** A bullet / blast of the player hit tank `v`: shows its remaining armour for a moment. */
   tankHit(v) {
     if (v.wrecked) return;
@@ -265,7 +266,7 @@ export class Military {
     return best;
   }
   /** Cannon round (helicopter chin gun, jet gun, AI gunships): dmg per hit. */
-  fireGun(from, dir, { exclude, npc = false, dmg = 30 } = {}) {
+  fireGun(from, dir, { exclude, npc = false, dmg = 30, cause = 'military' } = {}) {
     const g = this.game, fx = g.combat.fx;
     const spread = npc ? 0.035 : 0.008;
     _d.copy(dir).add(_v.set((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread)).normalize();
@@ -277,7 +278,7 @@ export class Military {
         fx.impact(hit.point.clone().addScaledVector(_d, -0.1));
         if (Math.random() < 0.5) g.smoke?.emit(hit.point.x, hit.point.y + 0.2, hit.point.z, (Math.random() - 0.5), 1.4, (Math.random() - 0.5), 1.6, 0.7, 0.75);
         const v = g.allVehicles().find((veh) => veh.phys.body.handle === hit.collider.parent()?.handle);
-        if (v) { v.phys.health = Math.max(0, v.phys.health - dmg * (v.type === 'tank' ? 0.25 : 2.2)); try { v.phys.body.applyImpulseAtPoint({ x: _d.x * 300, y: _d.y * 300, z: _d.z * 300 }, hit.point, true); } catch { /* ignore */ } if (v === g.player.vehicle && npc) g.player.damage(dmg * (v.type === 'tank' ? 0.05 : 0.35), 'military'); }
+        if (v) { v.phys.health = Math.max(0, v.phys.health - dmg * (v.type === 'tank' ? 0.25 : 2.2)); try { v.phys.body.applyImpulseAtPoint({ x: _d.x * 300, y: _d.y * 300, z: _d.z * 300 }, hit.point, true); } catch { /* ignore */ } if (v === g.player.vehicle && npc) g.player.damage(dmg * (v.type === 'tank' ? 0.05 : 0.35), cause); }
       }
     } else if (hit.kind === 'ped') {
       fx.impact(hit.point, true);
@@ -294,7 +295,7 @@ export class Military {
       g.mp.sendHit(hit.remote.id, 'cannon'); g.hud.hitMarker?.();
     } else if (hit.kind === 'me') {
       fx.impact(hit.point, true);
-      g.player.damage(dmg, 'military');
+      g.player.damage(dmg, cause);
     }
     return hit;
   }

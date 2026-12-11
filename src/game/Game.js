@@ -9,6 +9,7 @@ import { Player } from '../entities/Player.js';
 import { Traffic } from '../entities/Traffic.js';
 import { Pedestrians } from '../entities/Pedestrians.js';
 import { Police } from '../entities/Police.js';
+import { Cops } from '../gameplay/Cops.js';
 import { Ragdoll } from '../entities/Ragdoll.js';
 import { Missions } from '../gameplay/Missions.js';
 import { Dialogue } from '../gameplay/Dialogue.js';
@@ -90,6 +91,7 @@ export class Game {
     L.set(0.8, 'Erzeuge Bewohner …');
     await this.peds.init((p) => L.set(0.8 + p * 0.15, 'Erzeuge Bewohner …'));
     this.police = new Police(this);
+    this.cops = new Cops(this); // officers on foot (patrols, crews of pursuing cars)
     this.hud = new HUD(this);
     this.missions = new Missions(this);
     this.menu = new Menu(this);
@@ -737,7 +739,7 @@ export class Game {
     this.player.dead = true;
     if (!this.player.ragdoll && !this.player.vehicle) this.player.ragdoll = new Ragdoll(this.physics, this.player.char);
     const killer = cause === 'player' ? this.combat.killer() : null;
-    this.hud.big('Wasted', 'wasted', killer ? 'Erledigt von ' + killer.name.replace(/</g, '&lt;') : cause === 'fall' ? 'Sturz aus großer Höhe' : cause === 'admin' ? 'Von einem Admin erledigt' : '', 4000);
+    this.hud.big('Wasted', 'wasted', killer ? 'Erledigt von ' + killer.name.replace(/</g, '&lt;') : cause === 'fall' ? 'Sturz aus großer Höhe' : cause === 'admin' ? 'Von einem Admin erledigt' : cause === 'police' ? 'Von der Polizei niedergeschossen' : '', 4000);
     this.mp?.sendDied(killer?.id);
     this.audio.play('wasted');
     this.engine.finish.uniforms.wasted.value = 1;
@@ -949,6 +951,7 @@ export class Game {
       this._effects(dt, vehicles);
       this.traffic.update(dt);
       this.police.update(dt);
+      this.cops.update(dt);
       if (this._jack) this._updateCarjack(dt);
       this._updateDoors(dt);
       this.grenades.update(dt);
@@ -1218,6 +1221,7 @@ export class Game {
     for (const b of this.military.blips()) out.push(b);
     for (const b of this.subs.blips()) out.push(b);
     for (const c of this.police.cars) out.push({ x: c.position.x, z: c.position.z, color: Math.floor(this.engine.time * 4) % 2 ? '#e33' : '#36f', size: 5, edge: this.police.wanted > 0 });
+    for (const b of this.cops.blips()) out.push(b);
     if (this.player.vehicle) return out;
     return out;
   }

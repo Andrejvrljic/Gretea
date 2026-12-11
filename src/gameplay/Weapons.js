@@ -35,7 +35,7 @@ export function weaponTier(settings) {
 const TEX_DIR = { '4k': 'tex4k', '2k': 'tex', '1k': 'tex1k' };
 
 /** Rewrites the UVs as a box projection in metres (photo textures keep their real size on every part). */
-function uvMeters(geo, perMeter) {
+export function uvMeters(geo, perMeter) {
   const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
     const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i)), nz = Math.abs(nor.getZ(i));

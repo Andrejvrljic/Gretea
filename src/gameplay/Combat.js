@@ -532,6 +532,7 @@ export class Combat {
     for (const ped of g.peds.active) if (!ped.ragdoll) consider(ped.x, ped.y, ped.z, { ped });
     if (g.mp) for (const r of g.mp.remotes.values()) if (r.avatar && !r.car) consider(r.pos.x, r.pos.y, r.pos.z, { remote: r });
     for (const s of g.military?.garrison.soldiers || []) if (s.hp > 0 && !s.ragdoll) consider(s.pos.x, s.pos.y, s.pos.z, { soldier: s });
+    for (const s of g.cops?.list || []) if (s.hp > 0 && !s.ragdoll) consider(s.pos.x, s.pos.y, s.pos.z, { soldier: s });
     if (!best) { g.audio.play('swing'); return; }
     g.audio.play('punch');
     g.cameraRig.shake += 0.01;

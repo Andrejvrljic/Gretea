@@ -19,6 +19,9 @@ export class Police {
     if (this.wanted > before) { this.game.hud.notify(`<b>Fahndungslevel ${'★'.repeat(this.wanted)}</b>${reason ? '<br>' + reason : ''}`); }
   }
 
+  /** Raise the wanted level to at least `level` (attacks on officers). */
+  atLeast(level, reason = '') { if (this.wanted < level) this.report(level - Math.max(0, this.wanted), reason); else this.unseen = 0; }
+
   clear() {
     this.wanted = 0; this.unseen = 0;
     for (const c of [...this.cars]) this._release(c);
@@ -26,6 +29,8 @@ export class Police {
 
   _release(c) {
     const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1);
+    // officers of this car still out on foot: they go on as a patrol
+    for (const o of c.police?.crew || []) if (o.car === c) { o.car = null; o.role = 'patrol'; o.board = false; }
     c.siren = false; c.police = null;
     if (this.game.player.vehicle !== c) this.game.removeVehicle(c);
   }
@@ -33,7 +38,7 @@ export class Police {
   seesPlayer() {
     const p = this.game.player.position;
     for (const c of this.cars) if (c.position.distanceTo(p) < 90) return true;
-    return false;
+    return !!this.game.cops?.seesPlayer();
   }
 
   update(dt) {
@@ -50,7 +55,8 @@ export class Police {
     // busted check
     const target = p.vehicle ? p.vehicle.position : p.position;
     const slow = p.vehicle ? p.vehicle.speed < 1.2 : p.speed < 3.5;
-    const near = this.cars.some((c) => c.position.distanceTo(target) < (p.vehicle ? 7 : 6) && c.speed < 3);
+    // a car counts only while its crew sits in it; officers on foot arrest by hand
+    const near = this.cars.some((c) => !this._crewOut(c) && c.position.distanceTo(target) < (p.vehicle ? 7 : 6) && c.speed < 3) || !!this.game.cops?.arresting(target, !!p.vehicle);
     this.bustT = near && slow ? this.bustT + dt : Math.max(0, this.bustT - dt);
     if (this.bustT > (p.vehicle ? 3.5 : 2.2)) { this.bustT = 0; g.onBusted(); }
   }
@@ -72,6 +78,14 @@ export class Police {
     }
   }
 
+  /** Officers of this car still out on foot (alive, not back in). */
+  _crewOut(c) { return !!c.police?.crew?.some((o) => o.car === c && o.hp > 0 && this.game.cops.list.includes(o)); }
+  /** Both officers are down: the car stays where it is, empty (anyone can take it). */
+  _abandon(c) {
+    const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1);
+    c.siren = false; c.police = null; c.driver = null; c.setInput(0, 1, 0, 0);
+  }
+
   _driveAll(dt) {
     const g = this.game, p = g.player;
     const tgt = p.vehicle ? p.vehicle.position : p.position;
@@ -81,7 +95,21 @@ export class Police {
       if (!ai) continue;
       const d = c.position.distanceTo(tgt);
       if (d > 420 || c.position.y < -20) { this._release(c); continue; }
+      // crew out on foot: the car waits (siren on) until they are back in or down
+      if (ai.crew) {
+        if (this._crewOut(c)) { c.setInput(0, 1, 0, 0); continue; }
+        const lost = ai.crew.every((o) => o.hp <= 0);
+        ai.crew = null; ai.deployT = 7;
+        if (lost) { this._abandon(c); continue; }
+      }
       if (ai.leave) { c.setInput(0, 0.3, 0, 0); if (d > 120) this._release(c); continue; }
+      // stopped next to the suspect: the officers get out
+      ai.deployT = (ai.deployT ?? 1.5) - dt;
+      if (this.wanted > 0 && ai.deployT <= 0 && d < 20 && c.speed < 3.5 && g.cops && !g.plane) {
+        const crew = g.cops.deploy(c, 2);
+        if (crew.length) { ai.crew = crew; c.setInput(0, 1, 0, 0); continue; }
+        ai.deployT = 3;
+      }
       // predict target
       const lead = Math.min(1.5, d / 30);
       const px = tgt.x + tv.x * lead, pz = tgt.z + tv.z * lead;
@@ -97,7 +125,8 @@ export class Police {
       // corner speed
       if (Math.abs(ang) > 0.7 && speed > 18) { throttle = 0.2; brake = 0.4; }
       // stuck recovery
-      ai.stuck = speed < 1 && throttle > 0.5 ? ai.stuck + dt : 0;
+      // stuck: not moving, or crawling along a wall with full lock for a while
+      ai.stuck = throttle > 0.5 && (Math.abs(speed) < 1 || (Math.abs(speed) < 3 && Math.abs(steer) > 0.85)) ? ai.stuck + dt : 0;
       if (ai.stuck > 1.6) { ai.reverseT = 1.4; ai.stuck = 0; }
       if (ai.reverseT > 0) { ai.reverseT -= dt; throttle = 0; brake = 1; steer = -steer; }
       if (c.phys.isUpsideDown()) { ai.flipT = (ai.flipT || 0) + dt; if (ai.flipT > 4 && d > 40) { this._release(c); continue; } }

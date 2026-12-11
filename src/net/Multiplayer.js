@@ -9,6 +9,8 @@ import { GUNS, isGun } from '../gameplay/Weapons.js';
 import { buildPlaneMesh } from '../entities/Airplane.js';
 import { buildHeliMesh, buildJetMesh } from '../entities/MilitaryVehicles.js';
 import { buildSubMesh } from '../gameplay/Submarines.js';
+import { dressOfficer } from '../gameplay/Cops.js';
+import { WEAPON } from '../gameplay/Weapons.js';
 
 const SEND_HZ = 10;
 const DELAY = 0.13;          // minimum interpolation delay (s); grows with the measured network/frame jitter (max. DELAY_MAX)
@@ -93,6 +95,40 @@ class PoliceGhost {
   dispose() { if (this.car) disposeRemoteCar(this.mp.game, this.car); this.car = null; }
 }
 
+/**
+ * A police officer on foot in another player's pursuit (simulated on that player's device), same playback as above.
+ * State: 0 standing, 1 walking, 2 running, 3 aiming, 4 down; armed = pistol drawn.
+ */
+const COP_KEYS = ['man_beard', 'man_casual', 'man_beard', 'woman_casual'];
+class OfficerGhost {
+  constructor(mp, id) { this.mp = mp; this.id = id; this.buf = []; this.delay = this.dTarget = DELAY; this.jit = 0; this.off = null; this.lastTs = null; this.pos = new THREE.Vector3(); this.seen = 0; this.char = null; this.acc = 0; this.aimK = 0; }
+  update(dt, now, camPos, suspect) {
+    this.delay += clamp(this.dTarget - this.delay, -0.25 * dt, 0.35 * dt);
+    const s = this._sample(now); if (!s) return;
+    const g = this.mp.game, lib = g.characters;
+    if (!this.char) {
+      const key = COP_KEYS[this.id % COP_KEYS.length]; if (!lib.models[key]) return;
+      this.char = dressOfficer(g, lib.create(key, { seed: 3100 + this.id * 17, variation: true }));
+      this.anim = new AnimState(this.char); g.engine.scene.add(this.char.root);
+      this.gun = g.combat.models.create(WEAPON.PISTOL); this.gun.visible = false; g.engine.scene.add(this.gun);
+    }
+    const c = this.char, last = this.buf[this.buf.length - 1], st = last?.st ?? 0, dc = this.pos.distanceTo(camPos);
+    this.pos.set(s.x, s.y, s.z);
+    c.root.visible = st !== 4 && dc < 170;
+    if (!c.root.visible) { this.gun.visible = false; return; }
+    c.root.position.copy(this.pos); c.root.rotation.y = s.h;
+    this.anim.play(st === 2 ? 'run' : st === 1 ? 'walk' : 'idle', 0.25, st === 2 ? 1.05 : 1);
+    this.acc += dt; if (this.acc >= (dc < 60 ? 0 : 1 / 30)) { c.mixer.update(this.acc); this.acc = 0; }
+    this.aimK += ((st === 3 ? 1 : 0) - this.aimK) * Math.min(1, dt * 7);
+    if (last?.armed && dc < 120) {
+      c.root.updateMatrixWorld(true);
+      const aimDir = suspect ? new THREE.Vector3(suspect.x - s.x, suspect.y + 1.2 - (s.y + 1.45), suspect.z - s.z).normalize() : new THREE.Vector3(Math.sin(s.h), 0, Math.cos(s.h));
+      holdWeapon(c, this.gun, WEAPON.PISTOL, { aimK: this.aimK, aimDir, fwd: new THREE.Vector3(Math.sin(s.h), 0, Math.cos(s.h)), show: true });
+    } else this.gun.visible = false;
+  }
+  dispose() { if (this.char) { this.char.root.removeFromParent(); this.gun.removeFromParent(); this.char = null; } }
+}
+
 /** A remote player: animated character on foot, or a (kinematic) car. */
 class Remote {
   constructor(mp, id, name, charKey) {
@@ -135,8 +171,21 @@ class Remote {
       gh.push({ ts: m.ts, x, y, z, h: 0, q: [qx, qy, qz, qw], sp, f }, now); gh.seen = now; seen.add(id);
     }
     for (const [id, gh] of pol) if (!seen.has(id)) { gh.dispose(); pol.delete(id); }
+    // officers on foot
+    const cops = this.cops || (this.cops = new Map()), seenO = new Set();
+    for (const o of Array.isArray(m.o) ? m.o : []) {
+      if (!Array.isArray(o) || o.length < 7) continue;
+      const [id, x, y, z, h, st, armed] = o;
+      let gh = cops.get(id); if (!gh) { gh = new OfficerGhost(this.mp, id); cops.set(id, gh); }
+      gh.push({ ts: m.ts, x, y, z, h, sp: 0, st, armed }, now); gh.seen = now; seenO.add(id);
+    }
+    for (const [id, gh] of cops) if (!seenO.has(id)) { gh.dispose(); cops.delete(id); }
   }
   _updatePolice(dt, now, camPos) {
+    if (this.cops) for (const [id, gh] of this.cops) {
+      if (now - gh.seen > 3) { gh.dispose(); this.cops.delete(id); continue; }
+      gh.update(dt, now, camPos, this.pos);
+    }
     if (!this.pol) return;
     for (const [id, gh] of this.pol) {
       if (now - gh.seen > 3) { gh.dispose(); this.pol.delete(id); continue; } // sender stopped reporting (tab hidden, lag)
@@ -300,12 +349,14 @@ class Remote {
 
   /** The aircraft / sub meshes are built per remote player: their geometry goes back to the GPU pool (materials are shared). */
   _disposePlane() { if (!this.plane) return; this.plane.removeFromParent(); this.plane.traverse((o) => o.geometry?.dispose()); this.plane = null; this.planeKind = null; }
-  dispose() { if (this.pol) { for (const gh of this.pol.values()) gh.dispose(); this.pol = null; } this._disposeCar(); this._disposeAvatar(); this.gun?.removeFromParent(); this._disposePlane(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
+  dispose() { if (this.cops) { for (const gh of this.cops.values()) gh.dispose(); this.cops = null; } if (this.pol) { for (const gh of this.pol.values()) gh.dispose(); this.pol = null; } this._disposeCar(); this._disposeAvatar(); this.gun?.removeFromParent(); this._disposePlane(); this.tag.removeFromParent(); this.tag.material.map?.dispose(); this.tag.material.dispose(); }
 }
 
 // police ghosts use the same jitter-tolerant playback as the players
 PoliceGhost.prototype.push = Remote.prototype.push;
 PoliceGhost.prototype._sample = Remote.prototype._sample;
+OfficerGhost.prototype.push = Remote.prototype.push;
+OfficerGhost.prototype._sample = Remote.prototype._sample;
 
 /** Client side of the multiplayer room. */
 export class Multiplayer {
@@ -473,9 +524,10 @@ export class Multiplayer {
       const f = (ph.input?.brake > 0.1 && !ph.reverse ? F_BRAKE : 0) | (c.siren ? F_SIREN : 0) | (c.lightsOn ? F_LIGHTS : 0) | (ph.reverse ? F_REVERSE : 0);
       out.push([c._polId, r2(c.position.x), r2(c.position.y), r2(c.position.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w), r2(Math.abs(c.forwardSpeed)), f]);
     }
-    if (!out.length && !this._polSent) return;
-    this._polSent = out.length > 0;
-    this._send({ t: 'pol', ts: Math.round((performance.now() / 1000 % TS_WRAP) * 100) / 100, c: out });
+    const cops = this.game.cops?.netState(me, []) || []; // officers on foot in our pursuit
+    if (!out.length && !cops.length && !this._polSent) return;
+    this._polSent = out.length > 0 || cops.length > 0;
+    this._send({ t: 'pol', ts: Math.round((performance.now() / 1000 % TS_WRAP) * 100) / 100, c: out, ...(cops.length ? { o: cops } : {}) });
   }
 
   /** Police cars of other players' pursuits (for the siren light/sound, minimap and pedestrians). */

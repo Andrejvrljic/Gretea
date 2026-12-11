@@ -131,7 +131,15 @@ export class GameRoom extends DurableObject {
         if (a.s && Math.hypot(car[1] - a.s.x, car[3] - a.s.z) > 700) continue;
         cars.push(car);
       }
-      this.broadcast(JSON.stringify({ t: 'pol', id: a.id, ts: num(m.ts), c: cars }), ws);
+      // officers on foot: [id, x, y, z, heading, state 0-4, armed 0/1]
+      const cops = [];
+      if (Array.isArray(m.o)) for (const o of m.o.slice(0, 8)) {
+        if (!Array.isArray(o) || o.length !== 7) continue;
+        const cop = [num(o[0], 1000, 1), num(o[1]), num(o[2]), num(o[3]), num(o[4], 10), num(o[5], 5, 1), o[6] ? 1 : 0];
+        if (a.s && Math.hypot(cop[1] - a.s.x, cop[3] - a.s.z) > 700) continue;
+        cops.push(cop);
+      }
+      this.broadcast(JSON.stringify({ t: 'pol', id: a.id, ts: num(m.ts), c: cars, ...(cops.length ? { o: cops } : {}) }), ws);
     } else if (m.t === 'chat' && typeof m.m === 'string') {
       const text = m.m.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140);
       if (text) this.broadcast({ t: 'chat', id: a.id, name: a.name, m: text, at: Date.now() }); // incl. sender (echo)

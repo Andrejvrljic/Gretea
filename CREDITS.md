@@ -46,6 +46,9 @@
 - **Kochen in der eigenen Küche:** Modelle pot_enamel_01 (Kochtopf), brass_pan_01 (Pfanne), wooden_cutting_board (Schneidebrett),
   yellow_onion, lemon, food_avocado_01 (Gemüse auf dem Brett); wooden_bowl_02 (Schüssel), carved_wooden_plate (Teller),
   wooden_spoon (Löffel) für die Ess-Animationen (das Essen darauf: einfache Formen in Farbe)
+- **Polizisten zu Fuß (4K auf Ultra, 2K auf Hoch, sonst 1K):** Texturen denim_fabric_06 (dunkelblauer Uniformstoff: Hemd/Jacke, Hose, Mütze),
+  brown_leather (abgedunkelt: schwarzes Dienstleder für Stiefel, Gürtel, Holster, Mützenschirm), metal_plate_02 (Dienstmarke, Gürtelschnalle);
+  Dienstwaffe: service_pistol – Mütze und Gürtel sind aus einfachen Körpern gebaut, alle Oberflächen sind diese Fototexturen
 
 Alle Poly-Haven-Assets sind CC0 (Public Domain). Sie wurden für das Web verkleinert und vereinfacht (`tools/`).
 

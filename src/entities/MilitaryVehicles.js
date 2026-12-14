@@ -25,7 +25,7 @@ const MATS = { list: [] };
 /** Loads the photo-scan sets once (called by the base before vehicles appear; materials pick them up when ready). */
 export function loadMilitaryTextures(assets) {
   if (!TEX.loading) {
-    TEX.loading = Promise.all([assets.pbr('green_metal_rust'), assets.pbr('metal_grate_rusty'), assets.pbr('metal_plate_02', { arm: false })]).then(([paint, grate, plate]) => {
+    TEX.loading = Promise.all([assets.pbr('green_metal_rust', { lite: true }), assets.pbr('metal_grate_rusty', { lite: true }), assets.pbr('metal_plate_02', { arm: false })]).then(([paint, grate, plate]) => {
       TEX.set = { paint, grate, plate };
       for (const f of MATS.list) f();
       return TEX.set;

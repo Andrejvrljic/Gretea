@@ -39,6 +39,9 @@ import { CURB_H, BEACH, roadPos, SEA_LEVEL } from '../world/CityLayout.js';
 import { RAPIER, GROUP, groups } from '../physics/Physics.js';
 import { clamp, damp, rng } from '../core/utils.js';
 
+const LIVE = 'neoncoast.live';
+const sessionGet = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
+
 const SPAWN = { x: 564.5, y: CURB_H, z: 72, heading: Math.PI };
 const PREVIEW_SPOT = { x: 590, y: CURB_H, z: 18 }; // promenade lawn, open view to the sunset
 // garage catalogue (prices in in-game dollars; the sports car is the free starter car)
@@ -126,7 +129,9 @@ export class Game {
     this.toMenu();
     L.hide();
     this._authGate();
-    addEventListener('pagehide', () => this._saveOnExit());
+    // a normal close / reload ends the session; a restart after a graphics reset (main.js) or a crashed tab keeps it,
+    // so the player goes straight back to the server (see _rejoin)
+    addEventListener('pagehide', () => { this._saveOnExit(); if (!sessionGet('neoncoast.rejoin')) this._liveClear(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this._saveOnExit(); });
     this.input.onLockChange = (locked) => { if (!locked && this.mode === 'playing' && !this._ignoreUnlock) this.pause(); };
     this.engine.renderer.domElement.addEventListener('click', () => { if (this.mode === 'playing') this.input.lock(); });
@@ -151,10 +156,37 @@ export class Game {
     if (user?.charKey && user.charKey !== this.settings.get('character')) this.settings.set('character', user.charKey);
     this.savedGame = await api.loadGame();
     this.authDone = true;
+    const back = this._rejoinTarget(user);
+    if (back && this.mode === 'menu') {
+      // the game crashed / restarted a moment ago (mostly an iPad/iPhone that ran out of graphics memory):
+      // straight back onto the same server at the saved spot instead of the menu
+      this._authResolve?.();
+      if (back.s) await this.joinServer(back.s); else await this.startSingle(true);
+      this.hud.notify('<b>Du bist zurück im Spiel.</b> Das Spiel musste kurz neu starten (der Browser hatte zu wenig Grafikspeicher) – du wurdest automatisch wieder verbunden.', 8000, true);
+      return;
+    }
     if (this.mode === 'menu') this.menu.showMain(!!this.savedGame);
     if (user) this.hud.notify?.(`Willkommen zurück, <b>${user.username.replace(/</g, '&lt;')}</b>!`, 4000);
     this._authResolve?.();
   }
+  /**
+   * Was the player in a game a moment ago (the page restarted after a graphics reset, or the tab crashed)?
+   * Returns { s: server id or null } for the same account, at most 10 minutes later; the mark is used once.
+   */
+  _rejoinTarget(user) {
+    let m = null; try { m = JSON.parse(localStorage.getItem(LIVE) || 'null'); } catch { /* ignore */ }
+    this._liveClear(); try { sessionStorage.removeItem('neoncoast.rejoin'); } catch { /* ignore */ }
+    if (!m || !(Date.now() - (m.t || 0) < 600000) || (m.u || null) !== (user?.id || null)) return null;
+    if (m.s && !SERVERS.some((x) => x.id === m.s)) return null;
+    return { s: m.s || null };
+  }
+  /** While playing: remember the server every few seconds (cleared on a normal exit, see _rejoinTarget). */
+  _liveMark() {
+    const now = Date.now(); if (now - (this._liveT || 0) < 4000) return; this._liveT = now;
+    try { localStorage.setItem(LIVE, JSON.stringify({ s: this.server || null, t: now, u: this.api.user?.id || null })); } catch { /* ignore */ }
+  }
+  _liveClear() { this._liveT = 0; try { localStorage.removeItem(LIVE); } catch { /* ignore */ } }
+
   /** Resolves once login (or offline choice) is complete. */
   authReady() { return this.authDone ? Promise.resolve() : new Promise((r) => { this._authResolve = r; }); }
 
@@ -315,6 +347,7 @@ export class Game {
 
   // ------------------------------------------------------------------ modes
   toMenu() {
+    if (this.mode === 'playing' || this.mode === 'paused') this._liveClear(); // left the game on purpose (not the start-up)
     this.houses?.leave(false, true);
     this.mode = 'menu';
     this.touch?.show(false);
@@ -346,7 +379,11 @@ export class Game {
 
   async startGame(continueSave) {
     if (this._starting) return; this._starting = true;
-    try { await this.sky.prepare(continueSave && this.savedGame ? (this.savedGame.hour ?? 12) : 9.5); } finally { this._starting = false; }
+    try {
+      await this.sky.prepare(continueSave && this.savedGame ? (this.savedGame.hour ?? 12) : 9.5);
+      // saved at the military base: build it first, so the player stands on its ground and not inside a hangar
+      if (continueSave && this.savedGame?.position) await this.military.prepareAt(this.savedGame.position).catch((e) => console.warn('base', e));
+    } finally { this._starting = false; }
     const s = continueSave ? this.savedGame : null;
     this.audio.start();
     if (s) {
@@ -962,7 +999,8 @@ export class Game {
       this.peds.checkVehicleHits(this.mp.remotes.size ? [...this.allVehicles(), ...this.mp.vehicles()] : this.allVehicles());
       this.mp.update(dt);
       // tablets/phones: images nothing has shown for a while leave the GPU (clock runs only while playing)
-      if (this.settings.mobile && (this._trimClock = (this._trimClock || 0) + dt) - (this._trimLast || 0) > 3) { this._trimLast = this._trimClock; this.assets.gpuTrim(this._trimClock, this.engine.scene); }
+      this._liveMark();
+      if (this.settings.mobile && (this._trimClock = (this._trimClock || 0) + dt) - (this._trimLast || 0) > 3) { this._trimLast = this._trimClock; this.assets.gpuTrim(this._trimClock, this.engine.scene, this.military?.nearBase ? 5 : 30); }
       this._checkPlayerHit();
       this.player.update(dt);
       if (this.player.ragdoll) this._updatePlayerRagdoll(dt);

@@ -335,6 +335,8 @@ export class Military {
   _gpuStream(cam) {
     if (!this.game.settings?.mobile) return;
     const dx = Math.max(BASE.x0 - cam.x, 0, cam.x - BASE.x1), dz = Math.max(BASE.z0 - cam.z, 0, cam.z - BASE.z1);
+    // near the base: the rest of the world leaves the GPU quicker (Game: GPU trim), so city + base never sit there together
+    this.nearBase = Math.hypot(dx, dz) < this.game.engine.camera.far + 600;
     if (Math.hypot(dx, dz) < this.game.engine.camera.far + 250) { this._gpuFree = false; return; }
     if (this._gpuFree) return;
     this._gpuFree = true;

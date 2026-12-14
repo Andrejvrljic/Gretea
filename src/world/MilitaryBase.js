@@ -318,10 +318,13 @@ export async function buildMilitaryBase(engine, physics, assets) {
   const group = new THREE.Group(); group.name = 'military-base';
   const Y = BASE.y;
   const big = assets.texDir !== 'tex1k';
+  // sets only the base uses: on tablets with half-size detail maps (Assets.detailMax) – city + base must fit together
+  // into an iPad's graphics memory while the city's textures leave the GPU (asphalt_02 / corrugated_iron_02: shared)
+  const L = (n) => assets.pbr(n, { lite: true });
   const [concrete, corr, olive, block, asphalt, runway, gravel, galv, roofT, grate, cont, rust, wireMap, wireNor] = await Promise.all([
-    assets.pbr('concrete_floor_worn_001'), assets.pbr('worn_corrugated_iron'), assets.pbr('green_metal_rust'), assets.pbr('concrete_wall_004'),
-    assets.pbr('asphalt_02', { arm: false }), assets.pbr('aerial_asphalt_01'), assets.pbr('gravel_floor_02'), assets.pbr('corrugated_iron'), assets.pbr('corrugated_iron_02', { arm: false }),
-    assets.pbr('metal_grate_rusty'), assets.pbr('container_side'), assets.pbr('rusty_corrugated_iron'),
+    L('concrete_floor_worn_001'), L('worn_corrugated_iron'), L('green_metal_rust'), L('concrete_wall_004'),
+    assets.pbr('asphalt_02', { arm: false }), L('aerial_asphalt_01'), L('gravel_floor_02'), L('corrugated_iron'), assets.pbr('corrugated_iron_02', { arm: false }),
+    L('metal_grate_rusty'), L('container_side'), L('rusty_corrugated_iron'),
     assets.texture(`${assets.texDir}/chainlink_wire_diff.png`), assets.texture(`${assets.texDir}/chainlink_wire_nor.jpg`, { srgb: false }),
   ]);
   const [postG, crateG, mcrateG, ammoG, canG, floodG, searchG, genG, barrelG, comprG, barrierG] = await Promise.all([

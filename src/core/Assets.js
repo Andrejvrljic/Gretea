@@ -96,6 +96,9 @@ export class Assets {
     // phones: every loaded image is scaled down to this size (0 = off). iOS closes a tab that uses too much memory,
     // and 1K textures alone took ~650 MB of video memory; on a phone screen 512 px look the same.
     this.maxTexSize = 0;
+    // tablets: normal + AO/roughness/metal maps of 'lite' PBR sets (the military base) at most this size;
+    // the colour map stays full size (the detail maps are hardly visible at half resolution, but take half the memory)
+    this.detailMax = 0;
     // phones/tablets: free the CPU copy of every image once it is on the GPU (otherwise each texture is held twice)
     this.releaseImages = false;
     this.total = 0; this.done = 0;
@@ -119,11 +122,11 @@ export class Assets {
    * restored, texture disposed, a clone with other sampler settings, ...) the full image is loaded again from its
    * file / the glb and uploaded once more, instead of leaving a flat 1x1 colour (players looked silver, roads black).
    */
-  _release(t, reload) {
+  _release(t, reload, max = 0) {
     if (!this.releaseImages) return;
     trackTexture(t);
     let st = SRC.get(t.source);
-    if (!st) st = this._releaseState(t.source, reload);
+    if (!st) { st = this._releaseState(t.source, reload); st.max = max; }
     else if (!st.reload && reload) st.reload = reload;
     t.onUpdate = st.onUp;
   }
@@ -224,7 +227,7 @@ export class Assets {
     Promise.resolve().then(() => st.reload()).then((im) => {
       st.restoring = false;
       if (src.data !== st.small) return; // replaced meanwhile
-      src.data = this._fit(im);
+      src.data = this._fit(im, st.max);
       // WebGL2 allocates immutable storage of the stand-in's size (1x1): the full image does not fit into it, so the
       // GPU textures of this source are deleted and created anew (all users, or a shared one would survive)
       const users = liveUsers(src);
@@ -236,8 +239,8 @@ export class Assets {
   }
 
   /** Scales an image down to maxTexSize (returns a canvas, or the image itself when it is small enough). */
-  _fit(im) {
-    const max = this.maxTexSize;
+  _fit(im, cap = 0) {
+    const max = cap && this.maxTexSize ? Math.min(cap, this.maxTexSize) : cap || this.maxTexSize;
     if (!max || !im || !(im.width > max || im.height > max)) return im;
     try {
       const k = max / Math.max(im.width, im.height);
@@ -249,34 +252,35 @@ export class Assets {
   }
 
   /** Scales a loaded image down to maxTexSize (keeps the aspect ratio; mipmaps are built from the smaller image). */
-  _shrink(t) {
-    const max = this.maxTexSize, im = t.image;
+  _shrink(t, cap = 0) {
+    const max = cap && this.maxTexSize ? Math.min(cap, this.maxTexSize) : cap || this.maxTexSize, im = t.image;
     if (!max || !im || !(im.width > max || im.height > max)) return;
     const ok = (typeof HTMLImageElement !== 'undefined' && im instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap) || (typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement);
     if (!ok) return;
-    const c = this._fit(im);
+    const c = this._fit(im, cap);
     if (c !== im) { t.image = c; t.needsUpdate = true; }
   }
 
-  texture(path, { srgb = true, repeat = true, aniso = 16, transient = false } = {}) {
-    const key = 'tex:' + path + srgb;
+  texture(path, { srgb = true, repeat = true, aniso = 16, transient = false, max = 0 } = {}) {
+    const key = 'tex:' + path + srgb + (max ? '@' + max : '');
     if (!transient) this.pinned.add(key);
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(new Promise((res, rej) => this.tex.load(BASE + path, res, undefined, rej)).then((t) => {
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = Math.min(aniso, this.maxAniso);
-      this._shrink(t); this._release(t, () => loadImage(BASE + path));
+      this._shrink(t, max); this._release(t, () => loadImage(BASE + path), max);
       return t;
     }));
     this.cache.set(key, p); return p;
   }
 
   /** Loads a Poly Haven style PBR set: diff (sRGB), nor (GL), arm (AO/Rough/Metal). */
-  async pbr(name, { arm: withArm = true, dir = this.texDir, transient = false } = {}) {
+  async pbr(name, { arm: withArm = true, dir = this.texDir, transient = false, lite = false } = {}) {
+    const max = lite ? this.detailMax : 0;
     const [map, normalMap, arm] = await Promise.all([
-      this.texture(`${dir}/${name}_diff.jpg`, { transient }), this.texture(`${dir}/${name}_nor.jpg`, { srgb: false, transient }),
-      withArm ? this.texture(`${dir}/${name}_arm.jpg`, { srgb: false, transient }) : Promise.resolve(null),
+      this.texture(`${dir}/${name}_diff.jpg`, { transient }), this.texture(`${dir}/${name}_nor.jpg`, { srgb: false, transient, max }),
+      withArm ? this.texture(`${dir}/${name}_arm.jpg`, { srgb: false, transient, max }) : Promise.resolve(null),
     ]);
     return arm ? { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm } : { map, normalMap };
   }

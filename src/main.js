@@ -13,12 +13,18 @@ async function boot() {
   // on an iPad), start this time with the lightest graphics
   const GUARD = 'neoncoast.crashguard';
   let crashed = false; try { crashed = !!localStorage.getItem(GUARD); localStorage.setItem(GUARD, 'loading'); } catch { /* ignore */ }
+  // a tab that died while playing (iPad/iPhone out of memory) leaves its 'in game' mark behind (see Game._rejoinTarget)
+  const mobileUA = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  try {
+    const live = JSON.parse(localStorage.getItem('neoncoast.live') || 'null');
+    if (mobileUA && live && Date.now() - (live.t || 0) < 600000 && !sessionStorage.getItem('neoncoast.rejoin')) crashed = true;
+  } catch { /* ignore */ }
   if (crashed && !q.get('preset') && settings.get('preset') !== 'eco') settings.applyPreset('eco');
   // older versions also cut the resolution to 75 % after a crash and kept it forever: undo that once
   // (the 'low' preset already renders fewer pixels, and the upscaler now restores the sharpness)
   if (!settings.get('rsFix1')) { if (settings.get('renderScale') === 0.75) settings.set('renderScale', 1); settings.set('rsFix1', 1); }
   window.__crashGuard = { set: (v) => { try { localStorage.setItem(GUARD, v); } catch { /* ignore */ } }, clear: () => { try { localStorage.removeItem(GUARD); } catch { /* ignore */ } }, crashed };
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const mobile = mobileUA;
   settings.mobile = mobile;
   if (mobile) {
     // tablets/phones have far less memory per tab: no MSAA buffers, max. 1.5x pixels, shadows max. 2048 (before the engine allocates them)
@@ -39,6 +45,7 @@ async function boot() {
   // phones (not tablets) have the least memory per tab: smaller textures, after a crash even smaller
   const phone = /iPhone|iPod/i.test(navigator.userAgent) || (/Android/i.test(navigator.userAgent) && /Mobile/i.test(navigator.userAgent));
   if (phone) assets.maxTexSize = crashed ? 256 : 512;
+  else if (mobile) assets.detailMax = 512; // tablets: the base's normal/AO maps at half size (Assets.pbr lite)
   if (mobile) assets.releaseImages = true;
   if (phone) { engine.lowMemory = true; engine.resize(); }
 
@@ -186,9 +193,11 @@ function contextReload() {
   if (n >= 2) return false;
   try { sessionStorage.setItem(K, JSON.stringify({ n: n + 1, t: Date.now() })); } catch { /* ignore */ }
   try { window.__game?._saveOnExit?.(); } catch { /* ignore */ }
+  // after the restart the player goes straight back to the server (Game._rejoinTarget)
+  try { if (window.__game && ['playing', 'paused'].includes(window.__game.mode)) { window.__game._liveT = 0; window.__game._liveMark(); sessionStorage.setItem('neoncoast.rejoin', '1'); } } catch { /* ignore */ }
   const d = document.createElement('div');
   d.style.cssText = 'position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(10,6,20,.92);color:#fff;font:600 17px Inter,system-ui,sans-serif';
-  d.textContent = 'Der Browser hat den Grafikspeicher zurückgesetzt – das Spiel startet gleich neu …';
+  d.textContent = 'Der Browser hat den Grafikspeicher zurückgesetzt – das Spiel startet gleich neu und bringt dich zurück auf deinen Server …';
   document.body.appendChild(d);
   setTimeout(() => location.reload(), 1500);
   return true;
